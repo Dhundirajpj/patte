@@ -4,17 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#14372c">
-  <title>Patte.in | Play Indian card games online</title>
+  <title>Patte.in | A table for everyone</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/locales.js" defer></script>
   <script src="/client.js" defer></script>
 </head>
 <body>
   <header class="header"><div class="shell">
     <a class="wordmark" href="/">Patte<span>.in</span></a>
-    <a class="nav" id="catalog-link" href="/#games">Browse games</a>
+    <div class="header-tools"><label class="language-control"><span id="language-label">Language</span><select id="language"><option value="en">English</option><option lang="mr" value="mr">मराठी</option><option lang="hi" value="hi">हिन्दी</option></select></label><details class="game-nav" id="game-nav"><summary id="browse-label">Browse games</summary><nav id="game-links" aria-label="Game links"></nav></details></div>
   </div></header>
   <main class="shell" id="app"></main>
   <div id="feedback" hidden role="status"></div>
-  <footer class="shell"><span>Patte.in · Indian card games</span><a href="/admin">Admin</a></footer>
+  <footer class="shell"><span class="maker-credit"><span id="credit-label">Developed by Dhundi</span> <span class="maker-heart" aria-label="with love">♥︎</span></span><a id="admin-label" href="/admin">Admin</a></footer>
 </body>
 </html>
