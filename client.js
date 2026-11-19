@@ -46,6 +46,7 @@ languagePicker?.addEventListener('change',()=>{
   language=languagePicker.value;
   localStorage.patteLanguage=language;
   updateLanguageHeader();
+  showTotals();
   if(Object.keys(catalog).length)render();
 });
 updateLanguageHeader();
@@ -235,7 +236,7 @@ function roomHead(){
   return '<div class="room-head"><div><h1 class="room-title">'+ui(catalog[room.game]?.name||'Private room')+'</h1><p class="subtle">'+
     (room.mode==='private'?(room.game?t('Private room')+' ':t('Room code')+' ')+room.code:room.mode==='solo'?t('Playing with bots'):t('Public table'))+
     ' · '+room.seats.length+(room.game?'/'+room.size+' '+t('players'):' '+t(room.seats.length===1?'player joined':'players joined'))+ '</p></div><div class="actions">'+
-    (room.mode==='private'?button('Copy invite','copy'):'')+button(soundOn?'Sound on':'Sound off','sound','','aria-pressed="'+soundOn+'"')+button('4-colour deck','deck','deck-switch','id="deck-switch" aria-pressed="'+fourColorDeck+'"')+button('Report','report')+button('Leave table','leave')+'</div></div>';
+    (room.mode==='private'?button('Copy invite','copy'):'')+button(soundOn?'Sound on':'Sound off','sound','','aria-pressed="'+soundOn+'"')+button('4-colour deck','deck','deck-switch','id="deck-switch" aria-pressed="'+fourColorDeck+'"')+(!room.lobby&&document.fullscreenEnabled?button('Full screen','fullscreen'):'')+button('Report','report')+button('Leave table','leave')+'</div></div>';
 }
 function lobby(){
   const host=room.seat===room.adminSeat;
@@ -549,6 +550,60 @@ function tableDetail(label,body,preview=''){
   return '<details id="'+id+'" class="table-detail"><summary id="'+id+'-toggle"'+
     (preview?' title="'+h(preview)+'"':'')+'>'+t(label)+'</summary><div class="table-detail-body">'+body+'</div></details>';
 }
+let chatSeen=null, chatMuted=false, chatSending=false, totals=null;
+function chatPanel(){
+  if(room.mode==='solo')return '';
+  const composer=room.mode==='public'?'<div class="actions chat-reactions">'+
+    ['Nice hand','One sec','Well played'].map(text=>button(text,'chatReaction','chat-control','data-text="'+text+'"')).join('')+'</div>':
+    '<form id="chat-form"><input id="chat-input" type="text" autocomplete="off" required maxlength="240" '+
+    'aria-label="'+t('Message')+'" placeholder="'+t('Message')+'"><button id="chat-send" class="button gold"'+
+    (chatSending?' disabled':'')+'>'+ui('Send')+'</button></form>';
+  return '<details id="table-chat" class="table-chat"><summary id="chat-toggle">'+t('Chat')+
+    '<span id="chat-unread" class="chat-dot" hidden aria-label="'+t('New messages')+'"></span></summary>'+
+    '<div class="chat-drawer"><div class="chat-top"><strong>'+t('Table chat')+'</strong>'+
+    button(chatMuted?'Unmute chat':'Mute chat','chatMute','chat-control','id="chat-mute"')+
+    button('Close chat','chatClose','chat-control')+'</div>'+
+    '<ol id="chat-messages" class="chat-messages" aria-live="polite" aria-label="'+t('Table chat')+'"></ol>'+
+    composer+'</div></details>';
+}
+function syncChat(scrollToEnd=false){
+  const drawer=document.getElementById('table-chat');
+  if(!drawer)return;
+  const messages=room.chat||[], latest=messages.at(-1)?.key??null;
+  const unread=document.getElementById('chat-unread');
+  const list=document.getElementById('chat-messages');
+  unread.hidden=chatMuted||drawer.open||latest===chatSeen;
+  if(drawer.open)chatSeen=latest;
+  if(!drawer.open||(!scrollToEnd&&list.dataset.latest===(latest??'')))return;
+  const atEnd=list.scrollHeight-list.scrollTop-list.clientHeight<32;
+  list.dataset.latest=latest??'';
+  list.innerHTML=messages.length?messages.map(entry=>'<li><b>'+h(entry.sender)+'</b> '+(room.mode==='public'?t(entry.text):h(entry.text))+'</li>').join(''):
+    '<li>'+t('No messages yet')+'</li>';
+  if(atEnd||scrollToEnd)list.scrollTop=list.scrollHeight;
+}
+app.addEventListener('toggle',event=>{
+  if(event.target.id==='table-chat')syncChat(event.target.open);
+},true);
+
+let cardPress=null;
+function releaseCard(event){
+  if(cardPress!==event.pointerId)return;
+  if(event.type==='pointercancel')cardPress=null;
+  else setTimeout(()=>{if(cardPress===event.pointerId)cardPress=null;},0);
+}
+app.addEventListener('pointerdown',event=>{
+  if(event.isPrimary&&event.target.closest('button.playing-card[data-action]'))cardPress=event.pointerId;
+});
+window.addEventListener('pointerup',releaseCard);
+window.addEventListener('pointercancel',releaseCard);
+window.addEventListener('blur',()=>{cardPress=null;});
+
+function showTotals(){
+  const footer=document.getElementById('site-totals');
+  if(!footer||!totals)return;
+  footer.hidden=false;
+  footer.textContent=tr('{0} site hits · {1} games completed',chipAmount(totals.hits),chipAmount(totals.games));
+}
 function table(){
   const g=room.gameState,o=g.options,mine=g.turn===room.seat,flip=g.key==='sixSafe',poker=g.key==='poker';
   const penalty=penaltyGames.has(g.key);
@@ -592,8 +647,8 @@ function table(){
     const lost=result&&g.loser===i;
     return '<div class="table-seat '+placement+' '+(isTurn?'active ':'')+(award?'won-seat ':'')+(lost?'lost-seat ':'')+(poker&&g.folded[i]?'folded ':'')+'"'+position+' data-player-index="'+i+'" data-turn-label="'+t('TURN')+'"><div class="seat-name"><span class="avatar">'+h(room.seats[i].name.slice(0,1).toUpperCase())+'</span><strong>'+player(i)+(i===room.seat?' <small>'+t('you')+'</small>':'')+'</strong>'+badges+'</div><div class="seat-score">'+score(i)+'</div><small class="seat-detail">'+h(detail)+'</small>'+(award?'<span class="seat-award">'+t(award)+'</span>':lost?'<span class="seat-award">'+t('Lost a life')+'</span>':'')+fan+pokerResult+wager+'</div>';
   });
-  const otherSeats=seatViews.filter((_,index)=>index!==room.seat).join('');
-  const opponents=g.key==='badaam'?'<div class="sequence-seats">'+otherSeats+'</div>':otherSeats;
+  const otherSeats=seatViews.slice(room.seat+1).concat(seatViews.slice(0,room.seat)).join('');
+  const opponents='<div class="opponent-seats">'+otherSeats+'</div>';
   let center='';
   if(poker)center=pokerBoard(g);
   else if(flip)center=numberTable(g);
@@ -611,7 +666,7 @@ function table(){
   const next=g.phase==='result'&&room.seat===room.adminSeat?'<div class="actions">'+button(g.matchWinners.length?'New match':flip?'Next round':'Next hand','start','primary')+(room.mode==='private'?button('Back to lobby','lobby'):'')+(poker&&!g.matchWinners.length?button('Reset match chips','resetPoker'):'')+'</div>':result?'<p class="subtle">'+h(tr(flip?'Waiting for {0} to start the next round':'Waiting for {0} to start the next hand',seatName(room.adminSeat)))+'</p>':'';
   const trump=g.trump?'<span class="trump-badge">'+t('Hukum')+' '+g.trump+(g.topSeven?' · '+t('Top sevens'):'')+'</span>':'';
   const clock=g.deadline?'<span class="turn-clock" data-deadline="'+g.deadline+'"></span>':'';
-  const turn='<div role="status" class="turn-status '+(mine&&g.phase!=='result'?'your-turn':'')+'"><span class="turn-dot"></span><strong>'+h(status)+'</strong>'+trump+clock+'</div>';
+  const turn='<div role="status" class="turn-status '+(mine&&g.phase!=='result'?'your-turn':'')+'"><span class="turn-dot"></span><strong>'+h(status)+'</strong><span class="reconnect-label">'+t('Reconnecting…')+'</span>'+trump+clock+'</div>';
   const invalid=g.notice?.match(/^Invalid Show\. Seat (\d+) receives 80 points\.$/);
   const notice=invalid?t('Invalid declaration · 80 lost lives')+' · '+player(Number(invalid[1])-1):
     g.notice?.startsWith('Zhabbu: seat ')?'':t(g.notice);
@@ -633,38 +688,32 @@ function table(){
     playControls(g)+(result?'':note)+exchange+next+'</div>';
   const feltHand=own+cards+packet+declared;
   const handArea=feltHand?'<div class="felt-hand" aria-label="'+t('Your cards on the table')+'">'+feltHand+'</div>':'';
-  app.innerHTML=roomHead()+(flip?scoreboard:'')+'<section data-size="'+room.size+'" class="table-stage game-'+g.key+
+  const html=roomHead()+(flip?scoreboard:'')+'<section data-size="'+room.size+'" data-layout="'+h(room.code+':'+g.key+':'+language)+'" class="table-stage game-'+g.key+
     '" aria-label="Game table"><div class="table-arena"><div class="table-center">'+center+'</div>'+opponents+
-    (poker?pokerFan(g,hand,room.seat):'')+'</div>'+handArea+rail+'</section>'+pokerSettings()+scoreHistory(g)+
+    (poker?pokerFan(g,hand,room.seat):'')+'</div>'+handArea+rail+chatPanel()+'</section>'+pokerSettings()+scoreHistory(g)+
     '<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+(language==='en'?'<p>'+h(g.help)+'</p>':'')+ruleSteps(g.key)+'</details>';
-  positionSeats();updateClock();
-}
-const compactSeats = {
-  5: [[50,93],[16,67],[28,14],[72,14],[84,67]],
-  6: [[50,93],[16,77],[16,23],[50,7],[84,23],[84,77]],
-  7: [[50,93],[16,81],[16,45],[28,10],[72,10],[84,45],[84,81]],
-  8: [[50,93],[16,81],[16,50],[16,19],[50,7],[84,19],[84,50],[84,81]]
-};
-function positionSeats(){
-  if(!room||room.lobby||room.game==='badaam')return;
-  const narrow=window.innerWidth<600;
-  document.querySelectorAll('[data-seat]').forEach(el=>{
-    const offset=(Number(el.dataset.seat)-room.seat+room.size)%room.size;
-    const angle=2*Math.PI*offset/room.size;
-    const [left,top]=(narrow&&compactSeats[room.size]?.[offset])||
-      [50-(narrow?35:41)*Math.sin(angle),50+43*Math.cos(angle)];
-    el.style.left=left+'%';
-    const halfHeight=el.offsetHeight/2;
-    const arenaHeight=el.parentElement.clientHeight;
-    const inset=el.classList.contains('active')?16:7;
-    const y=Math.max(halfHeight+inset,Math.min(arenaHeight-halfHeight-7,arenaHeight*top/100));
-    el.style.top=y+'px';
-  });
+  const layout=room.code+':'+g.key+':'+language;
+  const current=app.querySelector?.('.table-stage');
+  const chat=current?.querySelector('#table-chat');
+  if(chat&&current.dataset.layout===layout){
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    const next=template.content.querySelector('.table-stage');
+    for(const child of [...app.children])if(child!==current)child.remove();
+    const panels=[...template.content.children];
+    const index=panels.indexOf(next);
+    current.before(...panels.slice(0,index));
+    current.after(...panels.slice(index+1));
+    for(const child of [...current.children])if(child!==chat)child.remove();
+    next.querySelector('#table-chat')?.remove();
+    chat.before(...next.children);
+    current.dataset.size=next.dataset.size;
+  }else app.innerHTML=html;
+  updateClock();
 }
 function updateClock(){
   document.querySelectorAll('[data-deadline]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Number(el.dataset.deadline)-Date.now())/1000));el.textContent=seconds+'s';el.classList.toggle('urgent',seconds<=5);});
 }
-window.addEventListener('resize',positionSeats);
 setInterval(updateClock,250);
 function dashboard(){
   if(!admin){
@@ -694,7 +743,7 @@ function render(){
   const sameContext=context===renderedContext;
   const opened=[...document.querySelectorAll('details[open][id]')].map(el=>el.id);
   const focused=sameContext?document.activeElement?.id:null;
-  const drafts=Object.fromEntries([...document.querySelectorAll('#poker-form input, #bet-amount, #join-code')].map(el=>[el.id,el.value]));
+  const drafts=Object.fromEntries([...document.querySelectorAll('#poker-form input, #bet-amount, #join-code, #chat-input')].map(el=>[el.id,el.value]));
   if(adminPage) dashboard();
   else if(!room) home();
   else if(room.lobby) lobby();
@@ -705,7 +754,8 @@ function render(){
   renderedContext=context;renderedDeadline=room?.gameState?.deadline;
   for(const key of (sameContext?opened:[])){const el=document.getElementById(key);if(el)el.open=true;}
   for(const [key,value] of Object.entries(drafts)){const el=document.getElementById(key);if(el)el.value=value;}
-  if(focused)document.getElementById(focused)?.focus({preventScroll:true});
+  syncChat();
+  if(focused&&document.activeElement?.id!==focused)document.getElementById(focused)?.focus({preventScroll:true});
 }
 function winnerTransfers(previous, current){
   if(!previous||!current||previous.key!==current.key)return [];
@@ -764,8 +814,12 @@ function update(out){
   const previous = room?.code===out.code ? room?.gameState : null;
   if(out.code){
     const first=room?.code!==out.code;
+    if(first){chatSeen=out.chat?.at(-1)?.key??null;chatMuted=false;}
+    if(!first&&JSON.stringify({...room,chat:undefined})===JSON.stringify({...out,chat:undefined})){
+      if(room.chat?.at(-1)?.key!==out.chat?.at(-1)?.key){room.chat=out.chat;syncChat();}
+      return;
+    }
     if(out.gameState?.phase!==room?.gameState?.phase||out.gameState?.turn!==room?.gameState?.turn) selected=[];
-    if(JSON.stringify(room)===JSON.stringify(out)) return;
     const changed=room?.gameState&&JSON.stringify(out.gameState)!==JSON.stringify(room.gameState);
     const wasMyTurn=room?.gameState?.turn===room?.seat;
     if(changed)playSound(out.gameState?.phase==='result'?'win':out.gameState?.turn===out.seat&&!wasMyTurn?'turn':'card');
@@ -821,6 +875,7 @@ app.addEventListener('change',event=>{
 app.addEventListener('input',event=>{if(event.target.id==='nickname') name=event.target.value;});
 app.addEventListener('submit',event=>{
   event.preventDefault();
+  if(event.target.id==='chat-form'){void sendChat();return;}
   operate(async()=>{
     if(event.target.id==='poker-form'){
       const settings=Object.fromEntries([...event.target.querySelectorAll('[data-poker]')].map(input=>[input.dataset.poker,Number(input.value)]));
@@ -838,10 +893,49 @@ app.addEventListener('submit',event=>{
     }
   });
 });
+async function sendChat(reaction){
+  if(chatSending||!room)return;
+  const code=room.code,input=document.getElementById('chat-input');
+  const text=reaction??input?.value.trim();
+  if(!text)return;
+  chatSending=true;
+  const send=document.getElementById('chat-send');
+  if(send)send.disabled=true;
+  try{
+    await api('chat',{text});
+    const current=document.getElementById('chat-input');
+    if(room?.code===code&&current?.value.trim()===text)current.value='';
+  }catch(error){toast(error.message);}
+  finally{
+    chatSending=false;
+    const send=document.getElementById('chat-send');
+    if(send)send.disabled=false;
+  }
+}
 app.addEventListener('click',event=>{
   const el=event.target.closest('[data-action]');
-  if(!el||el.disabled||locked) return;
+  if(!el||el.disabled)return;
   const action=el.dataset.action;
+  if(action==='chatClose'){
+    document.getElementById('table-chat').open=false;
+    document.getElementById('chat-toggle').focus();
+    return;
+  }
+  if(action==='chatReaction'){void sendChat(el.dataset.text);return;}
+  if(action==='chatMute'){
+    chatMuted=!chatMuted;
+    el.innerHTML=ui(chatMuted?'Unmute chat':'Mute chat');
+    syncChat();return;
+  }
+  if(action==='fullscreen'){
+    if(document.fullscreenElement)void document.exitFullscreen().catch(()=>{});
+    else void document.documentElement.requestFullscreen().catch(()=>{});
+    return;
+  }
+  if(locked){
+    if(el.matches('.playing-card'))toast(say('Sending your previous move…'));
+    return;
+  }
   if(action==='deck'){
     fourColorDeck=!fourColorDeck;
     localStorage.patteDeck=fourColorDeck?'four':'classic';
@@ -890,7 +984,11 @@ app.addEventListener('click',event=>{
     }else if(action==='move'){
       const value=el.dataset.value===undefined?undefined:JSON.parse(el.dataset.value);
       if(el.dataset.move==='show'&&!confirm(say('Declare this hand? An invalid declaration costs 80 lost lives.'))) return;
-      out=await api('move',{move:el.dataset.move,value});selected=[];
+      const isCard=el.classList.contains('playing-card');
+      if(isCard)el.classList.add('sending-card');
+      try{
+        out=await api('move',{move:el.dataset.move,value});selected=[];
+      }finally{if(isCard)el.classList.remove('sending-card');}
     }else if(action==='pokerBet'){
       out=await api('move',{move:'bet',value:Number(document.querySelector('#bet-amount').value)});
     }else if(action==='claim'){
@@ -908,16 +1006,17 @@ app.addEventListener('click',event=>{
 });
 let checking=false;
 setInterval(async()=>{
-  if(adminPage||locked||checking||(!room&&!queue)||!id) return;
+  if(adminPage||locked||checking||cardPress!==null||(!room&&!queue)||!id) return;
   checking=true;
   const revision=version;
   try{
     const out=await api(room?'get':'status');
-    if(revision===version&&!locked) update(out);
+    app.classList.remove('connection-lost');
+    if(revision===version&&!locked&&cardPress===null)update(out);
   }catch(error){
     if(revision===version&&!locked){
-      toast(error.message);
-      if(error.message==='Table not found.') update({});
+      if(error.message==='Table not found.'){toast(error.message);update({});}
+      else app.classList.add('connection-lost');
     }
   }finally{checking=false;}
 },420);
@@ -931,6 +1030,9 @@ async function boot(){
     }
     render();
     openRuleAnchor();
+    if(!adminPage)void fetch('/api/stats').then(response=>response.json()).then(data=>{
+      if(Number.isSafeInteger(data?.hits)&&Number.isSafeInteger(data?.games)){totals=data;showTotals();}
+    }).catch(()=>{});
   }catch(error){toast(error.message);}
 }
 boot();
