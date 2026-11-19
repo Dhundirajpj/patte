@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {pokerConfig} from './poker.mjs';
 import {randomUUID,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
@@ -8,6 +9,7 @@ import {catalog,defaults,isTeam,newGame,gameView,botMove,move,tick} from './game
 const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
   ['/','site.html','text/html; charset=utf-8'],['/style.css','style.css','text/css; charset=utf-8'],
+  ['/locales.js','locales.js','text/javascript; charset=utf-8'],
   ['/client.js','client.js','text/javascript; charset=utf-8']
 ].map(([route,file,type])=>[route,{data:readFileSync(join(root,file)),type}]));
 const dataDir=process.env.PATTE_DATA||join(root,'.patte-data');
@@ -22,13 +24,20 @@ const availability=saved.availability||{};
 const reports=saved.reports||[];
 const queues=new Map(), admins=new Map(), attempts=new Map();
 const adminPassword=process.env.PATTE_ADMIN_PASSWORD;
-const awayAfter=90000;
+function applyMove(game, seat, action, value) {
+  const priorTrick = game.lastTrick;
+  move(game, seat, action, value);
+  if (game.lastTrick && game.lastTrick !== priorTrick) return 1550;
+  return game.key === 'bhikar' ? 470 : 650;
+}
+
+const awayAfter=20000;
 function save(){
   writeFileSync(dataFile+'.tmp',JSON.stringify({rooms:[...rooms],guests:[...guests],ruleHistory,availability,reports}),{mode:0o600});
   renameSync(dataFile+'.tmp',dataFile);
 }
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
-const rulesFor=game=>ruleHistory[game]?.at(-1)?.rules||defaults(game);
+const rulesFor=game=>({...defaults(game),...ruleHistory[game]?.at(-1)?.rules});
 const access=game=>availability[game]||{enabled:true,public:true};
 const seatName=(seat,i=0)=>seat?.name||'Seat '+(i+1);
 const botSeat=i=>({bot:true,name:'Bot '+(i+1)});
@@ -55,7 +64,7 @@ function view(room,id){
   room.seats[seat].seen=Date.now();
   room.updated=Date.now();
   return {code:room.code,game:room.game,size:room.size,mode:room.mode,lobby:room.lobby,seat,
-    adminSeat:host(room),seats:room.seats.map((p,i)=>({name:seatName(p,i),bot:Boolean(p.bot),
+    pokerSettings:{...rulesFor('poker'),...room.pokerSettings},adminSeat:host(room),seats:room.seats.map((p,i)=>({name:seatName(p,i),bot:Boolean(p.bot),
       away:!p.bot&&actingBot(p)})),
     gameState:room.lobby?null:gameView(current(room),seat),
     scorecards:Object.fromEntries(Object.entries(room.matches).map(([key,g])=>[key,g.points]))};
@@ -65,11 +74,12 @@ function host(room){
   return first>=0?first:room.seats.findIndex(p=>!p.bot);
 }
 function start(room){
+  if(!room.game) fail('Choose a game before starting.');
   if(room.seats.length!==room.size) fail('Fill the empty seats with friends or bots first.');
   const previous=current(room);
   if(previous&&previous.phase!=='result') fail('A hand is already in progress.');
-  room.matches[room.game]=newGame(room.game,room.size,
-    previous&&!previous.matchWinners.length?previous.config:rulesFor(room.game),previous);
+  const config=previous&&!previous.matchWinners.length?{...defaults(room.game),...previous.config}:rulesFor(room.game);
+  room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:config,previous);
   room.lobby=false;room.nextBot=Date.now()+650;room.checkedClaim=null;
 }
 function matchQueue(id){
@@ -113,9 +123,10 @@ function gameAPI(body){
   if(action==='status') return matchQueue(id);
   if(action==='cancel'){queues.delete(id);return {};}
   if(action==='create'||action==='solo'){
-    checkGame(game,size);
+    const pending=action==='create'&&game==null&&size==null;
+    if(!pending) checkGame(game,size);
     queues.delete(id);
-    const room=makeRoom(game,size,[person(id,guest.name)],action==='solo'?'solo':'private');
+    const room=makeRoom(pending?null:game,pending?8:size,[person(id,guest.name)],action==='solo'?'solo':'private');
     if(action==='solo'){
       while(room.seats.length<size) room.seats.push(botSeat(room.seats.length));
       start(room);
@@ -156,12 +167,21 @@ function gameAPI(body){
   const g=current(room);
   if(action==='move'){
     if(room.lobby||!g) fail('The hand has not started.');
-    if(tick(g)) {save();fail('The challenge window has closed.');}
-    move(g,seat,body.move,body.value);
-    room.nextBot=Date.now()+650;
+    if(tick(g)) {save();fail('The turn expired. Please use the current controls.');}
+    room.nextBot=Date.now()+applyMove(g,seat,body.move,body.value);
   }else{
     if(seat!==host(room)) fail('Only the host can do that.',403);
-    if(action==='start') start(room);
+    if(action==='pokerSettings'){
+      if(room.game!=='poker')fail('Choose poker first.');
+      const config={...rulesFor('poker'),...room.pokerSettings};
+      for(const key of ['chips','smallBlind','bigBlind','seconds','hands']){
+        if(Object.hasOwn(body.settings||{},key))config[key]=body.settings[key];
+      }
+      pokerConfig(config);room.pokerSettings=config;
+    }else if(action==='resetPoker'){
+      if(room.game!=='poker'||g?.phase!=='result')fail('Finish the current poker hand first.');
+      delete room.matches.poker;start(room);
+    }else if(action==='start') start(room);
     else if(action==='lobby'){
       if(room.mode!=='private'||g?.phase!=='result') fail('Finish the current hand first.');
       room.lobby=true;
@@ -174,8 +194,10 @@ function gameAPI(body){
           const lastBot=room.seats.findLastIndex(p=>p.bot);
           room.seats.splice(lastBot,1);room.matches={};
         }
+        if(room.size!==size)room.matches={};
         room.game=game;room.size=size;
       }else if(action==='addBot'){
+        if(!room.game) fail('Choose a game before adding bots.');
         if(room.seats.length===room.size) fail('The table is full.');
         room.seats.push(botSeat(room.seats.length));room.matches={};
       }else if(action==='removeBot'){
@@ -246,6 +268,7 @@ function adminAPI(req,res,body){
     if(typeof field.value==='boolean'?typeof value!=='boolean':!Number.isInteger(value)||value<field.min||value>field.max) fail('Check '+field.label+'.');
     next[key]=value;
   }
+  if(game==='poker')pokerConfig(next);
   (ruleHistory[game]??=[]).push({rules:next,at:Date.now()});
   save();return {rules:next};
 }
@@ -267,7 +290,7 @@ setInterval(()=>{
         if(seat>=0){move(g,seat,'challenge');changed=true;room.nextBot=now+600;}
       }else if(actingBot(room.seats[seat],now)){
         const bot=botMove(g,seat);
-        if(bot){move(g,seat,...bot);changed=true;room.nextBot=now+(g.key==='bhikar'?330:620);}
+        if(bot){room.nextBot=now+applyMove(g,seat,...bot);changed=true;}
       }
     }catch(error){
       console.error('Bot error in room',code,error.message);
@@ -286,7 +309,7 @@ function send(res,status,body,type='application/json; charset=utf-8'){
   res.writeHead(status,{...security,'Content-Type':type,'Cache-Control':'no-store'});
   res.end(type.startsWith('application/json')?JSON.stringify(body):body);
 }
-http.createServer(async(req,res)=>{
+const server=http.createServer(async(req,res)=>{
   try{
     const path=new URL(req.url,'http://localhost').pathname;
     if(req.method==='GET'){
@@ -302,11 +325,11 @@ http.createServer(async(req,res)=>{
     let body;
     try{body=JSON.parse(data);}catch{fail('Invalid JSON.');}
     if(!body||typeof body!=='object'||Array.isArray(body)) fail('Invalid request.');
-    const result=path==='/api/catalog'?Object.fromEntries(Object.entries(catalog).map(([key,g])=>[key,{...g,rules:rulesFor(key).help}])):
+    const result=path==='/api/catalog'?Object.fromEntries(Object.entries(catalog).map(([key,g])=>[key,{...g,rules:rulesFor(key).help,available:access(key).enabled}])):
       path==='/api/admin'?adminAPI(req,res,body):gameAPI(body);
     send(res,200,result);
   }catch(error){
     if(!error.status) console.error(error.message);
     send(res,error.status||400,{error:error.message});
   }
-}).listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Patte is ready.'));
+}).listen(Number(process.env.PORT||(process.argv.includes('--port')?process.argv[process.argv.indexOf('--port')+1]:3000)),'0.0.0.0',()=>console.log('Patte is ready. Open http://localhost:'+server.address().port));
