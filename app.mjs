@@ -1,3 +1,4 @@
+import {makeStats} from './stats.mjs';
 import http from 'node:http';
 import {pokerConfig} from './poker.mjs';
 import {randomUUID,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
@@ -24,9 +25,17 @@ const availability=saved.availability||{};
 const reports=saved.reports||[];
 const queues=new Map(), admins=new Map(), attempts=new Map();
 const adminPassword=process.env.PATTE_ADMIN_PASSWORD;
+const stats=makeStats({url:process.env.UPSTASH_REDIS_REST_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN});
+const completed=game=>game.phase==='result'&&game.matchWinners.length>0;
+function trackResult(game, action){
+  const before=completed(game);
+  const result=action();
+  if(!before&&completed(game))stats.game();
+  return result;
+}
 function applyMove(game, seat, action, value) {
   const priorTrick = game.lastTrick;
-  move(game, seat, action, value);
+  trackResult(game,()=>move(game,seat,action,value));
   if (game.lastTrick && game.lastTrick !== priorTrick) return 1550;
   return game.key === 'bhikar' ? 470 : 650;
 }
@@ -67,6 +76,7 @@ function view(room,id){
     pokerSettings:{...rulesFor('poker'),...room.pokerSettings},adminSeat:host(room),seats:room.seats.map((p,i)=>({name:seatName(p,i),bot:Boolean(p.bot),
       away:!p.bot&&actingBot(p)})),
     gameState:room.lobby?null:gameView(current(room),seat),
+    chat:(room.chat||[]).map(({sender,text,key})=>({sender,text,key})),
     scorecards:Object.fromEntries(Object.entries(room.matches).map(([key,g])=>[key,g.points]))};
 }
 function host(room){
@@ -80,6 +90,7 @@ function start(room){
   if(previous&&previous.phase!=='result') fail('A hand is already in progress.');
   const config=previous&&!previous.matchWinners.length?{...defaults(room.game),...previous.config}:rulesFor(room.game);
   room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:config,previous);
+  if(completed(current(room)))stats.game();
   room.lobby=false;room.nextBot=Date.now()+650;room.checkedClaim=null;
 }
 function matchQueue(id){
@@ -146,6 +157,19 @@ function gameAPI(body){
   }
   if(seat<0) fail('Join the table first.',403);
   if(action==='get') return view(room,id);
+  if(action==='chat'){
+    const message=typeof body.text==='string'?body.text.trim():'';
+    if(room.mode!=='private'&&(room.mode!=='public'||!['Nice hand','One sec','Well played'].includes(message)))
+      fail('Only quick reactions are available at public tables.',403);
+    if(!message||message.length>240)fail('Enter a message of up to 240 characters.');
+    const now=Date.now();
+    if(now-(room.seats[seat].lastChat||0)<1000)fail('Wait a second before sending another message.',429);
+    room.seats[seat].lastChat=now;
+    const entry={key:randomUUID(),sender:seatName(room.seats[seat],seat),text:message};
+    (room.chat??=[]).push(entry);
+    if(room.chat.length>30)room.chat.shift();
+    return {message:entry};
+  }
   if(action==='report'){
     const reason=typeof body.reason==='string'?body.reason.trim().slice(0,350):'';
     if(!reason) fail('Enter a short description.');
@@ -167,7 +191,7 @@ function gameAPI(body){
   const g=current(room);
   if(action==='move'){
     if(room.lobby||!g) fail('The hand has not started.');
-    if(tick(g)) {save();fail('The turn expired. Please use the current controls.');}
+    if(trackResult(g,()=>tick(g))) {save();fail('The turn expired. Please use the current controls.');}
     room.nextBot=Date.now()+applyMove(g,seat,body.move,body.value);
   }else{
     if(seat!==host(room)) fail('Only the host can do that.',403);
@@ -280,14 +304,14 @@ setInterval(()=>{
     if(room.lobby||room.nextBot>now) continue;
     const g=current(room);
     if(!g||g.phase==='result') continue;
-    if(tick(g,now)){changed=true;room.nextBot=now+500;continue;}
+    if(trackResult(g,()=>tick(g,now))){changed=true;room.nextBot=now+500;continue;}
     let seat=g.turn;
     try{
       if(g.phase==='challenge'){
         if(room.checkedClaim===g.moves) continue;
         room.checkedClaim=g.moves;
         seat=room.seats.findIndex((p,i)=>i!==g.lastClaim.seat&&actingBot(p,now)&&botMove(g,i));
-        if(seat>=0){move(g,seat,'challenge');changed=true;room.nextBot=now+600;}
+        if(seat>=0){trackResult(g,()=>move(g,seat,'challenge'));changed=true;room.nextBot=now+600;}
       }else if(actingBot(room.seats[seat],now)){
         const bot=botMove(g,seat);
         if(bot){room.nextBot=now+applyMove(g,seat,...bot);changed=true;}
@@ -313,6 +337,9 @@ const server=http.createServer(async(req,res)=>{
   try{
     const path=new URL(req.url,'http://localhost').pathname;
     if(req.method==='GET'){
+      if(path==='/api/stats'){send(res,200,stats.snapshot());return;}
+      if(path==='/'&&req.headers.accept?.includes('text/html')&&
+        !/prefetch|prerender/i.test(req.headers['sec-purpose']||req.headers.purpose||''))stats.hit();
       const asset=assets.get(path==='/admin'?'/':path);
       if(!asset) fail('Not found.',404);
       send(res,200,asset.data,asset.type);return;
@@ -333,3 +360,10 @@ const server=http.createServer(async(req,res)=>{
     send(res,error.status||400,{error:error.message});
   }
 }).listen(Number(process.env.PORT||(process.argv.includes('--port')?process.argv[process.argv.indexOf('--port')+1]:3000)),'0.0.0.0',()=>console.log('Patte is ready. Open http://localhost:'+server.address().port));
+
+if(process.env.UPSTASH_REDIS_REST_URL&&process.env.UPSTASH_REDIS_REST_TOKEN){
+  process.once('SIGTERM',()=>{
+    server.close();
+    void stats.drain().finally(()=>process.exit(0));
+  });
+}
