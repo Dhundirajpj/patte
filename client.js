@@ -8,9 +8,14 @@ function applyDeckPreference() {
   document.getElementById('deck-switch')?.setAttribute('aria-pressed',String(fourColorDeck));
 }
 applyDeckPreference();
-const symbols=['♠','♥','♦','♣'];
+const symbols=['♠','♥','♣','♦'];
 const labelRank=n=>({0:'★',1:'A',11:'J',12:'Q',13:'K'}[n]||n);
 const face=card=>card?.split(':')[0];
+const sortCards=(a,b)=>{
+  const first=face(a),second=face(b);
+  const rank=value=>{const n=Number(value.slice(0,-1));return n===1?14:n;};
+  return symbols.indexOf(first.slice(-1))-symbols.indexOf(second.slice(-1))||rank(first)-rank(second);
+};
 const caption=card=>{const c=face(card);return c?(c.startsWith('0')?'★':labelRank(Number(c.slice(0,-1)))+c.slice(-1)):'';};
 const h=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const languagePicker=document.getElementById('language');
@@ -52,6 +57,10 @@ languagePicker?.addEventListener('change',()=>{
 updateLanguageHeader();
 let id=localStorage.patteId, name=localStorage.patteName||'', catalog={}, room=null, queue=null;
 let game='saat',size=2,allowBots=false,locked=false,version=0,selected=[],claimRank=null;
+let stacksInBB=localStorage.pattePokerUnits==='bb';
+let tablePicks=null, multiZhabbu=null, zhabbuKeep=null;
+let rummyGroups=[], groupPicked=[], arranging=false, classifyRummyGroup;
+const localCardActions=new Set(['select','arrangeCard','previewKeep']);
 let soundOn=localStorage.patteSound==='true',audioContext;
 function playSound(kind){
   if(!soundOn||document.hidden)return;
@@ -71,7 +80,8 @@ const control=(text,action,value,variant='')=>button(text,'move',variant,'data-m
   (value===undefined?'':' data-value="'+h(JSON.stringify(value))+'"'));
 const teamGame=key=>['mendhi','ladis'].includes(key);
 const player=i=>h(seatName(i));
-const sizeText=sizes=>sizes.length===1?sizes[0]+' '+t('players'):sizes[0]+'–'+sizes.at(-1)+' '+t('players');
+const botMark=seat=>seat?.bot?' <small class="bot-mark">('+t('bot')+' '+(seat.botNumber??1)+') <span aria-hidden="true">🤖</span></small>':'';
+const sizeText=sizes=>sizes.length===1?sizes[0]+' '+t('players'):(sizes.every((n,i)=>i===0||n===sizes[i-1]+1)?sizes[0]+'–'+sizes.at(-1):sizes.join(' · '))+' '+t('players');
 function toast(message){
   clearTimeout(messageTimer);
   feedback.textContent=say(message);
@@ -93,27 +103,37 @@ const gamesSelect=(key)=>'<label class="field">'+ui('Game')+'<select id="lobby-g
 function card(value,action,moveValue,label,unavailable=false){
   const suit=value?face(value).slice(-1):'';
   const color=suitClass[suit]?' suit-'+suitClass[suit]:'';
-  const classes='playing-card'+(!value?' back':/[♥♦]/.test(suit)?' red':'')+color+(selected.includes(value)&&action==='select'?' selected':'')+(unavailable?' unavailable-card':'');
+  const chosen=(action==='select'&&selected.includes(value))||
+    (action==='arrangeCard'&&groupPicked.includes(value))||(action==='previewKeep'&&zhabbuKeep===value);
+  const classes='playing-card'+(!value?' back':/[♥♦]/.test(suit)?' red':'')+color+(chosen?' selected':'')+(unavailable?' unavailable-card':'');
   const content=value?'<span class="card-corner">'+caption(value)+'</span><span class="card-pip">'+h(face(value).slice(-1))+'</span><span class="card-corner bottom">'+caption(value)+'</span>':'✦';
   if(!action) return '<span class="'+classes+'"'+(unavailable?' title="'+t('This card can’t be played now')+'"':'')+'>'+content+'</span>';
   const description=label??(value?caption(value):'Draw covered card '+(moveValue+1));
   const payload=moveValue??value;
   const data=payload!=null?' data-value="'+h(JSON.stringify(payload))+'"':'';
-  return '<button type="button" class="'+classes+'" aria-label="'+h(description)+'"'+
-    (action==='select'?' aria-pressed="'+selected.includes(value)+'"':'')+' data-action="'+
-    (action==='select'?'select':'move')+'" data-move="'+action+'"'+data+'>'+content+'</button>';
+  const localId=localCardActions.has(action)?' id="card-'+h(action+'-'+value)+'"':'';
+  return '<button type="button"'+localId+' class="'+classes+'" aria-label="'+h(description)+'"'+
+    (action==='previewKeep'?' title="'+h(description)+'"':'')+(localCardActions.has(action)?' aria-pressed="'+chosen+'"':'')+' data-action="'+
+    (localCardActions.has(action)?action:'move')+'" data-move="'+action+'"'+data+'>'+content+'</button>';
 }
 const gameGuides = {
   poker: [
     'Every player receives two private cards. The two blinds put chips into the pot before the first betting round. The dealer button moves after each hand.',
     'The shared cards arrive in stages: three on the flop, one on the turn and one on the river. Make the best five-card hand from any combination of your two cards and the five on the board.',
     'Check when nothing is owed, call to match the bet, raise to a new total for the street, or fold. No-limit means you can bet up to your whole stack. An all-in can create side pots for the players who contributed to them.',
-    'The last player left wins immediately. Otherwise, the best hand wins at showdown and tied hands split the eligible pot. From highest to lowest: straight flush, four of a kind, full house, flush, straight, three of a kind, two pair, pair, high card. A royal flush is the highest straight flush.'
+    'The last player left wins immediately. Otherwise, the best hand wins at showdown and tied hands split the eligible pot. From highest to lowest: straight flush, four of a kind, full house, flush, straight, three of a kind, two pair, pair, high card. A royal flush is the highest straight flush.',
+    'Patte plays Ace high only. 10–J–Q–K–A is a straight. A–2–3–4–5 counts as high card unless another hand category applies. Queue Check/Fold while waiting to check if you can or fold if you face a bet.',
+    'At the result, use the buttons below your cards to muck, show one or show both. The previous hand’s offer stays available briefly after the next deal. Reveals are optional. Cards stay private at showdown and bots keep theirs private. The next hand is dealt after three seconds unless the host pauses, a game is queued, or the match is over.'
   ],
   sixSafe: [
-    'Everyone starts with one number from 1 to 10. On your turn, draw or stay. A duplicate busts your round and scores zero.',
-    'Six distinct numbers secure your score automatically. Staying does the same immediately. The other players continue until everyone has stopped or busted.',
-    'Add your numbers and then add four points for each consecutive pair. A row of 3, 4 and 5 scores 12 + 8 = 20. Round points are banked when all players finish. The default target is 150; tied leaders play on.'
+    'Start with one face-up number each. There are 62 cards: one 1, two 2s, and so on through ten 10s, plus one of each of the seven specials.',
+    'Hit to draw, or Stay to skip just this turn. Any Hit resets the passes, so you’ll get another chance to draw. If you have no numbers left, you must draw before you can Stay. A duplicate busts you for zero unless you have Second Life.',
+    'Flip 3 forces up to three draws and can target a player who has already stayed. Specials resolve as they appear. Stop if the target busts, is frozen, or reaches six unique numbers. Forced draws do not count as a regular turn.',
+    'Freeze locks the target’s score for the whole round, even if they already stayed or have no cards. Second Life can protect an active or stayed player. It discards itself and the first duplicate. That draw still counts during Flip 3.',
+    '2× or Half applies to an active player’s score for the round. The two effects cancel if placed on the same player. Steal takes one number from another active player. Help gives one of yours to another active player. Transfers must avoid duplicates. The player who draws a special chooses a legal target, or the special is discarded if none exists.',
+    'Add the numbers and +4 for each consecutive pair. A row of 3, 4, 5 scores 20. Apply 2× or Half next and round down. Grey numbers are this round’s score. All round scores are added together when the round ends.',
+    'Six different numbers end the round immediately for everyone, including during Flip 3 or a transfer. The player who reached six gets +6 after other modifiers. Others get their current score, and busted players get zero. Without six, end when all players still in play pass consecutively, or when the pile is empty. Finish resolving any pending cards first.',
+    'The default match target is 150. The player with the highest total at or above the target wins. If the leaders are tied, play another full round.'
   ],
   saat: [
     'Two players play 15 tricks with a 30-card pack: A through 8 in each suit, plus 7♥ and 7♠. After five cards each, the non-dealer chooses Hukum (trump). Each seat then gets five face-up table cards, each covering one face-down card.',
@@ -123,7 +143,7 @@ const gameGuides = {
   pach: [
     'Three players use the same 30-card pack as Saat-Aath. The seats need 5, 3 and 2 tricks, with 2 assigned to the dealer. The 5-trick seat chooses Hukum after five cards and leads after the rest are dealt.',
     'Follow suit if possible. The highest trump wins, or the highest card of the led suit if no trump is played. The winner leads the next trick.',
-    'After ten tricks, each trick above your quota earns a match point. When the exchange rule is on, surplus players take random cards from deficit players in the next hand and return a different card for each one taken.'
+    'After ten tricks, each trick above your quota earns a match point. Start the next hand with a fresh deal.'
   ],
   badaam: [
     'The holder of 7♥ opens. Lay the other sevens to start their suits, or extend an existing suit by one rank at either end. Ace is low and King is high.',
@@ -137,9 +157,11 @@ const gameGuides = {
     'With no pure sequence, all remaining cards count toward penalties. With a pure sequence, only ungrouped cards count. Face cards and aces are worth 10, jokers are zero and other cards count at face value. Penalties are capped at 80. An invalid declaration costs 80. Default early and later drops cost 20 and 40.'
   ],
   mendhi: [
-    'Four players form two partnerships, with partners opposite one another. The caller hides one card from the first five to set Hukum. It is revealed when another player cannot follow suit, or when the caller has no other cards left.',
-    'Play one card each and follow suit if possible. Highest trump wins; otherwise the highest card in the led suit wins. The winning partnership collects any tens in the trick.',
-    'A partnership wins by capturing at least three tens. If the tens split 2–2, the partnership with more tricks wins. Collecting all four tens is a Mendhikot; collecting all four and all 13 tricks is Bavan-Patti.'
+    'Two teams sit in alternating seats. With four players, deal eight cards each using all cards from 7 to Ace. With six or eight players, use 48 cards by removing all the 2s. Deal eight to each of six players or six to each of eight players.',
+    'The Hukum setter hides one of their first five cards and leads the first trick. The Hukum card is revealed when another player cannot follow suit or when the setter has no other cards left.',
+    'Follow the first suit if you can. The highest Hukum wins the trick. If no Hukum is played, the highest card of the first suit wins. The winner leads the next trick. Ace is high.',
+    'Each team gets one point for each ten it takes. A 3–1 split pays three and one. Take all four tens for four points, or take all four tens and every trick for five points.',
+    'The team with more tens gets Hukum next. If tens split 2–2, use the trick count. An exact tie leaves Hukum with the same team. The setter rotates through teammates. Reach 16 points and lead to win, unless the target was changed.'
   ],
   bluff: [
     'The A♠ holder opens by claiming aces. On a turn, place one to four cards face down and claim the active rank, or pass when there is a pile. The actual cards can differ from the claim.',
@@ -152,9 +174,10 @@ const gameGuides = {
     'The last player with cards wins. If the move limit is reached, the largest packet wins instead.'
   ],
   zhabbu: [
-    'The A♠ holder opens. On later turns the trick winner leads. Follow the led suit whenever you can.',
-    'If everyone follows suit, discard the trick. If a player cannot follow and plays another suit, stop the trick immediately. Whoever has played the highest card of the led suit takes the entire pile into their hand.',
-    'A player exits when they have no cards at the end of a trick. The last player holding cards loses and takes a penalty point.'
+    'The A♠ holder always opens with A♠. Follow the first suit if you can. When everyone follows suit, discard the trick and the highest card leads next. Ace is high.',
+    'Single Zhabbu. When you cannot follow, give any one card of another suit. Multi Zhabbu. Choose one card of another suit to keep and give all the other cards of that suit. You can give your sole card of a suit.',
+    'The highest card of the first suit takes all cards in that trick, including the cards given. The giver leads the next trick. If the giver has no cards, the next player still holding cards leads.',
+    'Go out when you have no cards at the end of a trick. If several players go out together, their order in the trick breaks the tie. With eight players, award 7 points to first out, 6 to second and so on down to 0 for the last player holding cards. If the last two players get stuck with no matching suits and cannot finish, the player with fewer cards finishes ahead. On equal counts, the next leader finishes ahead. Highest total wins the match.'
   ],
   gulam: [
     'One Jack remains unpaired. The standard Patte pack keeps J♠ and removes the other three Jacks. The optional 51-card pack removes only one Jack.',
@@ -238,38 +261,78 @@ function roomHead(){
     ' · '+room.seats.length+(room.game?'/'+room.size+' '+t('players'):' '+t(room.seats.length===1?'player joined':'players joined'))+ '</p></div><div class="actions">'+
     (room.mode==='private'?button('Copy invite','copy'):'')+button(soundOn?'Sound on':'Sound off','sound','','aria-pressed="'+soundOn+'"')+button('4-colour deck','deck','deck-switch','id="deck-switch" aria-pressed="'+fourColorDeck+'"')+(!room.lobby&&document.fullscreenEnabled?button('Full screen','fullscreen'):'')+button('Report','report')+button('Leave table','leave')+'</div></div>';
 }
+function roomRoster(){
+  const people=room.roster||[];
+  if(!people.length)return '';
+  return '<ul class="room-roster" aria-label="'+t('People in this room')+'">'+people.map(member=>{
+    const flag=member.away?'Away':member.seated?(room.roomLobby||room.handFinished?'Seated':'Playing'):'Waiting';
+    return '<li><span class="roster-avatar" aria-hidden="true">'+h(Array.from(member.name)[0]?.toUpperCase())+'</span>'+
+      '<strong>'+h(member.name)+'</strong>'+(member.you?'<span>'+t('you')+'</span>':'')+
+      (member.host?'<span class="roster-role">'+t('Host')+'</span>':'')+
+      '<span class="roster-status '+(member.away?'away':member.seated?'seated':'')+'">'+t(flag)+'</span></li>';
+  }).join('')+'</ul>';
+}
+function selectedPlayers(){
+  const roster=room.roster||[];
+  const picks=tablePicks??roster.filter(p=>p.seated).map(p=>p.pick);
+  const present=picks.filter(pick=>roster.some(p=>p.pick===pick));
+  return (tablePicks===null&&!present.length?roster.filter(p=>p.you).map(p=>p.pick):present).slice(0,size||room.size);
+}
+function gamePicker(){
+  const eligible=Object.entries(catalog).filter(([,entry])=>entry.available!==false);
+  const chosen=eligible.find(([key])=>key===game)?.[1];
+  const picks=selectedPlayers();
+  const waiting='<small>'+h(tr('{0} of {1} human seats selected',picks.length,size))+'</small>';
+  const members=chosen?'<fieldset class="lineup-picker"><legend>'+ui('Who’s playing?')+'</legend>'+waiting+
+    '<div class="lineup-options">'+room.roster.map(member=>'<label><input type="checkbox" name="lineup" value="'+h(member.pick)+'"'+
+      (picks.includes(member.pick)?' checked':'')+'><span>'+h(member.name)+'</span></label>').join('')+'</div></fieldset>':'';
+  const variant=game==='zhabbu'?'<label class="field">'+ui('Zhabbu variant')+'<select id="zhabbu-variant">'+
+    '<option value="single">'+ui('Single')+'</option><option value="multi"'+((multiZhabbu??room.multi)?' selected':'')+'>'+ui('Multi')+'</option></select></label>':'';
+  const fields='<div class="lobby-picker actions"><label class="field">'+ui('Game')+'<select id="lobby-game">'+
+    '<option value="">'+ui('Choose a game')+'</option>'+eligible.map(([key,entry])=>'<option value="'+key+'"'+(game===key?' selected':'')+'>'+ui(entry.name)+'</option>').join('')+
+    '</select></label>'+(chosen?sizes(game,size):'')+variant+'</div>';
+  const disabled=chosen&&picks.length?'':'disabled';
+  const actions=room.handInProgress?button('Queue for after this hand','queueGame','primary',disabled)+button('End hand and switch','switchGame','',disabled):
+    button(room.roomLobby?'Set game':'Open game lobby','settings','primary',disabled);
+  return '<div class="room-picker">'+fields+members+'<div class="actions">'+actions+'</div></div>';
+}
+function nextGamePanel(){
+  if(!room.nextGame)return '';
+  const name=catalog[room.nextGame.game]?.name;
+  return '<div class="next-game"><p>'+t('Up next')+' <strong>'+t(name)+'</strong> · '+room.nextGame.size+' '+t('seats')+'</p>'+
+    (room.isHost?'<div class="actions">'+(!room.handInProgress?button('Open next game','openNext','primary'):'')+
+      button('Cancel queued game','cancelNext')+'</div>':'')+'</div>';
+}
+function roomControls(){
+  if(room.mode!=='private')return '';
+  return '<details id="room-controls" class="panel room-controls"><summary>'+ui('Room and games')+'</summary>'+
+    roomRoster()+nextGamePanel()+(room.isHost?gamePicker():'')+'</details>';
+}
 function lobby(){
-  const host=room.seat===room.adminSeat;
-  const humans=room.seats.filter(seat=>!seat.bot).length;
+  const host=room.isHost;
   const seatsToShow=room.game?room.size:room.seats.length;
   const slots=Array.from({length:seatsToShow},(_,i)=>{
     const seat=room.seats[i];
-    const changes=host&&seat&&room.game?(seat.bot?button('Remove bot','removeBot','','data-index="'+i+'"'):'')+
+    const changes=host&&room.roomLobby&&!room.seatingLocked&&seat&&room.game?(seat.bot?button('Remove bot','removeBot','','data-index="'+i+'"'):'')+
       (i<room.seats.length-1?button('Swap down','swap','','data-index="'+i+'"'):''):'';
     return '<div class="lobby-seat"><span>'+(seat?h(seat.name):t('Open seat'))+
-      (i===room.seat?' ('+t('you')+')':'')+(teamGame(room.game)?' · '+t('Team')+' '+(i%2+1):'')+'</span><div class="actions">'+changes+'</div></div>';
+      botMark(seat)+(i===room.seat?' ('+t('you')+')':'')+(teamGame(room.game)?' · '+t('Team')+' '+(i%2+1):'')+'</span><div class="actions">'+changes+'</div></div>';
   }).join('');
-  const eligible=Object.entries(catalog).filter(([,entry])=>entry.available!==false&&entry.sizes.some(n=>n>=humans));
-  if(game&&!eligible.some(([key])=>key===game)){game='';size=0;}
-  if(game&&size<humans) size=catalog[game].sizes.find(n=>n>=humans);
   const ready=room.game&&room.seats.length===room.size;
-  const picker='<div class="actions lobby-picker"><label class="field">'+ui('Game')+'<select id="lobby-game">'+
-    '<option value="">'+ui('Choose a game')+'</option>'+eligible.map(([key,entry])=>'<option value="'+key+'"'+(game===key?' selected':'')+'>'+ui(entry.name)+'</option>').join('')+
-    '</select></label>'+(game?sizes(game,size,catalog[game].sizes.filter(n=>n>=humans)):'')+
-    button('Set game','settings','primary',game?'':'disabled')+'</div>';
-  const startControls=room.game?'<div class="actions hand">'+button('Start hand','start','primary',ready?'':'disabled')+
-    button('Add bot','addBot','',ready?'disabled':'')+'</div>':'';
+  const startControls=room.game&&room.roomLobby?'<div class="actions hand">'+button('Start hand','start','primary',ready?'':'disabled')+
+    (!room.seatingLocked?button('Add bot','addBot','',ready?'disabled':'')+
+      '<label class="auto-fill"><input type="checkbox" id="auto-fill" '+(room.autoFill?'checked':'')+'>'+ui('Fill empty seats with bots')+'</label>':'')+'</div>':'';
   const boards=Object.entries(room.scorecards).map(([k,p])=>h(catalog[k].name)+' · '+p.join(' / ')).join(' | ');
-  const instruction=room.game?tr('{0} of {1} seats filled',room.seats.length,room.size):
-    say('Share the invite or pick a game when you’re ready.');
-  const waiting=room.game?tr('Waiting for {0} to start the hand',seatName(room.adminSeat)):
-    tr('Waiting for {0} to choose a game',seatName(room.adminSeat));
-  app.innerHTML=roomHead()+'<section class="panel private-lobby"><h2>'+t('Room lobby')+'</h2><p class="subtle">'+h(instruction)+'</p>'+
-    '<div class="lobby-seats">'+slots+'</div>'+(boards?'<p class="subtle">'+boards+'</p>':'')+
-    (host?picker+startControls:'<p>'+h(waiting)+'</p>')+
-    '</section>'+pokerSettings();
+  const instruction=room.seatingLocked&&room.roomLobby?'The current match keeps its seats. Choose a new game to change the lineup.':!room.roomLobby?'You’re in the room. The host can seat you for a later game.':room.game?tr('{0} of {1} seats filled',room.seats.length,room.size):
+    'Share the invite or pick a game when you’re ready.';
+  const waiting=room.game?tr('Waiting for {0} to start the hand',room.hostName):
+    tr('Waiting for {0} to choose a game',room.hostName);
+  app.innerHTML=roomHead()+'<section class="panel private-lobby"><h2>'+t('Room lobby')+'</h2><p class="subtle">'+t(instruction)+'</p>'+
+    roomRoster()+nextGamePanel()+(host?gamePicker():'')+(room.roomLobby?'<div class="lobby-seats">'+slots+'</div>':'')+
+    (boards?'<p class="subtle">'+boards+'</p>':'')+(host?startControls:room.roomLobby?'<p>'+h(waiting)+'</p>':'')+
+    '</section>'+(room.mode==='private'?'<section class="lobby-chat">'+chatPanel()+'</section>':'')+pokerSettings();
 }
-const penaltyGames=new Set(['badaam','rummy','zhabbu','gulam']);
+const penaltyGames=new Set(['badaam','rummy','gulam']);
 function penaltyClass(amount, totals){
   return amount>0?(amount===Math.max(...totals)?'loss-high':'loss-score'):'';
 }
@@ -300,14 +363,19 @@ function lastTrick(g, compact) {
 }
 const suitNames = {'♠':'Spades','♥':'Hearts','♦':'Diamonds','♣':'Clubs'};
 function sequenceBoard(game) {
-  const rows=symbols.map(suit=>'<div class="row" aria-label="'+suitNames[suit]+'">'+
-    Array.from({length:13},(_,index)=>{
-      const value=(index+1)+suit;
-      const rank=labelRank(index+1);
-      return game.layout.includes(value) ? card(value) :
-        '<span class="blank '+(rank===7?'sequence-root':'')+'" aria-hidden="true">'+(rank===7?suit:rank)+'</span>';
-    }).join('')+'</div>');
-  return '<div class="sequence-board" aria-label="Suit layout">'+rows.join('')+'</div>';
+  const rows=symbols.map(suit=>{
+    const ranks=game.layout.filter(value=>face(value).endsWith(suit)).map(value=>Number(value.slice(0,-1)));
+    const ends=ranks.length?[Math.min(...ranks)-1,Math.max(...ranks)+1]:[7];
+    return '<div class="row" aria-label="'+t(suitNames[suit])+'">'+Array.from({length:13},(_,index)=>{
+      const rank=index+1,value=rank+suit;
+      if(game.layout.includes(value))return card(value);
+      const open=ends.includes(rank);
+      const legal=game.options.play?.includes(value);
+      return '<span class="blank '+(rank===7?'sequence-root ':'')+(open?'sequence-end ':'')+(legal?'sequence-legal':'')+
+        '"'+(legal?' aria-label="'+h(tr('You can play {0}',caption(value)))+'"':' aria-hidden="true"')+'>'+(rank===7?suit:labelRank(rank))+'</span>';
+    }).join('')+'</div>';
+  });
+  return '<div class="sequence-board" aria-label="'+t('Suit layout')+'">'+rows.join('')+'</div>';
 }
 
 function pile(front, caption, stacked = false) {
@@ -322,12 +390,15 @@ function rummyTable(game) {
     pile(card(game.cut),t('Cut joker'))+'</div>';
 }
 function bluffTable(game) {
-  const reveal=game.last?'<section class="trick-display"><span class="eyebrow">'+t('Challenged cards')+'</span><div class="cards">'+
-    game.last.cards.map(value=>card(value)).join('')+'</div></section>':'';
-  const claim=game.claim&&game.pileCount ? player(game.claim.seat)+' · '+t('Claimed')+' '+game.claim.count+' × '+labelRank(game.claim.rank) : '';
-  return '<div class="table-piles">'+
-    pile(game.pileCount?card(null):'<span class="card-slot"></span>',t('Claim pile')+' · '+game.pileCount,game.pileCount>1)+
-    '</div>'+(claim?'<p>'+claim+'</p>':'')+reveal;
+  const result=game.challengeResult;
+  const reveal=result&&result.until>Date.now()?'<section class="challenge-outcome" data-expire="'+result.until+'" aria-label="'+t('Challenged cards')+'">'+
+    '<p>'+player(result.seat)+' · '+t('Claimed')+' '+result.cards.length+' × '+labelRank(result.claim)+'</p>'+
+    '<div class="cards">'+result.cards.map(value=>card(value)).join('')+'</div>'+
+    '<strong>'+h(tr('{0} takes the pile',seatName(result.recipient)))+'</strong></section>':'';
+  const claim=game.claim&&game.pileCount?'<p class="claim-cue">'+player(game.claim.seat)+' · '+t('Claimed')+' <b>'+game.claim.count+' × '+labelRank(game.claim.rank)+'</b>'+
+    (game.deadline?'<span class="turn-clock" data-deadline="'+game.deadline+'">'+t('Challenge window open')+'</span>':'')+'</p>':'';
+  return '<div class="table-piles">'+pile(game.pileCount?card(null):'<span class="card-slot"></span>',
+    t('Claim pile')+' · '+game.pileCount,game.pileCount>1)+'</div>'+claim+reveal;
 }
 function gulamTable(game) {
   const {take,from}=game.options;
@@ -345,6 +416,28 @@ function bhikarTable(game) {
   return '<div class="table-piles">'+current+latest+'</div>'+
     (game.penalty?'<p class="table-note">'+game.penalty+' '+t('cards to pay')+'</p>':'');
 }
+function tensTracker(g){
+  const captured=g.capturedTens??[[],[]];
+  const waiting=symbols.filter(suit=>!captured.flat().includes('10'+suit)).map(suit=>'10'+suit);
+  const group=(team,faces)=>'<div class="tens-team" data-team="'+team+'"><small>'+t('Team')+' '+(team+1)+' · '+g.tens[team]+
+    '</small><div class="ten-cards">'+faces.map(value=>'<span class="ten-token suit-'+suitClass[value.slice(-1)]+'">'+caption(value)+'</span>').join('')+'</div></div>';
+  return '<div class="tens-tracker" aria-label="'+t('Tens captured')+'">'+group(0,captured[0])+'<div class="tens-pool"><small>'+
+    t('Tens still in play')+'</small><div class="ten-cards">'+waiting.map(value=>'<span class="ten-token in-play">'+caption(value)+'</span>').join('')+
+    '</div></div>'+group(1,captured[1])+'</div>';
+}
+function nextHukum(g){
+  const next=g.hukumNext;
+  if(!next||g.matchWinners.length)return '';
+  const why=next.reason==='tie'?say('Tens and tricks tied · same team keeps Hukum'):
+    next.reason==='tricks'?tr('Two tens each · Team {0} won more tricks',next.team+1):
+      tr('Team {0} captured more tens',next.team+1);
+  return '<p class="hukum-next">'+h(why)+' · '+h(tr('{0} sets Hukum next',seatName(next.seat)))+'</p>';
+}
+function quotaProgress(g,i){
+  const won=g.won[i],quota=g.quotas[i];
+  if(won<quota)return tr('{0} won · {1} more to quota',won,quota-won);
+  return won===quota?tr('{0} won · quota met',won):tr('{0} won · +{1} so far',won,won-quota);
+}
 function visibleTable(g){
   if(g.key==='badaam') return sequenceBoard(g);
   if(g.key==='rummy') return rummyTable(g);
@@ -359,32 +452,60 @@ function visibleTable(g){
     }else{
       content+=lastTrick(g,false)||'<p class="table-note">'+t('Played cards appear here.')+'</p>';
     }
-    if(g.key==='mendhi')content+='<p class="table-note">'+t('Tens captured')+' · '+g.tens.join(' / ')+'</p>';
+    if(g.key==='mendhi')content+=tensTracker(g)+nextHukum(g);
     if(g.debts)content+='<p class="table-note">'+t('Kalya debt')+' · '+g.debts.map(n=>n>=16?Math.floor(n/16)+' Ladoo + '+n%16:n).join(' / ')+' · '+t('Hand value')+' '+g.stake+'</p>';
     return content;
   }
   return '';
 }
 function numberTable(game) {
+  const special=game.lastSpecial;
+  const saved=game.lastSaved?.until>Date.now()?'<p class="six-special-note" data-expire="'+game.lastSaved.until+'" role="status">'+
+    h(tr('Second Life saved {0} from a duplicate {1}',seatName(game.lastSaved.seat),game.lastSaved.card))+'</p>':'';
+  const specialNote=special?.until>Date.now()?'<p class="six-special-note" data-expire="'+special.until+'" role="status">'+t(special.special)+' · '+player(special.seat)+' → '+player(special.target)+
+    (special.card?' · '+special.card:'')+'</p>':'';
   const round=game.history.length+(game.phase==='result'?0:1);
   const draw=game.options.hit ? card(null,'hit',null,say('Draw a card')) : card(null);
   const deck=pile(game.stockCount?draw:'<span class="card-slot"></span>',t('Draw pile')+' · '+game.stockCount,game.stockCount>1);
   const last=game.lastDraw?pile(numberCard(game.lastDraw.card),t('Last draw')+' · '+player(game.lastDraw.seat)):'';
-  return '<span class="eyebrow">'+t('Round')+' '+round+' · '+t('first to')+' '+game.goal+'</span><div class="table-piles">'+deck+last+'</div>';
+  return '<span class="eyebrow">'+t('Round')+' '+round+' · '+t('first to')+' '+game.goal+'</span><div class="table-piles">'+deck+last+'</div>'+(specialNote||saved?'<div class="six-pop">'+specialNote+saved+'</div>':'');
+}
+function pokerControls(g){
+  const o=g.options, blind=g.settings.bigBlind;
+  if(!o.fold) return g.canCheckFold?'<div class="actions poker-wait">'+
+    button('Check/Fold','move','quiet','data-move="checkFold" data-value="'+(!g.checkFold)+'" aria-pressed="'+g.checkFold+'"')+
+    (g.checkFold?'<small>'+t('Check/Fold queued')+'</small>':'')+'</div>':'';
+  const actions=control('Fold','fold',undefined,'quiet')+
+    (o.check?control('Check','check',undefined,'primary'):control('Call '+o.call,'call',undefined,'primary'));
+  if(!o.bet)return '<div class="actions poker-decisions">'+actions+'</div>';
+  const min=Math.min(o.bet.min,o.bet.max), max=o.bet.max;
+  const toCall=Math.max(...g.bets)-g.bets[room.seat];
+  const candidates=g.street===0?[[2,'2 BB'],[2.5,'2.5 BB'],[3,'3 BB']].map(([multiple,label])=>[Math.ceil(blind*multiple),label]):
+    [[.5,'½ pot'],[.75,'¾ pot'],[1,'Pot']].map(([fraction,label])=>
+      [Math.max(...g.bets)+Math.ceil((g.pot+toCall)*fraction),label]);
+  const suggested=candidates.filter(([amount],index)=>amount>=min&&amount<max&&candidates.findIndex(([v])=>v===amount)===index);
+  const presets=suggested.map(([amount,label])=>button(label,'pokerSuggest','quiet','data-amount="'+amount+'"')).join('');
+  const limits=' min="'+min+'" max="'+max+'" step="1" value="'+min+'"';
+  return '<div class="poker-decisions"><div class="actions poker-quick">'+actions+control('All-in · '+max,'bet',max,'quiet')+'</div>'+
+    '<div class="poker-bet-box"><div class="bet-tools">'+
+    '<label class="field">'+ui(g.bets.every(v=>v===0)?'Bet to':'Raise to')+'<input id="bet-amount" type="number" inputmode="numeric"'+limits+'></label>'+
+    '<div class="bet-range"><label for="bet-slider">'+t('Bet size')+' <output id="bet-bb" for="bet-amount">'+bigBlinds(min,blind)+' BB</output></label>'+
+    '<input id="bet-slider" type="range"'+limits+(min===max?' disabled':'')+'></div>'+
+    button('Confirm bet','pokerBet','primary')+'</div>'+(presets?'<div class="actions poker-presets">'+presets+'</div>':'')+'</div></div>';
 }
 function playControls(g){
   const o=g.options;
+  if(g.key==='poker')return pokerControls(g);
   let html='';
-  if(g.key==='poker'){
-    if(o.fold)html+=control('Fold','fold',undefined,'quiet');
-    if(o.check)html+=control('Check','check',undefined,'primary');
-    if(o.call)html+=control('Call '+o.call,'call',undefined,'primary');
-    if(o.bet)html+='<label class="field">'+ui(g.bets.every(v=>v===0)?'Bet to':'Raise to')+'<input id="bet-amount" type="number" inputmode="numeric" min="'+Math.min(o.bet.min,o.bet.max)+'" max="'+o.bet.max+'" step="1" value="'+Math.min(o.bet.min,o.bet.max)+'"></label>'+button('Confirm bet','pokerBet','primary')+control('All-in · '+o.bet.max,'bet',o.bet.max);
+  if(o.special){
+    const verb=o.special==='Steal'?'Take {0} from {1}':o.special==='Help'?'Give {0} to {1}':null;
+    html='<strong class="choose-special">'+t(o.special)+'</strong>'+o.targets.map(choice=>
+      control(h(verb?tr(verb,choice.card,seatName(choice.seat)):seatName(choice.seat)), 'special',choice,'primary')).join('');
   }
-  if(o.hit&&g.key!=='sixSafe')html+=control('Draw a card','hit',undefined,'primary');
-  if(o.stay)html+=control('Stay · secure '+g.live[room.seat],'stay');
+  if(o.hit)html+=control(g.key==='sixSafe'?'Hit':'Draw a card','hit',undefined,'primary');
+  if(o.stay)html+=control('Stay','stay');
   if(o.hukum) html+=o.hukum.map(s=>control('Hukum '+s,'hukum',s,'primary')).join('');
-  if(o.pass) html+=control('Pass','pass');
+  if(o.pass&&g.key!=='badaam') html+=control('Pass','pass');
   if(o.challenge) html+=control('Challenge!','challenge',undefined,'primary');
   if(o.raise) html+=o.raise.map(n=>control('Vakkhai · '+n,'raise',n)).join('');
   if(o.continue) html+=control('Continue','continue',undefined,'primary');
@@ -401,9 +522,18 @@ function playControls(g){
   return '<div class="actions">'+html+'</div>';
 }
 function numberCard(value, mini = false) {
-  return '<span class="flip-card number'+(mini?' mini':'')+'">'+h(value)+'</span>';
+  const color=typeof value==='number'?' number-'+value:' special-card';
+  return '<span class="flip-card number'+color+(mini?' mini':'')+'">'+(typeof value==='number'?h(value):t(value))+'</span>';
 }
 const chipAmount = amount => amount.toLocaleString('en-IN');
+const bigBlinds=(chips,blind)=>(chips/blind).toLocaleString('en-IN',{maximumFractionDigits:2});
+function syncBet(value, fromSlider=false){
+  const amount=document.getElementById('bet-amount'), slider=document.getElementById('bet-slider'), output=document.getElementById('bet-bb');
+  if(!amount||!slider||!output)return;
+  if(fromSlider)amount.value=value;
+  else if(value!=='')slider.value=value;
+  output.textContent=value===''?'— BB':bigBlinds(Number(value),room.gameState.settings.bigBlind)+' BB';
+}
 function chipStack(amount, bigBlind) {
   if (!amount) return '';
   const scale = amount / bigBlind;
@@ -418,6 +548,9 @@ function pokerBoard(game) {
   const board = Array.from({length:5}, (_,index) =>
     game.board[index] ? card(game.board[index]) : '<span class="card-slot" aria-label="Undealt community card"></span>'
   ).join('');
+  const awards=settled?game.pots.filter(pot=>!pot.refund):[];
+  const sidePots=awards.length>1?'<div class="pot-breakdown">'+awards.map((pot,i)=>
+    '<span>'+t(i?'Side pot':'Main pot')+(i?' '+i:'')+' <b>'+chipAmount(pot.amount)+'</b> · '+pot.winners.map(player).join(' & ')+'</span>').join('')+'</div>':'';
   const street = ['Pre-flop','Flop','Turn','River'][game.street];
   return '<div class="poker-pot '+(settled?'settled':'')+'" aria-label="'+t(settled?'Pot awarded':'Total pot')+
     '"><span class="eyebrow">'+t(settled?'Pot awarded':'Total pot')+'</span><div class="pot-value">'+
@@ -425,14 +558,49 @@ function pokerBoard(game) {
     '<span class="pot-unit">'+t('chips')+'</span></div></div>'+
     '<div class="community cards" aria-label="'+t('Community cards')+'">'+board+'</div>'+
     '<p class="table-note">'+t(street)+' <span aria-hidden="true">·</span> '+t('Blinds')+' '+
-    chipAmount(game.settings.smallBlind)+' / '+chipAmount(game.settings.bigBlind)+'</p>';
+    chipAmount(game.settings.smallBlind)+' / '+chipAmount(game.settings.bigBlind)+'</p>'+
+    '<div class="poker-callout" role="status">'+(settled?t('Pots settled'):h(latestMove(game)||say('Blinds posted')))+'</div>'+sidePots;
 }
 function pokerFan(game, hand, seat) {
-  if (!hand.length) return '';
-  const folded = game.folded[seat];
-  const label = folded ? 'Folded' : game.revealed[seat]?.length ? 'Your showdown cards' : 'Your private cards';
-  return '<div class="poker-player-cards"><div class="cards">'+
-    hand.map(value=>card(folded?null:value)).join('')+'</div><span class="eyebrow">'+t(label)+'</span></div>';
+  if(!hand.length)return '';
+  const folded=game.phase!=='result'&&game.folded[seat];
+  return '<div class="poker-player-cards"><div class="cards">'+hand.map(value=>card(folded?null:value)).join('')+
+    '</div><span class="eyebrow">'+t(folded?'Folded':'Your private cards')+'</span></div>';
+}
+function pokerRevealControls(g){
+  const previous=g.phase==='play';
+  const offer=previous?g.previousReveal:g.canShow?g:null;
+  if(!offer)return '';
+  const action=(label,choice)=>button(label,'pokerShow','quiet',
+    'data-choice="'+choice+'" data-deal="'+h(offer.dealId)+'"');
+  const title=previous?'Show cards from the last hand?':'Show your cards?';
+  const expiry=previous?' data-expire="'+offer.until+'"':'';
+  return '<div class="poker-reveal-controls"'+expiry+' role="group" aria-label="'+t(title)+'"><strong>'+t(title)+'</strong>'+
+    '<div class="actions">'+offer.hand.map((value,i)=>action(h(tr('Show {0}',caption(value))),i)).join('')+
+    action('Show both','both')+action('Muck','muck')+'</div></div>';
+}
+function previousPokerShows(g){
+  const shows=(g.previousRevealed||[]).flatMap((cards,i)=>cards.length?
+    ['<div><span>'+player(i)+'</span><div class="cards">'+cards.map(value=>card(value)).join('')+'</div></div>']:[]);
+  return shows.length?'<div class="last-shown"><strong>'+t('Cards shown from the last hand')+'</strong>'+shows.join('')+'</div>':'';
+}
+function lastPokerHand(g){
+  const pots=g.phase==='result'?g.pots:g.lastPots;
+  if(!pots?.length)return '';
+  let count=0;
+  const lines=pots.map(pot=>{
+    const label=pot.refund?t('Uncalled return'):count++===0?t('Main pot'):t('Side pot')+' '+(count-1);
+    return '<li><span>'+label+' · '+pot.winners.map(player).join(' & ')+'</span><b>'+chipAmount(pot.amount)+'</b></li>';
+  }).join('');
+  return tableDetail('Last hand','<ul class="last-pots">'+lines+'</ul>');
+}
+function pokerDealControls(g){
+  const finished=g.phase==='result'&&g.matchWinners.length;
+  if(finished||room.nextGame&&g.phase==='result')return '';
+  const status=room.pokerPaused?'<small>'+t('Auto-deal paused')+'</small>':
+    room.dealAt?'<small class="deal-countdown">'+t('Next hand in')+' <span data-deadline="'+room.dealAt+'">3s</span></small>':'';
+  const toggle=room.isHost?button(room.pokerPaused?'Resume auto-deal':'Pause auto-deal','pokerAuto','quiet','aria-pressed="'+Boolean(room.pokerPaused)+'"'):'';
+  return status||toggle?'<div class="deal-controls">'+status+toggle+'</div>':'';
 }
 function pokerBreakdown(g, entry, isLatest){
   const seat=room.seat;
@@ -480,7 +648,7 @@ function scoreHistory(g){
 }
 function pokerSettings(){
   if(room.game!=='poker')return '';
-  const c=room.pokerSettings,host=room.seat===room.adminSeat;
+  const c=room.pokerSettings,host=room.isHost;
   if(!host)return '<p class="table-note">'+t('Blinds')+' '+c.smallBlind+' / '+c.bigBlind+' · '+c.seconds+'s · '+t('play chips')+'</p>';
   return '<details id="poker-settings" class="panel settings-panel"><summary>'+ui('Table settings')+' <span>'+t('Host controls')+'</span></summary><p>'+t('Blinds, timer and hand limit apply next hand. Starting chips apply to a new match. Change seat count from the lobby after the hand.')+'</p><form id="poker-form"><div class="settings-fields">'+
     [['chips','Starting chips',100,1000000],['smallBlind','Small blind',1,100000],['bigBlind','Big blind',2,200000],['seconds','Seconds per turn',10,120],['hands','Hand limit · 0 = no limit',0,500]].map(([key,label,min,max])=>'<label class="field">'+ui(label)+'<input id="poker-'+key+'" data-poker="'+key+'" type="number" min="'+min+'" max="'+max+'" step="1" value="'+c[key]+'" required></label>').join('')+'</div><button class="button primary">'+ui('Save table settings')+'</button></form></details>';
@@ -497,7 +665,9 @@ function turnCue(g){
   else if(o.discard)cue=say(selected.length?'Discard or declare':'Choose a card to discard');
   else if(o.take)cue=tr('Take a card from {0}',seatName(o.from));
   else if(o.flip)cue=say('Flip top card');
-  else if(o.hit)cue=say('Draw or stay');
+  else if(o.special)cue=tr('Choose a target for {0}',say(o.special));
+  else if(o.keep?.length)cue=say('Choose one card to keep · give the rest of its suit');
+  else if(o.hit)cue=say(o.stay?'Draw or stay':'Draw a card');
   else if(o.claim)cue=say('Choose cards to play face down');
   else if(o.call)cue=tr('{0} to call',o.call);
   else if(o.check)cue=say(o.bet?'Check or bet':'Check');
@@ -514,7 +684,7 @@ function turnCue(g){
 function latestMove(g){
   const action=g.key==='poker'?g.log.at(-1):null;
   if(action){
-    const amount=action.text.match(/^(Call|Raise to|All-in) (\d+)$/);
+    const amount=action.text.match(/^(Call|Bet|Raise to|All-in) (\d+)$/);
     const label=amount?tr(amount[1]+' {0}',amount[2]):say(action.text);
     return seatName(action.seat)+' · '+label;
   }
@@ -528,11 +698,14 @@ function latestMove(g){
 }
 
 function roundResult(g){
+  if(g.key==='sixSafe'&&!g.matchWinners.length){
+    const six=g.history.at(-1)?.six;
+    return six==null?say('Round complete · scores banked'):tr('{0} reached six · scores banked',seatName(six));
+  }
   const seats=g.matchWinners.length?g.matchWinners:g.handWinners;
   if(!seats.length)return g.loser!=null?tr('{0} lost a life',seatName(g.loser)):say('Round complete');
   const names=seats.map(seatName).join(' & ');
   if(g.matchWinners.length)return tr('Match winner · {0}',names);
-  if(g.key==='sixSafe'&&seats.length>1)return tr('Tied for the round · {0}',names);
   if(g.key==='poker'&&seats.length===1){
     const pot=g.pots.filter(item=>!item.refund).reduce((sum,item)=>sum+item.amount,0);
     return tr('{0} won {1} chips',names,chipAmount(pot));
@@ -546,7 +719,7 @@ function roundResult(g){
 
 function tableDetail(label,body,preview=''){
   if(!body)return '';
-  const id=label==='Scoring'?'table-scoring':'table-last-move';
+  const id=label==='Scoring'?'table-scoring':label==='Last hand'?'table-last-hand':'table-last-move';
   return '<details id="'+id+'" class="table-detail"><summary id="'+id+'-toggle"'+
     (preview?' title="'+h(preview)+'"':'')+'>'+t(label)+'</summary><div class="table-detail-body">'+body+'</div></details>';
 }
@@ -592,7 +765,7 @@ function releaseCard(event){
   else setTimeout(()=>{if(cardPress===event.pointerId)cardPress=null;},0);
 }
 app.addEventListener('pointerdown',event=>{
-  if(event.isPrimary&&event.target.closest('button.playing-card[data-action]'))cardPress=event.pointerId;
+  if(event.isPrimary&&event.target.closest('button.playing-card[data-action], button[data-action="pokerShow"]'))cardPress=event.pointerId;
 });
 window.addEventListener('pointerup',releaseCard);
 window.addEventListener('pointercancel',releaseCard);
@@ -604,6 +777,54 @@ function showTotals(){
   footer.hidden=false;
   footer.textContent=tr('{0} site hits · {1} games completed',chipAmount(totals.hits),chipAmount(totals.games));
 }
+function zhabbuPreview(g, hand){
+  if(!zhabbuKeep)return '';
+  const kept=face(zhabbuKeep), sameSuit=hand.filter(value=>face(value).endsWith(kept.slice(-1)));
+  const keep=g.options.keep?.includes(zhabbuKeep);
+  const give=keep?sameSuit.filter(value=>value!==zhabbuKeep):[zhabbuKeep];
+  const led=g.center[0]?.card.slice(-1);
+  const order=value=>Number(value.slice(0,-1))===1?14:Number(value.slice(0,-1));
+  const recipient=g.center.filter(play=>play.card.endsWith(led)).reduce((high,play)=>!high||order(play.card)>order(high.card)?play:high,null)?.seat;
+  if(recipient===undefined)return '';
+  return '<div class="zhabbu-preview"><p>'+(keep?'<strong>'+t('Keep')+'</strong> '+caption(kept)+' · ':'')+
+    '<strong>'+t('Give')+'</strong> '+give.map(caption).join(' ')+
+    '</p><small>'+h(tr('{0} takes these cards and the pile',seatName(recipient)))+'</small><div class="actions">'+
+    control('Give cards',keep?'keep':'play',zhabbuKeep,'primary')+button('Cancel','cancelKeep','quiet')+'</div></div>';
+}
+function rummyHand(g,hand,clickCard,guide){
+  const renderCard=value=>card(value,arranging?'arrangeCard':clickCard(value),null,null,!arranging&&guide&&!clickCard(value));
+  const grouped=new Set(rummyGroups.flat());
+  const labels=['Set','Sequence','Pure sequence'];
+  const types=rummyGroups.map(group=>classifyRummyGroup?.(group,g.cut)??-1);
+  const rows=rummyGroups.map((group,i)=>'<div class="rummy-group '+(types[i]<0?'needs-review':'')+'"><div class="rummy-group-head">'+
+    '<small>'+t(labels[types[i]]??'Check this group')+'</small>'+
+    (arranging?button('Ungroup','ungroup','quiet','data-index="'+i+'"'):'')+'</div>'+
+    '<div class="cards">'+group.map(renderCard).join('')+'</div></div>').join('');
+  const loose=hand.filter(value=>!grouped.has(value));
+  return '<div class="your-cards rummy-rack"><span class="eyebrow">'+t('Your hand')+' · '+hand.length+'</span>'+
+    (room.gameState.rummyOut?'':button(arranging?'Done arranging':'Arrange cards','arrange','quiet','id="arrange-rummy" aria-pressed="'+arranging+'"'))+
+    '<div class="rummy-rows">'+rows+(loose.length?'<div class="cards">'+loose.map(renderCard).join('')+'</div>':'')+'</div>'+
+    (arranging||rummyGroups.length?rummyChecklist(types):'')+
+    (arranging?button('Group selected','groupCards','primary',groupPicked.length>=3?'':'disabled'):'')+'</div>';
+}
+function rummyChecklist(types){
+  const valid=rummyGroups.reduce((count,group,i)=>count+(types[i]>=0?group.length:0),0);
+  const checks=[['Pure sequence',types.includes(2)],['Second sequence',types.filter(type=>type>0).length>=2],
+    ['All 13 cards grouped',valid===13&&types.every(type=>type>=0)]];
+  return '<ul class="rummy-checklist" aria-label="'+t('Declaration checklist')+'">'+checks.map(([label,done])=>
+    '<li class="'+(done?'complete':'')+'"><span aria-hidden="true">'+(done?'✓':'○')+'</span> '+t(label)+
+    '<span class="visually-hidden"> · '+t(done?'Complete':'Pending')+'</span></li>').join('')+'</ul>';
+}
+function opponentSeats(seats, own){
+  const ordered=seats.slice(own+1).concat(seats.slice(0,own));
+  const sides=ordered.length<2?0:ordered.length>=6?2:1;
+  const group=(name,panels)=>panels.length?'<div class="seat-group seats-'+name+'">'+panels.join('')+'</div>':'';
+  return '<div class="opponent-seats">'+group('left',ordered.slice(0,sides))+
+    group('top',ordered.slice(sides,ordered.length-sides))+group('right',ordered.slice(ordered.length-sides))+'</div>';
+}
+function sixStatus(state){
+  return {active:'In play',stayed:'Passed this cycle',frozen:'Frozen',safe:'Six unique',bust:'Busted · +0'}[state];
+}
 function table(){
   const g=room.gameState,o=g.options,mine=g.turn===room.seat,flip=g.key==='sixSafe',poker=g.key==='poker';
   const penalty=penaltyGames.has(g.key);
@@ -613,59 +834,81 @@ function table(){
   const status=result?roundResult(g):turnCue(g);
   const score=i=>{
     const value=g.points[teamGame(g.key)?i%2:i];
-    return '<b class="'+(penalty?penaltyClass(value,g.points):'')+'">'+chipAmount(value)+'</b>'+
+    if(poker){
+      const bb=bigBlinds(value,g.settings.bigBlind)+' BB';
+      return stacksInBB?'<b class="bb-primary">'+bb+'</b><small>'+chipAmount(value)+' '+t('chips')+'</small>':
+        '<b>'+chipAmount(value)+'</b><span> '+t('chips')+'</span><small class="bb-primary">'+bb+'</small>';
+    }
+    return '<b class="'+(penalty?'penalty-total '+penaltyClass(value,g.points):'')+'">'+chipAmount(value)+'</b>'+
       (flip&&!result?'<span class="live-score"> +'+g.live[i]+' '+t('this round')+'</span>':'<span> '+t(scoreUnit)+'</span>');
   };
   const scoreboard='<div class="score-ribbon" aria-label="Scores">'+room.seats.map((_,i)=>'<div class="ribbon-player '+(i===room.seat?'you':'')+'"><span>'+player(i)+(i===room.seat?' · '+t('you'):'')+'</span><div>'+score(i)+'</div></div>').join('')+'</div>';
   const seatViews=room.seats.map((seat,i)=>{
-    const isTurn=g.turn===i&&!result;
+    const isTurn=g.turn===i&&!result&&g.phase!=='challenge';
     const wonHand=result&&winners.includes(i);
     const tookTrick=!result&&g.lastTrick?.winner===i&&!g.center.length;
-    const award=wonHand?(poker?'Won pot':flip?'Round winner':'Won hand'):
+    const award=wonHand?(poker?'Won pot':flip?'Six unique · +6':'Won hand'):
       tookTrick?(g.lastTrick.pickedUp?'Collected trick':'Won trick'):null;
     let detail=seat.bot?'Bot':seat.away?'Bot covering':'Online';
     detail=say(detail);
     if(teamGame(g.key))detail+=' · '+say('Team')+' '+(i%2+1);
-    if(g.quotas)detail+=' · '+g.won[i]+'/'+g.quotas[i]+' '+say('tricks');
+    if(g.quotas)detail=quotaProgress(g,i)+(seat.away?' · '+say('Bot covering'):'');
     if(poker){
-      const action=g.actions[i]?.match(/^(Call|Raise to|All-in)( \d+)?$/);
+      const action=g.actions[i]?.match(/^(Call|Bet|Raise to|All-in)( \d+)?$/);
       detail=g.folded[i]?say(g.stacks[i]?'Folded':'Out'):
         action?say(action[1])+(action[2]||''):say(g.actions[i])||detail;
     }
-    if(seat.away)detail=say('Bot covering');
-    if(flip&&!seat.away)detail=say({active:'In play',stayed:'Stayed · secured',safe:'Six cards · secured',bust:'Busted · +0'}[g.states[i]])+(seat.bot?' · '+say('Bot'):'');
+    if(seat.away&&!g.quotas)detail=say('Bot covering');
+    if(g.key==='zhabbu'&&g.exitOrder?.includes(i))detail=tr('Finished {0}',g.exitOrder.indexOf(i)+1);
+    if(flip)detail=say(sixStatus(g.states[i]))+
+      (seat.away?' · '+say('Bot covering'):'');
+    const effect=flip&&g.powers?.[i]?'<span class="six-effect">'+(g.powers[i]>0?'2×':'½')+'</span>':'';
     const badges=poker?(i===g.dealer?'<span class="dealer-button">D</span>':'')+(i===g.smallSeat?'<span class="blind-tag">SB</span>':'')+(i===g.bigSeat?'<span class="blind-tag">BB</span>':''):'';
     let fan='';
     if(flip&&i!==room.seat)fan='<div class="seat-cards public-line">'+g.lines[i].map(c=>numberCard(c,true)).join('')+'</div>';
-    else if(poker&&i!==room.seat&&g.revealed[i]?.length)fan='<div class="seat-cards">'+g.revealed[i].map(c=>card(c)).join('')+'</div>';
+    else if(poker&&i!==room.seat&&g.revealed[i]?.length)fan='<div class="seat-cards poker-voluntary" aria-label="'+t('Cards shown')+'">'+
+      g.revealed[i].map(c=>card(c)).join('')+'</div>';
     else if(i!==room.seat&&g.counts[i]&&!(g.key==='gulam'&&o.take&&o.from===i))fan='<div class="seat-cards card-fan" aria-label="'+g.counts[i]+' hidden cards">'+Array.from({length:Math.min(g.counts[i],3)},()=>card(null)).join('')+'<small>×'+g.counts[i]+'</small></div>';
-    const pokerResult=poker&&result?(g.payouts[i]?'<span class="payout">+'+chipAmount(g.payouts[i])+' '+t('received')+'</span>':'')+(g.ranks?.[i]?'<small>'+t(g.ranks[i])+'</small>':''):'';
+    const pokerResult=poker&&result?(g.payouts[i]?'<span class="payout">+'+chipAmount(g.payouts[i])+' '+t('received')+'</span>':'')+(i===room.seat&&g.ownRank?'<small>'+t(g.ownRank)+'</small>':''):'';
     const placement=i===room.seat?'self':'opponent';
+    const progress=flip?'<span class="six-progress" aria-label="'+h(tr('{0} of 6 unique numbers',new Set(g.lines[i]).size))+'">'+
+      new Set(g.lines[i]).size+' / 6</span>':'';
+    const life=flip&&g.lives?.[i]&&g.states[i]!=='bust'?'<span class="six-life">'+t('Second Life')+'</span>':'';
     const wager=poker&&g.bets[i]&&g.phase!=='result' ? '<span class="seat-bet" title="Bet this street">'+
-      chipStack(g.bets[i],g.settings.bigBlind)+'<span>'+chipAmount(g.bets[i])+'</span></span>' : '';
+      chipStack(g.bets[i],g.settings.bigBlind)+'<span>'+(stacksInBB?bigBlinds(g.bets[i],g.settings.bigBlind)+' BB':chipAmount(g.bets[i]))+'</span></span>' : '';
     const position=i===room.seat?'':' data-seat="'+i+'"';
-    const lost=result&&g.loser===i;
-    return '<div class="table-seat '+placement+' '+(isTurn?'active ':'')+(award?'won-seat ':'')+(lost?'lost-seat ':'')+(poker&&g.folded[i]?'folded ':'')+'"'+position+' data-player-index="'+i+'" data-turn-label="'+t('TURN')+'"><div class="seat-name"><span class="avatar">'+h(room.seats[i].name.slice(0,1).toUpperCase())+'</span><strong>'+player(i)+(i===room.seat?' <small>'+t('you')+'</small>':'')+'</strong>'+badges+'</div><div class="seat-score">'+score(i)+'</div><small class="seat-detail">'+h(detail)+'</small>'+(award?'<span class="seat-award">'+t(award)+'</span>':lost?'<span class="seat-award">'+t('Lost a life')+'</span>':'')+fan+pokerResult+wager+'</div>';
+    const lost=result&&g.loser===i&&penalty;
+    return '<div class="table-seat '+placement+' '+(isTurn?'active ':'')+(award?'won-seat ':'')+(lost?'lost-seat ':'')+(poker&&g.folded[i]?'folded ':'')+'"'+position+' data-player-index="'+i+'" data-turn-label="'+t('TURN')+'"><div class="seat-name"><span class="avatar">'+h(room.seats[i].name.slice(0,1).toUpperCase())+'</span><strong>'+player(i)+(i===room.seat?' <small>'+t('you')+'</small>':'')+botMark(seat)+'</strong>'+badges+effect+'</div><div class="seat-score">'+score(i)+progress+'</div><small class="seat-detail">'+h(detail)+'</small>'+life+(award?'<span class="seat-award">'+t(award)+'</span>':lost?'<span class="seat-award">'+t('Lost a life')+'</span>':'')+fan+pokerResult+wager+'</div>';
   });
-  const otherSeats=seatViews.slice(room.seat+1).concat(seatViews.slice(0,room.seat)).join('');
-  const opponents='<div class="opponent-seats">'+otherSeats+'</div>';
+  const opponents=opponentSeats(seatViews,room.seat);
   let center='';
   if(poker)center=pokerBoard(g);
   else if(flip)center=numberTable(g);
   else center=visibleTable(g);
-  const hand=[...g.hand].sort((a,b)=>face(a).slice(-1).localeCompare(face(b).slice(-1))||Number(face(a).slice(0,-1))-Number(face(b).slice(0,-1)));
-  const clickCard=c=>o.play?.includes(c)?'play':o.hide?.includes(c)?'hide':o.return?.includes(c)?'return':o.claim||o.discard?.includes(c)?'select':null;
-  const guide=mine&&!result&&Boolean(o.play||o.discard||o.hide||o.return);
-  const cards=flip?'<div class="your-cards number-hand"><span class="eyebrow">'+t('Your round')+' · '+t(g.states[room.seat])+
+  const hand=[...g.hand].sort(sortCards);
+  const needsPreview=c=>g.key==='zhabbu'&&g.multi&&g.center.length&&
+    (o.keep?.includes(c)||o.play?.includes(c)&&!face(c).endsWith(face(g.center[0].card).slice(-1)));
+  const clickCard=c=>needsPreview(c)?'previewKeep':o.play?.includes(c)?'play':o.hide?.includes(c)?'hide':o.return?.includes(c)?'return':o.claim||o.discard?.includes(c)?'select':null;
+  const guide=mine&&!result&&Boolean(o.play||o.keep||o.discard||o.hide||o.return);
+  const cards=flip?'<div class="your-cards number-hand"><span class="eyebrow">'+t('Your round')+' · '+t(sixStatus(g.states[room.seat]))+
     '</span><div class="cards">'+g.lines[room.seat].map(value=>numberCard(value)).join('')+'</div></div>':
-    !poker&&g.phase!=='result'&&hand.length?'<div class="your-cards"><span class="eyebrow">'+t('Your hand')+' · '+hand.length+
-    '</span><div class="cards">'+hand.map(value=>card(value,clickCard(value),null,null,guide&&!clickCard(value))).join('')+'</div></div>':'';
+    g.key==='rummy'&&!result&&hand.length?rummyHand(g,hand,clickCard,guide):
+    !poker&&!result&&hand.length?'<div class="your-cards"><span class="eyebrow">'+t('Your hand')+' · '+hand.length+
+    '</span><div class="cards">'+hand.map(value=>card(value,clickCard(value),null,o.keep?.includes(value)?tr('Keep {0} and give the other cards of this suit',caption(value)):null,guide&&!clickCard(value))).join('')+'</div>'+
+    (g.key==='badaam'&&o.pass?'<div class="pass-cue"><span>'+t('No legal card')+'</span>'+
+      control('Pass turn','pass',undefined,'primary pass-turn')+'</div>':'')+
+    (g.key==='zhabbu'?zhabbuPreview(g,hand):'')+'</div>':'';
   const own=g.key==='saat'&&g.phase!=='result'?tableau(g.covered[room.seat],t('Your table cards'),clickCard,guide):'';
   const packet=g.key==='bhikar'&&g.counts[room.seat]&&g.phase!=='result'?
     pile(card(null,o.flip?'flip':null,null,say('Flip top card')),t('Your packet')+' · '+g.counts[room.seat],g.counts[room.seat]>1):'';
-  const next=g.phase==='result'&&room.seat===room.adminSeat?'<div class="actions">'+button(g.matchWinners.length?'New match':flip?'Next round':'Next hand','start','primary')+(room.mode==='private'?button('Back to lobby','lobby'):'')+(poker&&!g.matchWinners.length?button('Reset match chips','resetPoker'):'')+'</div>':result?'<p class="subtle">'+h(tr(flip?'Waiting for {0} to start the next round':'Waiting for {0} to start the next hand',seatName(room.adminSeat)))+'</p>':'';
+  const manualDeal=poker&&!g.matchWinners.length;
+  const next=result&&room.isHost?'<div class="actions">'+(room.nextGame?button('Open next game','openNext','primary'):
+    manualDeal&&room.dealAt?'':button(g.matchWinners.length?'New match':flip?'Next round':poker?'Deal next hand':'Next hand','start','primary'))+
+    (room.mode==='private'?button('Back to lobby','lobby'):'')+
+    (manualDeal?button('Reset match chips','resetPoker','quiet'):'')+'</div>':result&&!room.dealAt?
+    '<p class="subtle">'+h(tr(flip?'Waiting for {0} to start the next round':'Waiting for {0} to start the next hand',room.hostName))+'</p>':'';
   const trump=g.trump?'<span class="trump-badge">'+t('Hukum')+' '+g.trump+(g.topSeven?' · '+t('Top sevens'):'')+'</span>':'';
-  const clock=g.deadline?'<span class="turn-clock" data-deadline="'+g.deadline+'"></span>':'';
+  const clock=g.deadline&&g.key!=='bluff'?'<span class="turn-clock" data-deadline="'+g.deadline+'"></span>':'';
   const turn='<div role="status" class="turn-status '+(mine&&g.phase!=='result'?'your-turn':'')+'"><span class="turn-dot"></span><strong>'+h(status)+'</strong><span class="reconnect-label">'+t('Reconnecting…')+'</span>'+trump+clock+'</div>';
   const invalid=g.notice?.match(/^Invalid Show\. Seat (\d+) receives 80 points\.$/);
   const notice=invalid?t('Invalid declaration · 80 lost lives')+' · '+player(Number(invalid[1])-1):
@@ -680,15 +923,20 @@ function table(){
   const changes=entry&&!poker?'<div class="settlement">'+(penalty?'<span class="settlement-label">'+t('Lost lives')+'</span>':'')+
     entry.delta.map((amount,i)=>'<span>'+(teamGame(g.key)?t('Team')+' '+(i+1):player(i))+
       ' <b class="'+(penalty?penaltyClass(amount,entry.delta):'')+'">'+signed(amount)+'</b></span>').join('')+'</div>':'';
-  const showNotice=notice&&(result||g.key==='rummy'||g.key==='bluff');
+  const showNotice=notice&&(result||g.key==='rummy'||flip);
   const note=showNotice?'<p class="notice">'+notice+'</p>':'';
-  const detail=result?tableDetail('Scoring',note+scoring+changes):
+  const bonus=flip&&entry?.six!=null?'<p class="six-bonus">'+player(entry.six)+' · '+t('+6 for six unique numbers')+'</p>':'';
+  const detail=result?tableDetail('Scoring',note+scoring+bonus+changes):
     tableDetail('Last move',lastMove?'<p>'+h(lastMove)+'</p>':'',lastMove);
-  const rail='<div class="play-rail"><div class="rail-ident">'+seatViews[room.seat]+turn+detail+'</div>'+
-    playControls(g)+(result?'':note)+exchange+next+'</div>';
+  const units=poker?button(stacksInBB?'Show chips':'Show BB','pokerUnits','quiet','id="poker-units" aria-pressed="'+stacksInBB+'"'):'';
+  const banked=flip&&result&&entry?'<ul class="six-banked" aria-label="'+t('Points banked this round')+'">'+
+    entry.delta.map((amount,i)=>'<li><span>'+player(i)+'</span><b>'+signed(amount)+'</b></li>').join('')+'</ul>':'';
+  const rail='<div class="play-rail"><div class="rail-ident">'+seatViews[room.seat]+turn+units+detail+(poker?lastPokerHand(g):'')+'</div>'+
+    (poker&&result?pokerRevealControls(g):'')+playControls(g)+(result?'':note)+banked+bonus+exchange+
+    (poker?pokerDealControls(g)+(!result?pokerRevealControls(g)+previousPokerShows(g):''):'')+next+'</div>';
   const feltHand=own+cards+packet+declared;
   const handArea=feltHand?'<div class="felt-hand" aria-label="'+t('Your cards on the table')+'">'+feltHand+'</div>':'';
-  const html=roomHead()+(flip?scoreboard:'')+'<section data-size="'+room.size+'" data-layout="'+h(room.code+':'+g.key+':'+language)+'" class="table-stage game-'+g.key+
+  const html=roomHead()+roomControls()+(flip?scoreboard:'')+'<section data-size="'+room.size+'" data-layout="'+h(room.code+':'+g.key+':'+language)+'" class="table-stage game-'+g.key+
     '" aria-label="Game table"><div class="table-arena"><div class="table-center">'+center+'</div>'+opponents+
     (poker?pokerFan(g,hand,room.seat):'')+'</div>'+handArea+rail+chatPanel()+'</section>'+pokerSettings()+scoreHistory(g)+
     '<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+(language==='en'?'<p>'+h(g.help)+'</p>':'')+ruleSteps(g.key)+'</details>';
@@ -712,6 +960,7 @@ function table(){
   updateClock();
 }
 function updateClock(){
+  document.querySelectorAll('[data-expire]').forEach(el=>{if(Number(el.dataset.expire)<=Date.now())el.remove();});
   document.querySelectorAll('[data-deadline]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Number(el.dataset.deadline)-Date.now())/1000));el.textContent=seconds+'s';el.classList.toggle('urgent',seconds<=5);});
 }
 setInterval(updateClock,250);
@@ -754,6 +1003,7 @@ function render(){
   renderedContext=context;renderedDeadline=room?.gameState?.deadline;
   for(const key of (sameContext?opened:[])){const el=document.getElementById(key);if(el)el.open=true;}
   for(const [key,value] of Object.entries(drafts)){const el=document.getElementById(key);if(el)el.value=value;}
+  if(drafts['bet-amount']!==undefined)syncBet(drafts['bet-amount']);
   syncChat();
   if(focused&&document.activeElement?.id!==focused)document.getElementById(focused)?.focus({preventScroll:true});
 }
@@ -769,7 +1019,8 @@ function winnerTransfers(previous, current){
     }).filter(transfer=>transfer.amount>0);
   }
   if(current.lastTrick&&current.won.some((count,seat)=>count>(previous.won?.[seat]??0))){
-    return [{seat:current.lastTrick.winner,kind:'trick'}];
+    const tens=current.lastTrick.tens;
+    return [{seat:current.lastTrick.winner,kind:tens?.length?'tens':'trick'}];
   }
   if(!settled)return [];
   return current.handWinners.map(seat=>({seat,kind:current.key==='sixSafe'?'numbers':'cards'}));
@@ -780,10 +1031,10 @@ function animateWinners(transfers, gameState){
   const center=document.querySelector('.table-center');
   if(!center)return;
   for(const {seat,kind,amount} of transfers){
-    const destination=document.querySelector('[data-player-index="'+seat+'"]');
+    const destination=document.querySelector(kind==='tens'?'.tens-team[data-team="'+(seat%2)+'"]':'[data-player-index="'+seat+'"]');
     if(!destination)continue;
     const target=destination.getBoundingClientRect();
-    const origin=center.querySelector(kind==='chips'?'.poker-pot .pot-value':kind==='trick'?'.trick-display:has(.trick-result) .trick-cards':'.table-piles')||center;
+    const origin=center.querySelector(kind==='chips'?'.poker-pot .pot-value':kind==='trick'||kind==='tens'?'.trick-display:has(.trick-result) .trick-cards':'.table-piles')||center;
     const bounds=origin.getBoundingClientRect();
     if(bounds.bottom<0||bounds.top>window.innerHeight)continue;
     const token=document.createElement('div');
@@ -791,6 +1042,7 @@ function animateWinners(transfers, gameState){
     token.setAttribute('aria-hidden','true');
     if(kind==='chips')token.innerHTML=chipStack(amount,gameState.settings.bigBlind)+'<span>+'+chipAmount(amount)+'</span>';
     else if(kind==='trick')token.innerHTML=gameState.lastTrick.plays.map(play=>card(play.card)).join('');
+    else if(kind==='tens')token.innerHTML=gameState.lastTrick.tens.map(cardValue=>card(cardValue)).join('');
     else if(kind==='numbers')token.innerHTML=gameState.lines[seat].slice(-2).map(value=>numberCard(value,true)).join('');
     else token.innerHTML=card(null)+card(null);
     const x=bounds.left+bounds.width/2;
@@ -804,7 +1056,7 @@ function animateWinners(transfers, gameState){
       {transform:'translate(-50%, -50%) scale(.92)',opacity:0},
       {transform:'translate(-50%, -53%) scale(1)',opacity:1,offset:.18},
       {transform:'translate(calc(-50% + '+dx+'px), calc(-50% + '+dy+'px)) scale(.62)',opacity:0}
-    ],{duration:690,delay:140,easing:'cubic-bezier(.36,.05,.24,1)',fill:'both'});
+    ],{duration:480,delay:30,easing:'cubic-bezier(.36,.05,.24,1)',fill:'both'});
     flight.finished.then(()=>token.remove(),()=>token.remove());
     destination.classList.add('award-arrival');
   }
@@ -819,14 +1071,25 @@ function update(out){
       if(room.chat?.at(-1)?.key!==out.chat?.at(-1)?.key){room.chat=out.chat;syncChat();}
       return;
     }
-    if(out.gameState?.phase!==room?.gameState?.phase||out.gameState?.turn!==room?.gameState?.turn) selected=[];
+    if(out.gameState?.phase!==room?.gameState?.phase||out.gameState?.turn!==room?.gameState?.turn){selected=[];zhabbuKeep=null;}
+    if(out.gameState?.key==='rummy'){
+      const hand=out.gameState.hand;
+      if(!previous||previous.key!=='rummy'||out.gameState.phase==='result'){
+        rummyGroups=[];groupPicked=[];arranging=false;
+      } else {
+        rummyGroups=rummyGroups.map(group=>group.filter(value=>hand.includes(value))).filter(group=>group.length);
+        groupPicked=groupPicked.filter(value=>hand.includes(value));
+      }
+    } else {rummyGroups=[];groupPicked=[];arranging=false;}
     const changed=room?.gameState&&JSON.stringify(out.gameState)!==JSON.stringify(room.gameState);
     const wasMyTurn=room?.gameState?.turn===room?.seat;
-    if(changed)playSound(out.gameState?.phase==='result'?'win':out.gameState?.turn===out.seat&&!wasMyTurn?'turn':'card');
+    if(changed&&!(out.gameState?.key==='poker'&&previous?.phase==='result'&&out.gameState.phase==='result'))playSound(out.gameState?.phase==='result'?'win':out.gameState?.turn===out.seat&&!wasMyTurn?'turn':'card');
     const chosenChanged=first||out.game!==room?.game||out.size!==room?.size;
+    const oldLobby=room?.roomLobby;
     room=out;queue=null;resume=false;
     sessionStorage.setItem('patteTable',out.code);
-    if(chosenChanged){game=out.game||'';size=out.game?out.size:0;}
+    if(chosenChanged){game=out.game||'';size=out.game?out.size:0;tablePicks=null;multiZhabbu=null;}
+    if(!first&&out.roomLobby!==oldLobby){tablePicks=null;multiZhabbu=null;}
     if(first)window.scrollTo(0,0);
   }else{
     if(JSON.stringify(queue)===JSON.stringify(out.queued?out:null)&&!room) return;
@@ -835,6 +1098,8 @@ function update(out){
   }
   if(!out.code||!out.gameState)document.querySelectorAll('.winner-transfer').forEach(token=>token.remove());
   render();
+  if(!previous&&out.gameState)document.querySelector('#room-controls, .table-stage')?.scrollIntoView({block:'start',behavior:'instant'});
+  else if(previous&&!out.gameState)window.scrollTo(0,0);
   animateWinners(winnerTransfers(previous,out.gameState),out.gameState);
   if (out.gameState?.key === 'poker') {
     if (previous?.pot !== out.gameState.pot) document.querySelector('.poker-pot')?.classList.add('pot-changed');
@@ -863,16 +1128,33 @@ async function operate(fn){
 }
 app.addEventListener('change',event=>{
   const el=event.target;
-  if(el.id==='size') size=Number(el.value);
+  if(el.id==='size'){size=Number(el.value);if(room)render();}
+  if(el.id==='zhabbu-variant')multiZhabbu=el.value==='multi';
+  if(el.id==='auto-fill'){
+    void operate(async()=>{
+      try{update(await api('autoFill',{enabled:el.checked}));}
+      catch(error){render();throw error;}
+    });
+  }
+  if(el.name==='lineup'){
+    const picks=[...app.querySelectorAll('input[name="lineup"]:checked')].map(input=>input.value);
+    if(picks.length>size){el.checked=false;toast('Increase the seat count or unselect another player.');return;}
+    tablePicks=picks;
+    render();
+  }
   if(el.id==='allow-bots') allowBots=el.checked;
   if(el.id==='claim-rank') claimRank=Number(el.value);
   if(el.id==='lobby-game'){
     if(adminPage) adminGame=el.value;
-    else {game=el.value;size=game?(catalog[game].sizes.find(n=>n>=room.seats.filter(p=>!p.bot).length)??0):0;}
+    else {game=el.value;size=game?(catalog[game].sizes.find(n=>n>=selectedPlayers().length)??catalog[game].sizes.at(-1)):0;}
     render();
   }
 });
-app.addEventListener('input',event=>{if(event.target.id==='nickname') name=event.target.value;});
+app.addEventListener('input',event=>{
+  const el=event.target;
+  if(el.id==='nickname')name=el.value;
+  if(el.id==='bet-slider'||el.id==='bet-amount')syncBet(el.value,el.id==='bet-slider');
+});
 app.addEventListener('submit',event=>{
   event.preventDefault();
   if(event.target.id==='chat-form'){void sendChat();return;}
@@ -942,10 +1224,32 @@ app.addEventListener('click',event=>{
     applyDeckPreference();
     return;
   }
+  if(action==='pokerSuggest'){syncBet(el.dataset.amount,true);document.getElementById('bet-slider').value=el.dataset.amount;return;}
+  if(action==='pokerUnits'){stacksInBB=!stacksInBB;localStorage.pattePokerUnits=stacksInBB?'bb':'chips';render();return;}
   if(action==='sound'){soundOn=!soundOn;localStorage.patteSound=String(soundOn);if(soundOn)playSound('turn');render();return;}
   if(action==='game'){
     game=el.dataset.game;size=catalog[game].sizes.includes(4)?4:catalog[game].sizes[0];render();
     document.querySelector('#selection').scrollIntoView({block:'nearest'});return;
+  }
+  if(action==='previewKeep'||action==='cancelKeep'){
+    zhabbuKeep=action==='previewKeep'?JSON.parse(el.dataset.value):null;
+    render();return;
+  }
+  if(action==='arrange'){
+    arranging=!arranging;groupPicked=[];selected=[];render();return;
+  }
+  if(action==='arrangeCard'){
+    const value=JSON.parse(el.dataset.value);
+    groupPicked=groupPicked.includes(value)?groupPicked.filter(card=>card!==value):[...groupPicked,value];
+    render();return;
+  }
+  if(action==='groupCards'){
+    const picked=new Set(groupPicked);
+    rummyGroups=rummyGroups.map(group=>group.filter(value=>!picked.has(value))).filter(group=>group.length);
+    rummyGroups.push(groupPicked);groupPicked=[];render();return;
+  }
+  if(action==='ungroup'){
+    rummyGroups.splice(Number(el.dataset.index),1);groupPicked=[];render();return;
   }
   if(action==='select'){
     const value=JSON.parse(el.dataset.value), multiple=Boolean(room.gameState.options.claim);
@@ -987,8 +1291,19 @@ app.addEventListener('click',event=>{
       const isCard=el.classList.contains('playing-card');
       if(isCard)el.classList.add('sending-card');
       try{
-        out=await api('move',{move:el.dataset.move,value});selected=[];
+        out=await api('move',{move:el.dataset.move,value});selected=[];zhabbuKeep=null;
       }finally{if(isCard)el.classList.remove('sending-card');}
+    }else if(['settings','queueGame','switchGame'].includes(action)){
+      if(action==='switchGame'&&!confirm(say('End this hand? It won’t count toward the match.')))return;
+      out=await api(action,{game,size,players:selectedPlayers(),multi:multiZhabbu??room.multi});
+      if(action!=='queueGame')tablePicks=null;
+    }else if(action==='pokerAuto'){
+      out=await api('pokerAuto',{paused:!room.pokerPaused});
+    }else if(action==='pokerShow'){
+      const cardIndex=el.dataset.choice;
+      const choice=cardIndex==='0'||cardIndex==='1'?Number(cardIndex):cardIndex;
+      out=await api('pokerShow',{choice,dealId:el.dataset.deal});
+      toast(choice==='muck'?'Cards kept private':'Cards shown');
     }else if(action==='pokerBet'){
       out=await api('move',{move:'bet',value:Number(document.querySelector('#bet-amount').value)});
     }else if(action==='claim'){
@@ -1022,7 +1337,9 @@ setInterval(async()=>{
 },420);
 async function boot(){
   try{
-    catalog=await request('/api/catalog','get');
+    const [definitions, groups]=await Promise.all([request('/api/catalog','get'),import('/rummy-group.mjs')]);
+    catalog=definitions;
+    classifyRummyGroup=groups.classifyRummyGroup;
     if(adminPage) try{admin=await manage('get');}catch{}
     else if(id&&!browseAnchor()&&location.hash!=='#rules'){
       const last=invite||sessionStorage.getItem('patteTable');
