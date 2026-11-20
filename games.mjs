@@ -3,7 +3,7 @@ import { analyseRummy } from './rummy.mjs';
 import {newPoker,pokerOptions,pokerMove,pokerTick,pokerView,pokerBot} from './poker.mjs';
 import {newSix,sixOptions,sixMove,sixView,sixBot} from './six-safe.mjs';
 
-export const suits = ['♠','♥','♦','♣'];
+export const suits = ['♠','♥','♣','♦'];
 const standard = suits.flatMap(suit => Array.from({length:13}, (_,i) => (i+1)+suit));
 export const rank = card => Number(card.split(':')[0].slice(0,-1));
 export const suit = card => card.split(':')[0].slice(-1);
@@ -12,16 +12,16 @@ const shortDeck = standard.filter(card => high(card) >= 8 || ['7♥','7♠'].inc
 const field = (label,value,min,max) => ({label,value,min,max});
 const toggle = (label,value) => ({label,value});
 export const catalog = {
-  poker: {name:"Texas Hold’em",native:'No-limit · play chips',sizes:[2,3,4,5,6,7,8],type:'Poker',rules:'Two private cards, five shared cards. Make your best five-card hand, or win when everyone folds. Check, bet, call, raise or fold. Raises use the total you are betting this street. All-ins and side pots settle automatically. Timer expiry checks if possible, otherwise folds. Play chips only.',fields:{chips:field('Starting chips per player',1000,100,1000000),smallBlind:field('Small blind',5,1,100000),bigBlind:field('Big blind',10,2,200000),seconds:field('Seconds per turn',30,10,120),hands:field('Hand limit (0 = until one player remains)',0,0,500)}},
-  sixSafe: {name:'Six & Safe',native:'Runs and risk',sizes:[2,3,4,5,6,7,8],type:'Push your luck',rules:'Everyone starts with one number card. Draw another or stay to secure your score. A repeated number busts your round. Add your numbers and score four extra points for each consecutive pair: 3, 4, 5 scores 20. Collect six distinct numbers to secure your score automatically while the others keep playing. The grey round score is added to your confirmed total when everyone finishes. The highest total at or above the target wins; play another round if the leaders are tied.',fields:{goal:field('Points to win',150,50,1000)}},
+  poker: {name:"Texas Hold’em",native:'No-limit · play chips',sizes:[2,3,4,5,6,7,8],type:'Poker',rules:'Two private cards, five shared cards. Make your best five-card hand, or win when everyone folds. Check, bet, call, raise or fold. Raises use the total you are betting this street. Ace is high only. An ace can complete 10–J–Q–K–A. All-ins and side pots settle automatically. Queue Check/Fold before your turn to check when possible, or fold if facing a bet. The timer uses the same rule. Cards stay private unless you choose to show them. The next hand deals after three seconds while auto-deal is on. Play chips only.',fields:{chips:field('Starting chips per player',1000,100,1000000),smallBlind:field('Small blind',5,1,100000),bigBlind:field('Big blind',10,2,200000),seconds:field('Seconds per turn',30,10,120),hands:field('Hand limit (0 = until one player remains)',0,0,500)}},
+  sixSafe: {name:'Six & Safe',native:'Runs and risk',sizes:[2,3,4,5,6,7,8],type:'Push your luck',rules:'Each round starts with one face-up number per player. The 62-card deck has one 1, two 2s, and so on through ten 10s, plus seven specials. Hit draws a card. A duplicate busts you for zero unless Second Life saves it. Stay passes just this turn. Any Hit resets the passes and lets you take another turn. Freeze locks the current score for the rest of the round. Flip 3 makes the chosen player draw up to three cards, resolving specials along the way. Stop on a bust, Freeze, or six distinct numbers. Second Life discards itself and your first duplicate, and that draw still counts. Steal and Help transfer one number without making a duplicate. Add face values and +4 per consecutive pair, then apply 2× or Half and round down. The first player to six distinct numbers immediately ends the round and earns +6 after modifiers. Other players score their current totals; busted players get zero. Otherwise the round ends once all eligible players pass consecutively and all effects have resolved, or the deck is empty. Highest total at or above 150 wins by default.',fields:{goal:field('Points to win',150,50,1000)}},
   saat: {name:'Saat-Aath',native:'सात-आठ',sizes:[2],type:'Trick taking',rules:'Choose Hukum from five cards. Follow suit using your hand or exposed cards. The dealer needs seven tricks and the other player needs eight. Each extra trick earns one point. Cards rank Ace high and seven low within each suit. The optional permanent-sevens house rule ranks 7♥ first and 7♠ second.',fields:{goal:field('Points to win',10,1,50),topSeven:toggle('Make 7♥ and 7♠ permanent top trumps',false)}},
-  pach: {name:'Pach-Teen-Do',native:'पाच-तीन-दोन',sizes:[3],type:'Trick taking',rules:'Choose Hukum after the first five cards. Follow suit. Your quotas rotate between five, three, and two. Surplus tricks let you pull cards before the next hand.',fields:{goal:field('Points to win',10,1,50),topSeven:toggle('Make 7♥ and 7♠ permanent trumps',false),pull:toggle('Exchange cards after a surplus',true)}},
+  pach: {name:'Pach-Teen-Do',native:'पाच-तीन-दोन',sizes:[3],type:'Trick taking',rules:'Choose Hukum after the first five cards. Follow suit. Your quotas rotate between five, three, and two. Earn one point per trick above your quota. The next hand starts without any card exchange.',fields:{goal:field('Points to win',10,1,50),topSeven:toggle('Make 7♥ and 7♠ permanent trumps',false)}},
   badaam: {name:'Badaam Saat',native:'बदाम सात',sizes:[3,4,5,6],type:'Sequences',rules:'Open with 7♥, then open other suits with their seven or extend a suit by one rank. Pass only when blocked. When anyone reaches the penalty limit, the lowest total wins.',fields:{goal:field('Penalty limit',100,20,500)}},
   rummy: {name:'Indian Rummy',native:'१३ पत्ती रमी',sizes:[2,3,4,5,6],type:'Sequences',rules:'Draw and discard. Declare with one pure sequence and at least one other sequence, with all thirteen cards in valid groups. Pick a finish card and use Declare. Patte checks your groups automatically.',fields:{hands:field('Hands in a match',1,1,20),firstDrop:field('First drop penalty',20,0,80),middleDrop:field('Middle drop penalty',40,0,80)}},
-  mendhi: {name:'Mendhikot',native:'मेंढीकोट',sizes:[4],type:'Partnership',rules:'Partners sit opposite. The caller chooses a secret Hukum card from their first five. Follow suit. Capture the most tens, with tricks breaking a two–two split. The next dealer depends on the result.',fields:{goal:field('Team hand wins to win',3,1,20)}},
+  mendhi: {name:'Mendhikot',native:'मेंढीकोट',sizes:[4,6,8],type:'Partnership',rules:'Alternate seats form two teams. Four players use 32 cards (7 through Ace), eight per player. Six and eight players use 48 cards (all ranks except 2), eight per player with six seats and six with eight. The Hukum setter hides one card from their first five and leads. Follow suit if possible. Teams score one point per ten captured, or five for capturing every ten and every trick. Most tens, then most tricks, decides which team sets Hukum next. An exact tie keeps Hukum with the same team. Teammates rotate the setter. The first team to reach 16 points and lead wins by default.',fields:{goal:field('Team points to win',16,1,100)}},
   bluff: {name:'Challenge',native:'चॅलेंज',sizes:[3,4,5,6,7,8],type:'Bluffing',rules:'Claim one to four cards of the active rank or pass. Other seats can challenge before the next play. On a challenge, the loser takes the pile. Empty your hand and survive any final challenge.',fields:{seconds:field('Challenge window in seconds',5,2,15),goal:field('Hand wins to win',1,1,20)}},
   bhikar: {name:'Bhikar-Savkar',native:'भिकार-सावकार',sizes:[2,3,4,5,6],type:'Luck',rules:'Flip the top card of your blind packet. Jack, Queen, King, and Ace demand one, two, three, and four cards. A new court card transfers the penalty. Collect all cards to win. If the configured move limit is reached, the largest packet wins.',fields:{goal:field('Hand wins to win',1,1,20),cap:field('Move limit per hand',1500,100,10000)}},
-  zhabbu: {name:'Zhabbu',native:'झब्बू',sizes:[3,4,5,6],type:'Shedding',rules:'Open with A♠ and follow suit if possible. A suit break makes the highest player in the led suit pick up immediately. The last player holding cards loses.',fields:{hands:field('Hands in a match',1,1,20)}},
+  zhabbu: {name:'Zhabbu',native:'झब्बू',sizes:[3,4,5,6,7,8],type:'Shedding',rules:'Open each round with A♠. Follow suit when you can. With Single Zhabbu, play any one off-suit card when you cannot follow. With Multi Zhabbu, choose an off-suit card to keep and give away all other cards of that suit. If you have only one card of a suit, you can give that card. The highest card of the led suit takes the whole table and the cards you give. The giver leads next, or the next player still holding cards if the giver went out. Play until one player has cards. With eight players, finishing order scores 7, 6, 5, 4, 3, 2, 1, 0. If several players go out on the same trick, their play order determines their places. If the last two players cannot finish because no suits match, fewer cards ranks first. If tied, the next leader ranks first.',fields:{hands:field('Hands in a match',1,1,20)}},
   gulam: {name:'Gulam Chor',native:'गुलाम चोर',sizes:[3,4,5,6],type:'Pairs',rules:'Matching ranks discard automatically. Draw a face-down card from your neighbour. The last player holding the unmatched Jack loses.',fields:{threeJacks:toggle('Use the 51-card variant',false),hands:field('Hands in a match',1,1,20)}},
   ladis: {name:'Ladis',native:'लडीस',sizes:[4],type:'Partnership',rules:'Choose Hukum after four cards. Both teams can raise the value of the hand with Vakkhai. The dealing team plays to clear its Kalya. Sixteen Kalya make one Ladoo.',fields:{debt:field('Starting Kalya',4,1,32),base:field('Base Kalya per hand',1,1,2),goal:field('Clearances to win',1,1,10),tieClears:toggle('On a counter-call, a 4–4 tie clears Kalya',false)}}
 };
@@ -53,10 +53,12 @@ export const isTeam = key => key==='mendhi'||key==='ladis';
 const cardRanks = Array.from({length:13},(_,i)=>i+1);
 const total = values => values.reduce((a,b)=>a+b,0);
 const withZeros = count => Array(count).fill(0);
+const teamSeats=(g,team)=>g.hands.flatMap((_,seat)=>seat%2===team?[seat]:[]);
 export function newGame(key,n,config,previous) {
   if(key==='poker')return newPoker(n,config,previous,shuffle);
   if(key==='sixSafe')return newSix(n,config,previous,shuffle);
-  const repeat=previous && !previous.matchWinners.length;
+  const repeat=previous && !previous.matchWinners.length &&
+    !(key==='mendhi'&&!previous.maxTricks) && !(key==='zhabbu'&&!previous.exitOrder);
   const g={key,n,config,dealer:repeat?previous.nextDealer:randomInt(n),turn:0,phase:'play',
     hands:Array.from({length:n},()=>[]),piles:Array.from({length:n},()=>[]),
     points:repeat?[...previous.points]:withZeros(isTeam(key)?2:n),
@@ -67,6 +69,15 @@ export function newGame(key,n,config,previous) {
   let cards=standard;
   if(key==='saat'||key==='pach') cards=shortDeck;
   if(key==='ladis') cards=standard.filter(c=>high(c)>=7);
+  if(key==='mendhi'){
+    cards=standard.filter(c=>n===4?high(c)>=7:rank(c)!==2);
+    g.maxTricks=cards.length/n;
+    g.capturedTens=[[],[]];
+    g.setters=repeat?[...previous.setters]:[null,null];
+    if(repeat)g.turn=previous.nextSetter;
+    g.setters[g.turn%2]=g.turn;
+  }
+  if(key==='zhabbu')g.exitOrder=[];
   if(key==='gulam') cards=standard.filter(c=>rank(c)!==11||(config.threeJacks?c!=='11♣':c==='11♠'));
   if(key==='rummy'||(key==='bluff'&&n>=6)) cards=standard.flatMap(c=>[c+':1',c+':2']);
   if(key==='rummy') cards=[...cards,'0★:1','0★:2'];
@@ -77,7 +88,6 @@ export function newGame(key,n,config,previous) {
     if(key==='saat') g.quotas=g.hands.map((_,i)=>i===g.dealer?7:8);
     if(key==='pach') {
       g.quotas=g.hands.map((_,i)=>i===g.dealer?2:i===g.caller?5:3);
-      g.pullBalance=repeat&&config.pull?[...previous.pullBalance]:withZeros(n);
     }
     if(key==='ladis') g.debts=repeat?[...previous.debts]:[config.debt,config.debt];
   } else if(key==='rummy') {
@@ -112,8 +122,9 @@ function finish(g,winners,loser=null,notice='',delta=null) {
   if(g.quotas)score.tricks=g.won.map((count,i)=>[count,g.quotas[i]]);
   if(g.key==='badaam')score.leftoverRanks=g.hands.map(hand=>hand.map(rank));
   g.history.push(score);
-  if(g.config.hands ? g.history.length>=g.config.hands : g.points.some(p=>p>=g.config.goal)) {
-    const low=['badaam','rummy','zhabbu','gulam'].includes(g.key);
+  const atTarget=g.config.hands ? g.history.length>=g.config.hands : g.points.some(p=>p>=g.config.goal);
+  if(atTarget && (g.key!=='mendhi'||g.points[0]!==g.points[1])) {
+    const low=['badaam','rummy','gulam'].includes(g.key);
     const best=(low?Math.min:Math.max)(...g.points);
     g.matchWinners=g.hands.flatMap((_,i)=>g.points[isTeam(g.key)?i%2:i]===best?[i]:[]);
   }
@@ -131,7 +142,6 @@ function chooseHukum(g,value) {
   } else {
     deal(g,g.stock.length);
     if(g.key==='mendhi') g.hukumRevealed=false;
-    if(g.key==='pach') advancePull(g);
     if(g.key==='ladis'){
       g.phase='raise'; g.stake=g.config.base; g.raisePasses=0;
     }
@@ -165,14 +175,19 @@ function scoreTricks(g){
   if(g.key==='saat'||g.key==='pach'){
     const net=g.won.map((n,i)=>n-g.quotas[i]);
     const delta=net.map(n=>Math.max(0,n));
-    g.pullBalance=net;
     finish(g,delta.flatMap((p,i)=>p>0?[i]:[]),null,'Tricks against quota',delta);
   } else if(g.key==='mendhi') {
-    const team=g.tens[0]===g.tens[1]?(g.won[0]+g.won[2]>=7?0:1):(g.tens[0]>g.tens[1]?0:1);
-    const kot=g.tens[team]===4;
-    g.nextDealer=team===g.dealer%2?step(g,g.dealer):kot?step(g,g.dealer,2):g.dealer;
-    const notice=kot?(g.won[team]+g.won[team+2]===13?'Bavan-Patti':'Mendhikot'):'Tens captured: '+g.tens.join('–');
-    finish(g,[team,team+2],null,notice);
+    const teamTricks=[0,1].map(team=>total(teamSeats(g,team).map(seat=>g.won[seat])));
+    const edge=(g.tens[0]-g.tens[1])||(teamTricks[0]-teamTricks[1]);
+    const team=edge===0?g.caller%2:edge>0?0:1;
+    const delta=[...g.tens];
+    if(delta[team]===4&&teamTricks[1-team]===0)delta[team]=5;
+    g.setters??=[g.caller%2===0?g.caller:null,g.caller%2===1?g.caller:null];
+    g.nextSetter=g.setters[team]===null?step(g,g.caller):step(g,g.setters[team],2);
+    g.nextDealer=step(g,g.nextSetter,g.n-1);
+    g.hukumNext={seat:g.nextSetter,team,teamTricks,reason:g.tens[0]!==g.tens[1]?'tens':edge?'tricks':'tie'};
+    const notice=delta[team]===5?'Sweep · all tens and tricks':g.tens[team]===4?'Mendhikot · all four tens':'Tens captured: '+g.tens.join('–');
+    finish(g,teamSeats(g,team),null,notice,delta);
   } else {
     const team=g.dealer%2, count=g.won[team]+g.won[team+2];
     const blocked=g.counter && count===4 && !g.config.tieClears;
@@ -200,13 +215,14 @@ function trickReason(game, card, led, plays) {
   if (suit(card) === game.trump) return 'Highest Hukum played';
   return plays.length > 1 ? 'Highest card of the led suit' : 'Led suit';
 }
-function playTrick(g,card){
+function playTrick(g,card,extra=[]){
   const seat=g.turn, hand=g.hands[seat], pile=g.piles[seat].findIndex(p=>p[0]===card);
   if(hand.includes(card)) hand.splice(hand.indexOf(card),1);
   else if(g.piles[seat][pile].length>1) g.piles[seat][pile][0]=null;
   else g.piles[seat][pile].shift();
   if(g.key==='zhabbu'&&!g.center.length) g.trickSize=available(g).filter(i=>i!==seat).length+1;
   g.center.push({seat,card,pile});
+  for(const given of extra){hand.splice(hand.indexOf(given),1);g.center.push({seat,card:given,pile:-1});}
   const led=suit(g.center[0].card);
   const broken=g.key==='zhabbu'&&suit(card)!==led;
   if(!broken&&g.center.length<(g.key==='zhabbu'?g.trickSize:g.n)){
@@ -230,7 +246,12 @@ function playTrick(g,card){
     const pileCards=g.piles[item.seat][item.pile];
     if(pileCards.length) pileCards[0]=pileCards.pop();
   }
-  if(g.key==='mendhi') g.tens[winner%2]+=g.center.filter(item=>rank(item.card)===10).length;
+  if(g.key==='mendhi'){
+    const tens=g.center.filter(item=>rank(item.card)===10).map(item=>item.card);
+    g.lastTrick.tens=tens;
+    (g.capturedTens??=[[],[]])[winner%2].push(...tens);
+    g.tens[winner%2]+=tens.length;
+  }
   if(broken) {
     g.hands[winner].push(...g.center.map(item=>item.card));
     g.notice='Zhabbu: seat '+(winner+1)+' picks up the trick.';
@@ -238,10 +259,27 @@ function playTrick(g,card){
   g.center=[]; g.requireTrump=null;
   if(g.key==='zhabbu'){
     const live=available(g);
-    if(live.length<=1) {finish(g,[],live[0]??null,'Last seat holding cards');return;}
-    g.turn=live.includes(winner)?winner:nextActive(g,winner);
-  } else if(total(g.won)===(g.key==='saat'?15:g.key==='pach'?10:g.key==='mendhi'?13:8)) scoreTricks(g);
+    g.exitOrder??=[];
+    for(const {seat:played} of g.lastTrick.plays){
+      if(!live.includes(played)&&!g.exitOrder.includes(played))g.exitOrder.push(played);
+    }
+    const lead=broken?seat:winner;
+    g.turn=live.includes(lead)?lead:nextActive(g,lead);
+    const remaining=live.flatMap(player=>g.hands[player]);
+    const blocked=live.length===2&&new Set(remaining.map(suit)).size===remaining.length&&
+      g.hands[live.find(player=>player!==g.turn)].length>1;
+    if(blocked) {
+      const ranked=live.sort((a,b)=>g.hands[a].length-g.hands[b].length||Number(b===g.turn)-Number(a===g.turn));
+      g.exitOrder.push(ranked[0]);
+      finishZhabbu(g,ranked[1],'No matching suits · finished by cards remaining');
+    } else if(live.length<=1)finishZhabbu(g,live[0]??null,'Zhabbu · final places');
+  } else if(total(g.won)===(g.key==='saat'?15:g.key==='pach'?10:g.key==='mendhi'?(g.maxTricks??13):8)) scoreTricks(g);
   else {g.turn=winner;prepareTurn(g);}
+}
+function finishZhabbu(g,last,notice){
+  const delta=withZeros(g.n);
+  g.exitOrder.forEach((player,place)=>{delta[player]=g.n-1-place;});
+  finish(g,[g.exitOrder[0]],last,notice,delta);
 }
 function pair(g,seat){
   const hand=g.hands[seat], kept=[];
@@ -286,7 +324,9 @@ function bluffResolve(g, challenger){
     return;
   }
   const honest=cards.every(c=>rank(c)===claim);
-  g.hands[honest?challenger:seat].push(...g.center.map(item=>item.card));
+  const recipient=honest?challenger:seat;
+  g.challengeResult={seat,claim,cards,recipient,until:Date.now()+2300};
+  g.hands[recipient].push(...g.center.map(item=>item.card));
   g.last={cards,seat};
   g.center=[];g.claim=null;g.passes=0;
   g.notice=honest?'The claim was true. Challenger takes the pile.':'Bluff caught. The claimant takes the pile.';
@@ -349,7 +389,10 @@ export function options(g,seat) {
       const same=cards.filter(c=>suit(c)===suit(g.center[0].card));
       const trumps=cards.filter(c=>suit(c)===g.trump);
       if(same.length) cards=same;
-      else if(g.requireTrump===seat&&trumps.length) cards=trumps;
+      else if(g.key==='zhabbu'&&g.config.multi){
+        const singleton=card=>cards.filter(c=>suit(c)===suit(card)).length===1;
+        return {play:cards.filter(singleton),keep:cards.filter(card=>!singleton(card))};
+      } else if(g.requireTrump===seat&&trumps.length) cards=trumps;
     }
     return {play:cards};
   }
@@ -368,7 +411,7 @@ export function options(g,seat) {
 }
 export function move(g,seat,action,value) {
   if(g.key==='poker')return pokerMove(g,seat,action,value);
-  if(g.key==='sixSafe')return sixMove(g,seat,action);
+  if(g.key==='sixSafe')return sixMove(g,seat,action,value);
   const available=options(g,seat), allowed=available[action];
   if(action==='claim'){
     if(!allowed?.includes(value?.rank)||!Array.isArray(value.cards)||!value.cards.length||value.cards.length>4||
@@ -387,6 +430,9 @@ export function move(g,seat,action,value) {
     } else g.raisePasses++;
     if(g.raisePasses===2||g.stake===16) {g.phase='play';g.turn=g.caller;}
     else g.turn=g.turn===g.caller?g.dealer:g.caller;
+  }else if(action==='keep'){
+    const give=g.hands[seat].filter(card=>card!==value&&suit(card)===suit(value));
+    playTrick(g,give[0],give.slice(1));
   }else if(tricks.has(g.key)) playTrick(g,value);
   else if(g.key==='badaam'){
     if(action==='play'){
@@ -404,7 +450,7 @@ export function move(g,seat,action,value) {
       g.hands[seat]=g.hands[seat].filter(c=>!value.cards.includes(c));
       g.center.push(...value.cards.map(card=>({seat,card})));
       g.claim=value.rank;g.lastClaim={seat,cards:value.cards,rank:value.rank};g.passes=0;
-      g.phase='challenge';g.deadline=Date.now()+g.config.seconds*1000;g.notice='';g.last=null;g.moves++;
+      g.phase='challenge';g.deadline=Date.now()+g.config.seconds*1000;g.notice='';g.last=null;g.challengeResult=null;g.moves++;
     }
   }else if(g.key==='bhikar') flip(g);
   else if(g.key==='gulam'){
@@ -430,10 +476,10 @@ export function gameView(g,seat){
     options:options(g,seat),center:key==='bluff'?[]:g.center.slice(-13),pileCount:g.center.length,
     covered:g.piles.map(list=>list.map(p=>({card:p[0]??null,back:p.length>0,under:p.length>1}))),
     trump:g.trump,trumpCard:g.trumpOwner===seat?g.hiddenTrump:g.revealedCard,last:g.last,lastTrick:g.lastTrick,topSeven:permanentSevens(g),
-    won:g.won,quotas:g.quotas,tens:g.tens,debts:g.debts,stake:g.stake??g.config.base,penalty:g.penalty,
-    claim:g.lastClaim?{seat:g.lastClaim.seat,rank:g.lastClaim.rank,count:g.lastClaim.cards.length}:null,
+    won:g.won,quotas:g.quotas,exitOrder:g.exitOrder,multi:g.config.multi,tens:g.tens,capturedTens:g.capturedTens,hukumNext:g.hukumNext,debts:g.debts,stake:g.stake??g.config.base,penalty:g.penalty,
+    challengeResult:g.challengeResult,claim:g.lastClaim?{seat:g.lastClaim.seat,rank:g.lastClaim.rank,count:g.lastClaim.cards.length}:null,
     deadline:g.deadline,pulled:g.phase==='pull'&&g.turn===seat?g.pulled:null,
-    cut:g.cut,discard:g.discard?.at(-1),stockCount:key==='rummy'?g.stock.length:undefined,declared:g.declared};
+    cut:g.cut,rummyOut:key==='rummy'&&Object.hasOwn(g.drops,seat),discard:g.discard?.at(-1),stockCount:key==='rummy'?g.stock.length:undefined,declared:g.declared};
 }
 export function botMove(g,seat){
   if(g.key==='poker')return pokerBot(g,seat);
@@ -446,9 +492,19 @@ export function botMove(g,seat){
   }
   if(o.return) return ['return',[...o.return].sort((a,b)=>high(a)-high(b))[0]];
   if(o.continue) return o.raise.length&&g.lastRaise!==seat%2&&hand.filter(c=>high(c)>=12||suit(c)===g.trump).length>=6?['raise',o.raise[0]]:['continue'];
+  if(g.key==='zhabbu'&&(o.play||o.keep)){
+    if(o.keep?.length)return ['keep',o.keep[randomInt(o.keep.length)]];
+    const gave=g.lastTrick?.pickedUp&&g.lastTrick.plays.at(-1).seat===seat;
+    if(gave&&!g.center.length){
+      const lastSuit=suit(g.lastTrick.plays.at(-1).card);
+      const same=o.play.find(card=>suit(card)===lastSuit);
+      if(same)return ['play',same];
+    }
+    return ['play',o.play[randomInt(o.play.length)]];
+  }
   if(o.play){
     const sorted=[...o.play].sort((a,b)=>high(a)-high(b));
-    if(g.key==='badaam'||g.key==='zhabbu') return ['play',sorted.at(-1)];
+    if(g.key==='badaam') return ['play',sorted.at(-1)];
     const led=g.center[0]?.card, current=Math.max(-1,...g.center.map(item=>trickStrength(g,item.card,suit(led))));
     const winner=led?sorted.find(c=>trickStrength(g,c,suit(led))>current):null;
     return ['play',winner??(led?sorted[0]:sorted.at(-1))];

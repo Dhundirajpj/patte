@@ -1,4 +1,4 @@
-import {randomInt} from 'node:crypto';
+import {randomInt,randomUUID} from 'node:crypto';
 const sum=a=>a.reduce((s,x)=>s+x,0);
 const zeros=n=>Array(n).fill(0);
 const next=(g,s,test)=>{for(let k=1;k<=g.n;k++){const i=(s+k)%g.n;if(test(i))return i;}return -1;};
@@ -12,13 +12,13 @@ export function pokerConfig(c){
   if(c.smallBlind>=c.bigBlind||c.bigBlind>c.chips)throw Error('Small blind must be below big blind; big blind must not exceed starting chips.');
   return c;
 }
-// Lexicographic five-card rankings, encoded base 15. Ace may be low in a wheel.
+// Lexicographic five-card rankings, encoded base 15. Patte uses Ace high only.
 export function rankFive(cards){
   const ranks=cards.map(c=>Number(c.slice(0,-1))||0).map(v=>v===1?14:v).sort((a,b)=>b-a);
   const groups=[...new Set(ranks)].map(r=>[r,ranks.filter(v=>v===r).length]).sort((a,b)=>b[1]-a[1]||b[0]-a[0]);
   const flush=cards.every(c=>c.slice(-1)===cards[0].slice(-1));
   const uniq=[...new Set(ranks)];
-  const straight=uniq.length===5?(uniq[0]-uniq[4]===4?uniq[0]:uniq.join(',')==='14,5,4,3,2'?5:0):0;
+  const straight=uniq.length===5&&uniq[0]-uniq[4]===4?uniq[0]:0;
   let vector;
   if(flush&&straight)vector=[8,straight];
   else if(groups[0][1]===4)vector=[7,groups[0][0],groups[1][0]];
@@ -43,7 +43,7 @@ export function newPoker(n,config,previous,shuffle){
   pokerConfig(config);
   const repeat=previous&&!previous.matchWinners.length&&previous.n===n;
   const stacks=repeat?[...previous.stacks]:Array(n).fill(config.chips);
-  const g={key:'poker',n,config,stacks,initial:[...stacks],points:[...stacks],history:repeat?[...previous.history]:[],matchWinners:[],hands:Array.from({length:n},()=>[]),board:[],stock:shuffle(['♠','♥','♦','♣'].flatMap(s=>Array.from({length:13},(_,i)=>(i+1)+s))),phase:'play',street:0,bets:zeros(n),contributed:zeros(n),folded:stacks.map(v=>v===0),acted:stacks.map(v=>v===0),actedAt:Array(n).fill(null),lastRaise:config.bigBlind,currentBet:config.bigBlind,moves:0,notice:'',payouts:zeros(n),pots:[],actions:Array(n).fill(''),log:[]};
+  const g={key:'poker',dealId:randomUUID(),lastPots:previous?.pots??[],n,config,stacks,initial:[...stacks],points:[...stacks],history:repeat?[...previous.history]:[],matchWinners:[],hands:Array.from({length:n},()=>[]),board:[],stock:shuffle(['♠','♥','♦','♣'].flatMap(s=>Array.from({length:13},(_,i)=>(i+1)+s))),phase:'play',street:0,bets:zeros(n),contributed:zeros(n),folded:stacks.map(v=>v===0),acted:stacks.map(v=>v===0),actedAt:Array(n).fill(null),lastRaise:config.bigBlind,currentBet:config.bigBlind,moves:0,notice:'',payouts:zeros(n),pots:[],actions:Array(n).fill(''),checkFold:Array(n).fill(false),log:[]};
   const oldDealer=repeat?previous.dealer:randomInt(n);
   g.dealer=repeat?next(g,oldDealer,i=>stacks[i]>0):oldDealer;
   if(stacks[g.dealer]===0)g.dealer=next(g,g.dealer,i=>stacks[i]>0);
@@ -68,21 +68,26 @@ export function pokerOptions(g,i){
 function settle(g,showdown){
   g.phase='result';g.deadline=null;g.showdown=showdown;
   const eligible=live(g);const ranks=g.hands.map((hand,i)=>eligible.includes(i)&&showdown?bestHand([...hand,...g.board]):0);
-  const levels=[...new Set(g.contributed.filter(v=>v>0))].sort((a,b)=>a-b);let previous=0;
+  const levels=[...new Set(g.contributed.filter(v=>v>0))].sort((a,b)=>a-b);
+  const tiers=[];
+  let previous=0;
   for(const level of levels){
     const involved=g.contributed.flatMap((v,i)=>v>=level?[i]:[]);
-    const amount=(level-previous)*involved.length;previous=level;
-    let winners;
-    if(involved.length===1){winners=involved;}
-    else{
-      const candidates=involved.filter(i=>!g.folded[i]);
-      const best=Math.max(...candidates.map(i=>ranks[i]));
-      winners=candidates.filter(i=>ranks[i]===best);
-      if(!winners.length)throw Error('No eligible pot winner.');
-    }
+    const amount=(level-previous)*involved.length;
+    previous=level;
+    const refund=involved.length===1&&!g.folded[involved[0]];
+    const candidates=showdown?involved.filter(i=>!g.folded[i]):eligible;
+    const seats=refund?involved:candidates.length?candidates:eligible;
+    const last=tiers.at(-1);
+    if(last&&!refund&&!last.refund&&seats.join(',')===last.seats.join(','))last.amount+=amount;
+    else tiers.push({amount,seats,refund});
+  }
+  for(const {amount,seats,refund} of tiers){
+    const best=Math.max(...seats.map(i=>ranks[i]));
+    const winners=seats.filter(i=>ranks[i]===best);
     const order=winners.slice().sort((a,b)=>(a-g.dealer-1+g.n)%g.n-(b-g.dealer-1+g.n)%g.n);
     for(let j=0;j<order.length;j++)g.payouts[order[j]]+=Math.floor(amount/order.length)+(j<amount%order.length?1:0);
-    g.pots.push({amount,winners,refund:involved.length===1});
+    g.pots.push({amount,winners,refund});
   }
   g.stacks=g.stacks.map((v,i)=>v+g.payouts[i]);g.points=[...g.stacks];
   g.handWinners=[...new Set(g.pots.filter(p=>!p.refund).flatMap(p=>p.winners))];
@@ -91,7 +96,7 @@ function settle(g,showdown){
   const refunds=zeros(g.n);
   for(const pot of g.pots)if(pot.refund)refunds[pot.winners[0]]+=pot.amount;
   const chips=g.payouts.map((received,i)=>[received-refunds[i],g.contributed[i],refunds[i]]);
-  g.history.push({delta,winners:g.handWinners,notice:showdown?'Showdown':'Won without showdown',chips});
+  g.history.push({delta,winners:g.handWinners,notice:showdown?'Showdown':'Won without showdown',chips,pots:g.pots});
   const left=g.stacks.flatMap((v,i)=>v>0?[i]:[]);
   if(left.length===1||(g.config.hands>0&&g.history.length>=g.config.hands)){
     const max=Math.max(...g.stacks);g.matchWinners=g.stacks.flatMap((v,i)=>v===max?[i]:[]);
@@ -101,7 +106,9 @@ function settle(g,showdown){
 function dealStreet(g){g.stock.pop();const count=g.street===0?3:1;for(let j=0;j<count;j++)g.board.push(g.stock.pop());g.street++;}
 function advance(g,after){
   if(live(g).length===1){settle(g,false);return;}
-  const actors=live(g).filter(i=>canAct(g,i));
+  const active=live(g);
+  const actors=active.filter(i=>canAct(g,i));
+  if(actors.length<=1)g.currentBet=Math.max(...active.map(i=>g.bets[i]));
   const needs=i=>canAct(g,i)&&(!g.acted[i]||g.bets[i]<g.currentBet);
   if(actors.length<=1&&(!actors.length||g.bets[actors[0]]>=g.currentBet)){
     while(g.street<3)dealStreet(g);settle(g,true);return;
@@ -114,7 +121,7 @@ function advance(g,after){
   }
   g.turn=seat;arm(g);
 }
-export function pokerMove(g,i,action,value){
+function act(g,i,action,value){
   const o=pokerOptions(g,i);
   if(!o.fold)throw Error('Wait for your turn.');
   if(action==='fold'){g.folded[i]=true;g.actions[i]='Fold';}
@@ -123,21 +130,45 @@ export function pokerMove(g,i,action,value){
   else if(action==='bet'&&o.bet){
     const total=value;
     if(!Number.isInteger(total)||total>o.bet.max||total<=g.currentBet||(total<o.bet.min&&total!==o.bet.max))throw Error('Enter a legal raise-to amount, or go all-in.');
+    const opening=g.currentBet===0;
     const raise=total-g.currentBet;
     pay(g,i,total-g.bets[i]);
     if(raise>=g.lastRaise){g.lastRaise=raise;g.acted=g.folded.slice();}
-    g.currentBet=total;g.actions[i]=g.stacks[i]?'Raise to '+total:'All-in '+total;
+    g.currentBet=total;g.actions[i]=g.stacks[i]?(opening?'Bet ':'Raise to ')+total:'All-in '+total;
   }else throw Error('That poker action is unavailable.');
   g.acted[i]=true;g.actedAt[i]=g.currentBet;g.moves++;
   g.log.push({seat:i,text:g.actions[i],street:g.street});g.log=g.log.slice(-24);
   advance(g,i);
 }
+export function pokerMove(g,i,action,value){
+  g.checkFold??=Array(g.n).fill(false);
+  if(action==='checkFold'){
+    if(g.phase==='result'||g.turn===i||!canAct(g,i)||typeof value!=='boolean')throw Error('Check/Fold is only available while waiting for your turn.');
+    g.checkFold[i]=value;
+    return;
+  }
+  act(g,i,action,value);
+  while(g.phase!=='result'&&g.checkFold[g.turn]){
+    const seat=g.turn;
+    g.checkFold[seat]=false;
+    act(g,seat,pokerOptions(g,seat).check?'check':'fold');
+  }
+}
 export function pokerTick(g,now){if(g.phase!=='result'&&now>=g.deadline){pokerMove(g,g.turn,pokerOptions(g,g.turn).check?'check':'fold');g.notice='Turn timer expired · checked or folded automatically';return true;}return false;}
-export function pokerView(g,i){
-  return {key:g.key,phase:g.phase,turn:g.turn,dealer:g.dealer,points:g.stacks,history:g.history,matchWinners:g.matchWinners,handWinners:g.handWinners,notice:g.notice,help:g.config.help,
+export const canShowPoker=(g,seat)=>g.phase==='result'&&g.hands[seat]?.length===2&&!Object.hasOwn(g.shows??{},seat);
+export const shownPokerCards=(g,now=Date.now())=>g.hands.map((_,seat)=>g.shows?.[seat]?.until>now?g.shows[seat].cards:[]);
+export function pokerShow(g,seat,choice,now=Date.now()){
+  if(!canShowPoker(g,seat)||
+    ![0,1,'both','muck'].includes(choice))throw Error('Card reveal is unavailable.');
+  const indices=choice==='both'?[0,1]:choice==='muck'?[]:[choice];
+  (g.shows??={})[seat]={cards:indices.map(index=>g.hands[seat][index]),until:now+2000};
+}
+export function pokerView(g,i,now=Date.now()){
+  return {key:g.key,dealId:g.dealId,phase:g.phase,turn:g.turn,dealer:g.dealer,points:g.stacks,history:g.history,matchWinners:g.matchWinners,handWinners:g.handWinners,notice:g.notice,help:g.config.help,
     hand:g.hands[i],counts:g.hands.map((h,j)=>g.folded[j]?0:h.length),options:pokerOptions(g,i),board:g.board,stacks:g.stacks,bets:g.bets,pot:sum(g.contributed),folded:g.folded,street:g.street,
-    smallSeat:g.smallSeat,bigSeat:g.bigSeat,actions:g.actions,deadline:g.deadline,settings:g.config,payouts:g.payouts,pots:g.pots,ranks:g.ranks,log:g.log,moves:g.moves,
-    revealed:g.hands.map((h,j)=>g.showdown&&!g.folded[j]?h:[])};
+    smallSeat:g.smallSeat,bigSeat:g.bigSeat,actions:g.actions,deadline:g.deadline,checkFold:Boolean(g.checkFold?.[i]),canCheckFold:g.phase!=='result'&&g.turn!==i&&canAct(g,i),settings:g.config,payouts:g.payouts,pots:g.pots,lastPots:g.lastPots??[],ownRank:g.ranks?.[i],log:g.log,moves:g.moves,
+    canShow:canShowPoker(g,i),
+    revealed:shownPokerCards(g,now)};
 }
 export function pokerBot(g,i){
   const o=pokerOptions(g,i);if(!o.fold)return null;

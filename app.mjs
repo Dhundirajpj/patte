@@ -1,7 +1,7 @@
 import {makeStats} from './stats.mjs';
 import http from 'node:http';
-import {pokerConfig} from './poker.mjs';
-import {randomUUID,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
+import {pokerConfig,pokerShow,canShowPoker,shownPokerCards} from './poker.mjs';
+import {randomUUID,randomBytes,randomInt,timingSafeEqual,createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -11,7 +11,8 @@ const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
   ['/','site.html','text/html; charset=utf-8'],['/style.css','style.css','text/css; charset=utf-8'],
   ['/locales.js','locales.js','text/javascript; charset=utf-8'],
-  ['/client.js','client.js','text/javascript; charset=utf-8']
+  ['/client.js','client.js','text/javascript; charset=utf-8'],
+  ['/rummy-group.mjs','rummy-group.mjs','text/javascript; charset=utf-8']
 ].map(([route,file,type])=>[route,{data:readFileSync(join(root,file)),type}]));
 const dataDir=process.env.PATTE_DATA||join(root,'.patte-data');
 mkdirSync(dataDir,{recursive:true,mode:0o700});
@@ -34,9 +35,7 @@ function trackResult(game, action){
   return result;
 }
 function applyMove(game, seat, action, value) {
-  const priorTrick = game.lastTrick;
   trackResult(game,()=>move(game,seat,action,value));
-  if (game.lastTrick && game.lastTrick !== priorTrick) return 1550;
   return game.key === 'bhikar' ? 470 : 650;
 }
 
@@ -49,10 +48,27 @@ const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});}
 const rulesFor=game=>({...defaults(game),...ruleHistory[game]?.at(-1)?.rules});
 const access=game=>availability[game]||{enabled:true,public:true};
 const seatName=(seat,i=0)=>seat?.name||'Seat '+(i+1);
-const botSeat=i=>({bot:true,name:'Bot '+(i+1)});
-const person=(id,name)=>({id,name,seen:Date.now()});
+const botNames=['Aloo','Bunty','Chikki','Doodle','Elaichi','Fizz','Gappu','Halwa','Imli','Jaadu','Kaju','Ladoo','Momo','Nimbu','Oreo','Piku','Quack','Rascal','Samosa','Toffee','Ullu','Vada','Waffle','Xylo','Yoyo','Zuzu'];
+function addBot(room,automatic=false){
+  room.botStart??=randomInt(botNames.length-7);
+  room.botCount??=room.seats.filter(seat=>seat.bot).length;
+  const number=++room.botCount;
+  const name=botNames[(room.botStart+number-1)%botNames.length];
+  room.seats.push({bot:true,name,botNumber:number,automatic,pick:randomUUID()});
+}
+function fillBots(room){
+  while(room.seats.length<room.size)addBot(room,true);
+}
+const openSeating=room=>room.lobby&&!room.seatingLocked;
+const autoFill=room=>room.autoFill!==false;
+const person=(id,name)=>({id,name,seen:Date.now(),pick:randomUUID()});
 const names=room=>room.seats.map(seatName);
 const current=room=>room.matches[room.game];
+function syncDeal(room,g=current(room),now=Date.now()){
+  const ready=room.game==='poker'&&!room.lobby&&g?.phase==='result'&&!completed(g)&&
+    !room.pokerPaused&&!room.nextGame&&access('poker').enabled&&people(room).some(p=>!actingBot(p,now));
+  return room.dealAt=ready?(room.dealAt??now+3000):null;
+}
 function checkGame(game,size){
   if(!Object.hasOwn(catalog,game)||!catalog[game].sizes.includes(size)) fail('Choose a game and a valid table size.');
   if(!access(game).enabled) fail('This game is temporarily paused.',503);
@@ -60,38 +76,113 @@ function checkGame(game,size){
 function makeRoom(game,size,seats,mode){
   let code;
   do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
-  const room={code,game,size,seats,mode,matches:{},lobby:true,updated:Date.now(),nextBot:0};
+  const room={code,game,size,seats,mode,matches:{},waiting:[],owner:seats[0]?.id,lobby:true,updated:Date.now(),nextBot:0};
   rooms.set(code,room);
   return room;
 }
 function actingBot(seat,now=Date.now()){
   return seat.bot||now-(seat.seen||0)>=awayAfter;
 }
+const people=room=>[...room.seats.filter(p=>!p.bot&&!p.left),...(room.waiting||[])];
+const selectionId=p=>p.pick??=randomUUID();
+const lineup=room=>room.seats.map(selectionId).join(',');
+function hostPerson(room){
+  const humans=people(room);
+  return humans.find(p=>p.id===room.owner&&!actingBot(p))||
+    humans.find(p=>!actingBot(p))||humans.find(p=>p.id===room.owner)||humans[0];
+}
+function previousPokerReveal(room,hand,now){
+  const previous=room.previousRound;
+  return hand?.key==='poker'&&hand.phase==='play'&&previous?.key==='poker'&&room.pokerShowUntil>now?previous:null;
+}
+function roomGameState(room,hand,seat,now){
+  const state=gameView(hand,seat);
+  const previous=previousPokerReveal(room,hand,now);
+  if(!previous)return state;
+  state.previousRevealed=shownPokerCards(previous,now);
+  if(canShowPoker(previous,seat)){
+    state.previousReveal={dealId:previous.dealId,hand:previous.hands[seat],until:room.pokerShowUntil};
+  }
+  return state;
+}
 function view(room,id){
-  const seat=room.seats.findIndex(s=>s.id===id);
-  if(seat<0) fail('Join the table first.',403);
-  room.seats[seat].seen=Date.now();
-  room.updated=Date.now();
-  return {code:room.code,game:room.game,size:room.size,mode:room.mode,lobby:room.lobby,seat,
-    pokerSettings:{...rulesFor('poker'),...room.pokerSettings},adminSeat:host(room),seats:room.seats.map((p,i)=>({name:seatName(p,i),bot:Boolean(p.bot),
+  const seat=room.seats.findIndex(s=>s.id===id&&!s.left);
+  const member=room.seats[seat]||room.waiting?.find(p=>p.id===id);
+  if(!member) fail('Join the table first.',403);
+  const now=Date.now();
+  member.seen=now;
+  room.updated=now;
+  room.owner??=people(room)[0]?.id;
+  const owner=hostPerson(room), hand=current(room);
+  syncDeal(room,hand);
+  const lobby=room.lobby||seat<0;
+  return {code:room.code,game:room.game,size:room.size,mode:room.mode,lobby,roomLobby:room.lobby,handFinished:hand?.phase==='result',seat,
+    isHost:member===owner,hostName:owner?.name,adminSeat:room.seats.indexOf(owner),
+    pokerSettings:{...rulesFor('poker'),...room.pokerSettings},dealAt:room.dealAt,pokerPaused:Boolean(room.pokerPaused),
+    autoFill:autoFill(room),seatingLocked:Boolean(room.seatingLocked),multi:Boolean(room.multi),
+    nextGame:room.nextGame&&{game:room.nextGame.game,size:room.nextGame.size},
+    handInProgress:!room.lobby&&hand?.phase!=='result',seats:room.seats.map((p,i)=>({name:seatName(p,i),bot:Boolean(p.bot),botNumber:p.botNumber??(p.bot?room.seats.slice(0,i+1).filter(s=>s.bot).length:undefined),
       away:!p.bot&&actingBot(p)})),
-    gameState:room.lobby?null:gameView(current(room),seat),
+    roster:people(room).map(p=>({pick:selectionId(p),name:p.name,you:p===member,host:p===owner,
+      seated:room.seats.includes(p),away:actingBot(p)})),
+    gameState:lobby?null:roomGameState(room,hand,seat,now),
     chat:(room.chat||[]).map(({sender,text,key})=>({sender,text,key})),
     scorecards:Object.fromEntries(Object.entries(room.matches).map(([key,g])=>[key,g.points]))};
 }
-function host(room){
-  const first=room.seats.findIndex(p=>!actingBot(p));
-  return first>=0?first:room.seats.findIndex(p=>!p.bot);
+for(const room of rooms.values()){
+  const hand=current(room);
+  if(hand)hand.lineup??=lineup(room);
+  if(hand?.key==='poker')hand.dealId??=randomUUID();
+}
+function tableSelection(room,body){
+  const {game,size}=body;
+  checkGame(game,size);
+  const roster=people(room);
+  const picks=body.players??roster.slice(0,size).map(selectionId);
+  if(!Array.isArray(picks)||!picks.length||picks.length>size||new Set(picks).size!==picks.length||
+    !picks.every(pick=>roster.some(p=>selectionId(p)===pick))) fail('Choose one or more people for the available seats.');
+  const bots=room.seats.filter(p=>p.bot).slice(0,size-picks.length).map(selectionId);
+  return {game,size,players:picks,bots,multi:game==='zhabbu'&&body.multi===true};
+}
+function seatWaiting(room,replaceBots=false){
+  while(room.waiting?.length){
+    if(room.seats.length<room.size)room.seats.push(room.waiting.shift());
+    else {
+      const bot=replaceBots?room.seats.findLastIndex(p=>p.bot):-1;
+      if(bot<0)break;
+      room.seats[bot]=room.waiting.shift();
+    }
+  }
+  if(autoFill(room)&&room.game)fillBots(room);
+}
+function applySelection(room,selection){
+  const roster=people(room), previous=[...room.seats,...(room.waiting||[])];
+  const players=roster.filter(p=>selection.players.includes(selectionId(p)));
+  const bots=room.seats.filter(p=>p.bot&&selection.bots.includes(selectionId(p)));
+  room.seats=previous.filter(p=>players.includes(p)||bots.includes(p));
+  room.waiting=roster.filter(p=>!players.includes(p));
+  room.game=selection.game;room.size=selection.size;room.multi=selection.multi;
+  room.nextGame=null;room.lobby=true;room.seatingLocked=false;
+  if(autoFill(room))fillBots(room);
 }
 function start(room){
   if(!room.game) fail('Choose a game before starting.');
   if(room.seats.length!==room.size) fail('Fill the empty seats with friends or bots first.');
-  const previous=current(room);
-  if(previous&&previous.phase!=='result') fail('A hand is already in progress.');
+  const last=current(room), seated=lineup(room);
+  if(!room.lobby&&last&&last.phase!=='result') fail('A hand is already in progress.');
+  if(room.mode==='private'&&!room.seats.some(p=>!p.bot&&!p.left)) fail('Choose at least one person to play.');
+  const sameSeats=last?.lineup===undefined?last?.n===room.size:last.lineup===seated;
+  const sameVariant=room.game!=='zhabbu'||Boolean(last?.config?.multi)===Boolean(room.multi);
+  const updatedRules=room.game!=='mendhi'||Boolean(last?.maxTricks);
+  const previous=last?.phase==='result'&&sameSeats&&sameVariant&&updatedRules?last:undefined;
   const config=previous&&!previous.matchWinners.length?{...defaults(room.game),...previous.config}:rulesFor(room.game);
-  room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:config,previous);
+  room.previousRound=previous&&!previous.matchWinners.length?previous:null;
+  room.pokerShowUntil=room.game==='poker'&&room.previousRound?Date.now()+8000:null;
+  room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:
+    room.game==='zhabbu'?{...config,multi:Boolean(room.multi)}:config,previous);
+  current(room).lineup=seated;
   if(completed(current(room)))stats.game();
-  room.lobby=false;room.nextBot=Date.now()+650;room.checkedClaim=null;
+  room.lobby=false;room.dealAt=null;room.nextBot=Date.now()+650;room.checkedClaim=null;
 }
 function matchQueue(id){
   const entry=queues.get(id);
@@ -105,8 +196,8 @@ function matchQueue(id){
   const fill=group.length<entry.size&&group.every(([,q])=>q.allowBots&&now-q.since>=20000);
   if(group.length===entry.size||fill){
     const seats=group.map(([guest])=>person(guest,guests.get(guest).name));
-    while(seats.length<entry.size) seats.push(botSeat(seats.length));
     const room=makeRoom(entry.game,entry.size,seats,'public');
+    fillBots(room);
     group.forEach(([guest])=>queues.delete(guest));
     start(room);save();
     return view(room,id);
@@ -138,24 +229,31 @@ function gameAPI(body){
     if(!pending) checkGame(game,size);
     queues.delete(id);
     const room=makeRoom(pending?null:game,pending?8:size,[person(id,guest.name)],action==='solo'?'solo':'private');
-    if(action==='solo'){
-      while(room.seats.length<size) room.seats.push(botSeat(room.seats.length));
-      start(room);
-    }
+    if(!pending)fillBots(room);
+    if(action==='solo')start(room);
     save();return view(room,id);
   }
   const room=rooms.get(code);
   if(!room) fail('Table not found.',404);
-  let seat=room.seats.findIndex(p=>p.id===id);
+  const seat=room.seats.findIndex(p=>p.id===id);
+  let member=room.seats[seat]||room.waiting?.find(p=>p.id===id);
   if(action==='join'){
-    if(seat<0){
-      if(room.mode!=='private'||!room.lobby||room.seats.length>=room.size) fail('This table is full or already playing.');
+    if(!member||member.left){
+      if(room.mode!=='private'&&!member)fail('This table is private to its players.');
       queues.delete(id);
-      room.seats.push(person(id,guest.name));room.matches={};save();
+      if(member)delete member.left;
+      else {
+        member=person(id,guest.name);
+        const bot=openSeating(room)?room.seats.findLastIndex(p=>p.bot):-1;
+        if(openSeating(room)&&room.seats.length<room.size)room.seats.push(member);
+        else if(bot>=0)room.seats[bot]=member;
+        else (room.waiting??=[]).push(member);
+      }
+      save();
     }
     return view(room,id);
   }
-  if(seat<0) fail('Join the table first.',403);
+  if(!member||member.left) fail('Join the table first.',403);
   if(action==='get') return view(room,id);
   if(action==='chat'){
     const message=typeof body.text==='string'?body.text.trim():'';
@@ -163,9 +261,9 @@ function gameAPI(body){
       fail('Only quick reactions are available at public tables.',403);
     if(!message||message.length>240)fail('Enter a message of up to 240 characters.');
     const now=Date.now();
-    if(now-(room.seats[seat].lastChat||0)<1000)fail('Wait a second before sending another message.',429);
-    room.seats[seat].lastChat=now;
-    const entry={key:randomUUID(),sender:seatName(room.seats[seat],seat),text:message};
+    if(now-(member.lastChat||0)<1000)fail('Wait a second before sending another message.',429);
+    member.lastChat=now;
+    const entry={key:randomUUID(),sender:seatName(member,seat),text:message};
     (room.chat??=[]).push(entry);
     if(room.chat.length>30)room.chat.shift();
     return {message:entry};
@@ -178,24 +276,39 @@ function gameAPI(body){
     if(reports.length>100) reports.shift();
     save();return {ok:true};
   }
-  room.seats[seat].seen=Date.now();
+  member.seen=Date.now();
   room.updated=Date.now();
   if(action==='leave'){
     if(room.mode==='solo') rooms.delete(code);
-    else if(room.lobby){
-      room.seats.splice(seat,1);room.matches={};
-      if(!room.seats.some(p=>!p.bot)) rooms.delete(code);
-    }else room.seats[seat].seen=0;
+    else if(seat<0) room.waiting=room.waiting.filter(p=>p!==member);
+    else if(openSeating(room)) {
+      room.seats.splice(seat,1);
+      if(people(room).length)seatWaiting(room);
+    }else {
+      member.seen=0;
+      if(room.mode==='private')member.left=true;
+    }
+    if(room.mode==='private'&&openSeating(room)&&!people(room).length)rooms.delete(code);
     save();return {};
   }
   const g=current(room);
-  if(action==='move'){
-    if(room.lobby||!g) fail('The hand has not started.');
-    if(trackResult(g,()=>tick(g))) {save();fail('The turn expired. Please use the current controls.');}
-    room.nextBot=Date.now()+applyMove(g,seat,body.move,body.value);
+  if(action==='pokerShow'){
+    const hand=g?.dealId===body.dealId?g:previousPokerReveal(room,g,Date.now());
+    if(seat<0||member.bot||room.lobby||hand?.key!=='poker'||hand.dealId!==body.dealId)
+      fail('Card reveal is unavailable.');
+    pokerShow(hand,seat,body.choice);
+  }else if(action==='move'){
+    if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
+    if(trackResult(g,()=>tick(g))) {syncDeal(room,g);save();fail('The turn expired. Please use the current controls.');}
+    const delay=applyMove(g,seat,body.move,body.value);
+    if(body.move!=='checkFold')room.nextBot=Date.now()+delay;
   }else{
-    if(seat!==host(room)) fail('Only the host can do that.',403);
-    if(action==='pokerSettings'){
+    if(member!==hostPerson(room)) fail('Only the host can do that.',403);
+    if(action==='pokerAuto'){
+      if(room.game!=='poker'||typeof body.paused!=='boolean')fail('Choose a poker dealing preference.');
+      if(Boolean(room.pokerPaused)!==body.paused)room.dealAt=null;
+      room.pokerPaused=body.paused;
+    }else if(action==='pokerSettings'){
       if(room.game!=='poker')fail('Choose poker first.');
       const config={...rulesFor('poker'),...room.pokerSettings};
       for(const key of ['chips','smallBlind','bigBlind','seconds','hands']){
@@ -205,37 +318,62 @@ function gameAPI(body){
     }else if(action==='resetPoker'){
       if(room.game!=='poker'||g?.phase!=='result')fail('Finish the current poker hand first.');
       delete room.matches.poker;start(room);
-    }else if(action==='start') start(room);
+    }else if(action==='start') {
+      if(!room.lobby&&room.nextGame)fail('Open or cancel the queued game first.');
+      start(room);
+    }
     else if(action==='lobby'){
-      if(room.mode!=='private'||g?.phase!=='result') fail('Finish the current hand first.');
+      if(room.mode!=='private'||(!room.lobby&&g?.phase!=='result')) fail('Finish the current hand first.');
       room.lobby=true;
-    }else{
-      if(!room.lobby||room.mode!=='private') fail('Change seats in the private lobby.');
-      if(action==='settings'){
-        checkGame(game,size);
-        if(room.seats.filter(p=>!p.bot).length>size) fail('There are too many human players for that table.');
-        while(room.seats.length>size){
-          const lastBot=room.seats.findLastIndex(p=>p.bot);
-          room.seats.splice(lastBot,1);room.matches={};
+      room.seatingLocked=Boolean(g&&!completed(g));
+      if(!room.seatingLocked&&room.game){
+        room.seats=room.seats.filter(p=>!p.left);
+        seatWaiting(room,true);
+      }
+    }else if(['settings','queueGame','openNext','switchGame','cancelNext'].includes(action)){
+      if(room.mode!=='private')fail('Choose games in a private room.');
+      const playing=!room.lobby&&g?.phase!=='result';
+      if(action==='cancelNext') room.nextGame=null;
+      else if(action==='openNext'){
+        if(playing||!room.nextGame)fail('Finish the current hand and queue the next game first.');
+        checkGame(room.nextGame.game,room.nextGame.size);
+        applySelection(room,room.nextGame);
+      }else{
+        const selection=tableSelection(room,body);
+        if(action==='queueGame')room.nextGame=selection;
+        else {
+          if(playing&&action!=='switchGame')fail('Queue the game or confirm ending this hand.');
+          if(playing){
+            if(room.previousRound)room.matches[room.game]=room.previousRound;
+            else delete room.matches[room.game];
+            room.previousRound=null;
+          }
+          applySelection(room,selection);
         }
-        if(room.size!==size)room.matches={};
-        room.game=game;room.size=size;
+      }
+    }else{
+      if(!openSeating(room)||room.mode!=='private') fail('Change seats before a new match starts.');
+      if(action==='autoFill'){
+        if(typeof body.enabled!=='boolean')fail('Choose a bot fill preference.');
+        room.autoFill=body.enabled;
+        if(room.game&&body.enabled)fillBots(room);
+        else if(!body.enabled)room.seats=room.seats.filter(p=>!p.automatic);
       }else if(action==='addBot'){
         if(!room.game) fail('Choose a game before adding bots.');
         if(room.seats.length===room.size) fail('The table is full.');
-        room.seats.push(botSeat(room.seats.length));room.matches={};
+        addBot(room);
       }else if(action==='removeBot'){
         if(!room.seats[body.index]?.bot) fail('Choose a bot.');
-        room.seats.splice(body.index,1);room.matches={};
+        room.seats.splice(body.index,1);
+        room.autoFill=false;
       }else if(action==='swap'){
         const {index,other}=body;
         if(!Number.isInteger(index)||!Number.isInteger(other)||!room.seats[index]||!room.seats[other]) fail('Choose two occupied seats.');
         [room.seats[index],room.seats[other]]=[room.seats[other],room.seats[index]];
-        if(index===seat) room.seats[other].seen=Date.now();
-        room.matches={};
       }else fail('Unknown action.');
     }
   }
+  syncDeal(room);
   save();return view(room,id);
 }
 const digest=text=>createHash('sha256').update(text).digest();
@@ -301,10 +439,21 @@ setInterval(()=>{
   let changed=false;
   for(const [code,room] of rooms){
     if(now-room.updated>4*3600000){rooms.delete(code);changed=true;continue;}
-    if(room.lobby||room.nextBot>now) continue;
+    if(room.lobby)continue;
     const g=current(room);
-    if(!g||g.phase==='result') continue;
-    if(trackResult(g,()=>tick(g,now))){changed=true;room.nextBot=now+500;continue;}
+    if(!g)continue;
+    if(g.key==='poker'&&g.phase==='result'){
+      const before=room.dealAt;
+      const nextDeal=syncDeal(room,g,now);
+      if(before!==nextDeal)changed=true;
+      if(nextDeal&&now>=nextDeal){
+        try{start(room);changed=true;}
+        catch(error){room.pokerPaused=true;room.dealAt=null;changed=true;console.error('Poker auto-deal stopped',error.message);}
+      }
+      continue;
+    }
+    if(g.phase==='result'||room.nextBot>now)continue;
+    if(trackResult(g,()=>tick(g,now))){syncDeal(room,g,now);changed=true;room.nextBot=now+500;continue;}
     let seat=g.turn;
     try{
       if(g.phase==='challenge'){
@@ -314,7 +463,7 @@ setInterval(()=>{
         if(seat>=0){trackResult(g,()=>move(g,seat,'challenge'));changed=true;room.nextBot=now+600;}
       }else if(actingBot(room.seats[seat],now)){
         const bot=botMove(g,seat);
-        if(bot){room.nextBot=now+applyMove(g,seat,...bot);changed=true;}
+        if(bot){room.nextBot=now+applyMove(g,seat,...bot);syncDeal(room,g,now);changed=true;}
       }
     }catch(error){
       console.error('Bot error in room',code,error.message);
