@@ -165,7 +165,7 @@ export function pokerShow(g,seat,choice,now=Date.now()){
 }
 export function pokerView(g,i,now=Date.now()){
   return {key:g.key,dealId:g.dealId,phase:g.phase,turn:g.turn,dealer:g.dealer,points:g.stacks,history:g.history,matchWinners:g.matchWinners,handWinners:g.handWinners,notice:g.notice,help:g.config.help,
-    hand:g.hands[i],counts:g.hands.map((h,j)=>g.folded[j]?0:h.length),options:pokerOptions(g,i),board:g.board,stacks:g.stacks,bets:g.bets,pot:sum(g.contributed),folded:g.folded,street:g.street,
+    hand:g.hands[i],counts:g.hands.map((h,j)=>g.folded[j]?0:h.length),options:pokerOptions(g,i),board:g.board,stacks:g.stacks,bets:g.bets,contributed:g.contributed,pot:sum(g.contributed),folded:g.folded,street:g.street,
     smallSeat:g.smallSeat,bigSeat:g.bigSeat,actions:g.actions,deadline:g.deadline,checkFold:Boolean(g.checkFold?.[i]),canCheckFold:g.phase!=='result'&&g.turn!==i&&canAct(g,i),settings:g.config,payouts:g.payouts,pots:g.pots,lastPots:g.lastPots??[],ownRank:g.ranks?.[i],log:g.log,moves:g.moves,
     canShow:canShowPoker(g,i),
     revealed:shownPokerCards(g,now)};

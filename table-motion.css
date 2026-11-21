@@ -1,0 +1,102 @@
+/* Shared deck sizes keep dense boards compact and cards in play easy to read. */
+.table-stage:not(.mk-table) {
+  --hand-card: clamp(49px, 6.2vw, 76px);
+  --board-card: clamp(56px, 7.2vw, 85px);
+  --pocket-card: clamp(58px, 7.2vw, 79px);
+}
+.table-stage:not(.mk-table) .felt-hand :is(.mk-card,.tableau-slot.spent-slot) {
+  width: var(--hand-card);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-stage:not(.mk-table) .table-center .trick-display:not(.compact-trick) .mk-card {
+  width: var(--board-card);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-stage:not(.mk-table) .table-center :is(.card-pile,.draw-fan) :is(.mk-card,.card-slot) {
+  width: clamp(48px, 6.1vw, 70px);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-stage .table-center .community :is(.mk-card,.card-slot),
+.table-stage .poker-player-cards .mk-card {
+  width: var(--pocket-card);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-stage .table-center .sequence-board .mk-card {
+  min-width: 0;
+  aspect-ratio: auto;
+}
+.sequence-board :is(.mk-pips,.mk-court,.mk-index-bottom,.mk-ace) { display: none; }
+.sequence-board .mk-index {
+  inset: 0;
+  align-content: center;
+  position: absolute;
+  letter-spacing: 0;
+  font-size: clamp(9px, 33cqi, 16px);
+  line-height: 1.05;
+}
+.sequence-board .mk-index i { font-size: .82em; }
+.table-stage .seat-cards .mk-card .mk-index { font-size: clamp(6px, 33cqi, 9px); }
+.table-stage .seat-cards .mk-card :is(.mk-index-bottom,.mk-court,.mk-pips,.mk-ace) { display: none; }
+.table-stage .tableau .cards { flex-wrap: wrap; }
+.table-stage.game-rummy .felt-hand .rummy-rack .mk-card {
+  width: var(--hand-card);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-stage .number-hand .flip-card,
+.table-stage .table-piles .flip-card {
+  width: clamp(42px, 6.2vw, 62px);
+  height: auto;
+  aspect-ratio: 5 / 7;
+  font-variant-numeric: tabular-nums;
+  border-radius: 7%;
+}
+.table-motion {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  z-index: 4;
+}
+.table-flight {
+  position: absolute;
+  display: flex;
+  pointer-events: none;
+}
+.table-flight :is(.mk-card,.flip-card) {
+  width: clamp(36px, 5vw, 59px);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-flight-packet::before {
+  content: '';
+  position: absolute;
+  inset: 3px -3px -3px 3px;
+  border: 1px solid #cfb878;
+  background: #183f33;
+  border-radius: 5px;
+}
+.table-dealing-stock { transform: translate(-50%, -50%); }
+.effect-frost {
+  outline: 2px solid #a8d1e2;
+  outline-offset: 3px;
+  animation: frost-in .38s ease-out both;
+}
+@keyframes frost-in { from { opacity: .66; } to { opacity: 1; } }
+.table-motion-off .table-stage *, .table-motion-off .table-stage *::before,
+.table-motion-off .table-stage *::after { animation: none !important; transition: none !important; }
+
+@media (max-width: 599px) {
+  .table-stage:not(.mk-table) { --hand-card: 45px; --board-card: clamp(42px, 13vw, 55px); --pocket-card: clamp(40px, 13vw, 51px); }
+  .table-stage:not(.mk-table) .felt-hand { padding-inline: 9px; }
+  .table-stage .table-center .community { flex-wrap: nowrap; }
+  .table-stage .table-center .draw-fan .mk-card { width: clamp(38px, 12vw, 48px); }
+  .table-stage .table-center .challenge-outcome .mk-card { width: 43px; height: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .table-stage *, .table-stage *::before, .table-stage *::after { animation: none !important; transition: none !important; }
+}

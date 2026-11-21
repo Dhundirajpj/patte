@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { analyseRummy } from './rummy.mjs';
 import {newPoker,pokerOptions,pokerMove,pokerTick,pokerView,pokerBot} from './poker.mjs';
 import {newSix,sixOptions,sixMove,sixView,sixBot} from './six-safe.mjs';
@@ -54,9 +54,14 @@ const cardRanks = Array.from({length:13},(_,i)=>i+1);
 const total = values => values.reduce((a,b)=>a+b,0);
 const withZeros = count => Array(count).fill(0);
 const teamSeats=(g,team)=>g.hands.flatMap((_,seat)=>seat%2===team?[seat]:[]);
+// Deal metadata describes public card counts. Values stay in their existing views.
+function openingDeal(game,counts=game.hands.map(hand=>hand.length)){
+  game.tableDeal={id:game.dealId??randomUUID(),stage:'opening',counts};
+  return game;
+}
 export function newGame(key,n,config,previous) {
-  if(key==='poker')return newPoker(n,config,previous,shuffle);
-  if(key==='sixSafe')return newSix(n,config,previous,shuffle);
+  if(key==='poker')return openingDeal(newPoker(n,config,previous,shuffle));
+  if(key==='sixSafe')return openingDeal(newSix(n,config,previous,shuffle),Array(n).fill(1));
   const repeat=previous && !previous.matchWinners.length &&
     !(key==='mendhi'&&!previous.maxTricks) && !(key==='zhabbu'&&!previous.exitOrder);
   const g={key,n,config,dealer:repeat?previous.nextDealer:randomInt(n),turn:0,phase:'play',
@@ -103,12 +108,13 @@ export function newGame(key,n,config,previous) {
     }
     if(key==='bluff') {g.claim=1;g.passes=0;}
     if(key==='gulam') {
+      openingDeal(g);
       for(let seat=0;seat<n;seat++) pair(g,seat);
       g.turn=nextActive(g,g.dealer);
       if(total(g.hands.map(h=>h.length))===1) finish(g,[],g.turn,'Unmatched Jack');
     }
   }
-  return g;
+  return g.tableDeal?g:openingDeal(g);
 }
 function finish(g,winners,loser=null,notice='',delta=null) {
   g.phase='result'; g.notice=notice; g.loser=loser; g.handWinners=winners;
@@ -135,6 +141,7 @@ function chooseHukum(g,value) {
     g.trumpOwner=g.turn;
     g.hands[g.turn].splice(g.hands[g.turn].indexOf(value),1);
   } else g.trump=value;
+  const countsBefore=g.hands.map(hand=>hand.length);
   g.phase='play';
   if(g.key==='saat'){
     for(let j=0;j<5;j++) for(const i of [g.caller,g.dealer]) g.piles[i].push([null,g.stock.pop()]);
@@ -146,6 +153,8 @@ function chooseHukum(g,value) {
       g.phase='raise'; g.stake=g.config.base; g.raisePasses=0;
     }
   }
+  g.tableDeal={id:g.tableDeal?.id??randomUUID(),stage:g.key==='saat'?'tableau':'remaining',
+    counts:g.key==='saat'?Array(g.n).fill(10):g.hands.map((hand,i)=>hand.length-countsBefore[i])};
 }
 function advancePull(g) {
   const order=g.hands.map((_,i)=>step(g,g.dealer,i+1));
@@ -435,6 +444,7 @@ export function move(g,seat,action,value) {
     playTrick(g,give[0],give.slice(1));
   }else if(tricks.has(g.key)) playTrick(g,value);
   else if(g.key==='badaam'){
+    g.recentPlays=[...(g.recentPlays??[]),{seat,card:action==='play'?value:null}].slice(-6);
     if(action==='play'){
       g.hands[seat].splice(g.hands[seat].indexOf(value),1);g.layout.push(value);
       if(!g.hands[seat].length){finish(g,[seat],null,'Hand emptied',g.hands.map(h=>total(h.map(rank))));return;}
@@ -466,12 +476,14 @@ export function tick(g,now=Date.now()){
   return false;
 }
 export function gameView(g,seat){
-  if(g.key==='poker')return pokerView(g,seat);
-  if(g.key==='sixSafe')return sixView(g,seat);
+  if(g.key==='poker')return {...pokerView(g,seat),tableDeal:g.tableDeal};
+  if(g.key==='sixSafe')return {...sixView(g,seat),tableDeal:g.tableDeal};
   const {key,phase,turn,dealer,points,matchWinners,handWinners,loser,notice,config}=g;
   const history=key==='badaam'?g.history.map(({leftoverRanks,...entry})=>
     leftoverRanks?{...entry,yourRanks:leftoverRanks[seat]}:entry):g.history;
-  return {key,phase,turn,dealer,points,matchWinners,handWinners,history,loser,notice,help:config.help,
+  return {key,phase,turn,dealer,points,matchWinners,handWinners,history,loser,notice,help:config.help,tableDeal:g.tableDeal,
+    ...(key==='badaam'?{recentPlays:g.recentPlays??[]}:{}),
+    ...(key==='mendhi'?{maxTricks:g.maxTricks??13}:{}),
     hand:key==='bhikar'?[]:g.hands[seat],counts:g.hands.map(h=>h.length),layout:g.layout,
     options:options(g,seat),center:key==='bluff'?[]:g.center.slice(-13),pileCount:g.center.length,
     covered:g.piles.map(list=>list.map(p=>({card:p[0]??null,back:p.length>0,under:p.length>1}))),
