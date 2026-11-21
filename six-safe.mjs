@@ -69,7 +69,7 @@ function checkSafe(game, seat) {
 
 function draw(game, seat) {
   const card = game.stock.pop();
-  game.lastDraw = {seat, card};
+  game.lastDraw = {seat, card, serial:(game.lastDraw?.serial??0)+1};
   if (typeof card === 'number') {
     const duplicate = game.lines[seat].includes(card);
     if (duplicate && game.lives[seat]) {

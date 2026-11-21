@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14251e">
+  <title>Patte · Cards on the Veranda</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/veranda-scene.css">
+  <link rel="stylesheet" href="/mendhi.css">
+  <link rel="stylesheet" href="/table-session.css">
+  <link rel="stylesheet" href="/table-motion.css">
+  <script src="/locales.js" defer></script>
+  <script src="/veranda-scene.js" defer></script>
+  <script src="/table-session.js" defer></script>
+  <script src="/table-motion.js" defer></script>
+  <script src="/client.js" defer></script>
+</head>
+<body class="veranda-prototype">
+  <header class="scene-header shell">
+    <a class="scene-brand" href="/veranda" aria-label="Patte Veranda">Patte<span>.in</span></a>
+    <div class="scene-header-actions">
+      <a class="scene-link" id="scene-all-games" href="/">All games</a>
+      <label class="language-control"><span class="visually-hidden" id="language-label">Language</span><select id="language"><option value="en">English</option><option lang="mr" value="mr">मराठी</option><option lang="hi" value="hi">हिन्दी</option></select></label>
+    </div>
+  </header>
+  <main class="shell" id="app" aria-label="Patte Veranda"></main>
+  <div id="feedback" hidden role="status"></div>
+  <footer class="scene-footer shell"><span id="credit-label">Developed by Dhundi</span> <span aria-hidden="true">♥</span></footer>
+</body>
+</html>

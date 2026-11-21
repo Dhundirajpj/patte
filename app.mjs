@@ -10,8 +10,22 @@ import {catalog,defaults,isTeam,newGame,gameView,botMove,move,tick} from './game
 const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
   ['/','site.html','text/html; charset=utf-8'],['/style.css','style.css','text/css; charset=utf-8'],
+  ['/table-session.js','table-session.js','text/javascript; charset=utf-8'],
+  ['/table-session.css','table-session.css','text/css; charset=utf-8'],
+  ['/table-motion.css','table-motion.css','text/css; charset=utf-8'],
+  ['/table-motion.js','table-motion.js','text/javascript; charset=utf-8'],
+  ['/mendhi.css','mendhi.css','text/css; charset=utf-8'],
+  ['/mendhi-courts.webp','mendhi-courts.webp','image/webp'],
   ['/locales.js','locales.js','text/javascript; charset=utf-8'],
   ['/client.js','client.js','text/javascript; charset=utf-8'],
+  ['/veranda','veranda.html','text/html; charset=utf-8'],
+  ['/veranda-scene.js','veranda-scene.js','text/javascript; charset=utf-8'],
+  ['/veranda-scene.css','veranda-scene.css','text/css; charset=utf-8'],
+  ['/veranda-world.mjs','veranda-world.mjs','text/javascript; charset=utf-8'],
+  ['/monsoon-room-v2.11.0.webp','monsoon-room-v2.11.0.webp','image/webp'],
+  ['/monsoon-room-small-v2.11.0.webp','monsoon-room-small-v2.11.0.webp','image/webp'],
+  ['/veranda-v2.10.0.webp','veranda-v2.10.0.webp','image/webp'],
+  ['/veranda-small-v2.10.0.webp','veranda-small-v2.10.0.webp','image/webp'],
   ['/rummy-group.mjs','rummy-group.mjs','text/javascript; charset=utf-8']
 ].map(([route,file,type])=>[route,{data:readFileSync(join(root,file)),type}]));
 const dataDir=process.env.PATTE_DATA||join(root,'.patte-data');
@@ -28,14 +42,44 @@ const queues=new Map(), admins=new Map(), attempts=new Map();
 const adminPassword=process.env.PATTE_ADMIN_PASSWORD;
 const stats=makeStats({url:process.env.UPSTASH_REDIS_REST_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN});
 const completed=game=>game.phase==='result'&&game.matchWinners.length>0;
-function trackResult(game, action){
+function finishSessionMatch(room,game){
+  stats.game();
+  const session=room.session??={games:{},players:{}};
+  const title=session.games[game.key]??={matches:0,draws:0};
+  title.matches++;
+  const sides=new Set(game.matchWinners.map(seat=>isTeam(game.key)?seat%2:seat));
+  const draw=sides.size>1;
+  if(draw)title.draws++;
+  room.seats.forEach((seat,index)=>{
+    const key=sessionPlayer(seat);
+    const person=session.players[key]??={name:seatName(seat,index),bot:Boolean(seat.bot),games:{}};
+    const record=person.games[game.key]??={played:0,wins:0};
+    record.played++;
+    if(!draw&&game.matchWinners.includes(index))record.wins++;
+  });
+}
+function sessionView(room,member){
+  const session=room.session;
+  if(!session)return {matches:0,draws:0,games:[],players:[]};
+  const games=Object.entries(session.games).map(([key,record])=>({key,...record}));
+  const playerKey=sessionPlayer(member);
+  const players=Object.entries(session.players).map(([key,person])=>{
+    const total=Object.values(person.games);
+    return {...person,you:key===playerKey,wins:total.reduce((sum,record)=>sum+record.wins,0),
+      played:total.reduce((sum,record)=>sum+record.played,0)};
+  }).sort((a,b)=>b.wins-a.wins||b.played-a.played||a.name.localeCompare(b.name));
+  return {matches:games.reduce((sum,game)=>sum+game.matches,0),draws:games.reduce((sum,game)=>sum+game.draws,0),games,players};
+}
+function trackResult(room,game,action){
   const before=completed(game);
   const result=action();
-  if(!before&&completed(game))stats.game();
+  if(!before&&completed(game))finishSessionMatch(room,game);
   return result;
 }
-function applyMove(game, seat, action, value) {
-  trackResult(game,()=>move(game,seat,action,value));
+const cardActions=new Set(['play','hide','return','keep','draw','discard','show','claim','challenge','flip','take','hit']);
+function applyMove(room,game,seat,action,value) {
+  trackResult(room,game,()=>move(game,seat,action,value));
+  if(cardActions.has(action))game.cardSerial=(game.cardSerial??0)+1;
   return game.key === 'bhikar' ? 470 : 650;
 }
 
@@ -64,10 +108,11 @@ const autoFill=room=>room.autoFill!==false;
 const person=(id,name)=>({id,name,seen:Date.now(),pick:randomUUID()});
 const names=room=>room.seats.map(seatName);
 const current=room=>room.matches[room.game];
+const pokerDealDelay=5000;
 function syncDeal(room,g=current(room),now=Date.now()){
   const ready=room.game==='poker'&&!room.lobby&&g?.phase==='result'&&!completed(g)&&
     !room.pokerPaused&&!room.nextGame&&access('poker').enabled&&people(room).some(p=>!actingBot(p,now));
-  return room.dealAt=ready?(room.dealAt??now+3000):null;
+  return room.dealAt=ready?(room.dealAt??now+pokerDealDelay):null;
 }
 function checkGame(game,size){
   if(!Object.hasOwn(catalog,game)||!catalog[game].sizes.includes(size)) fail('Choose a game and a valid table size.');
@@ -85,6 +130,7 @@ function actingBot(seat,now=Date.now()){
 }
 const people=room=>[...room.seats.filter(p=>!p.bot&&!p.left),...(room.waiting||[])];
 const selectionId=p=>p.pick??=randomUUID();
+const sessionPlayer=seat=>seat.bot?'bot:'+selectionId(seat):'player:'+seat.id;
 const lineup=room=>room.seats.map(selectionId).join(',');
 function hostPerson(room){
   const humans=people(room);
@@ -96,7 +142,7 @@ function previousPokerReveal(room,hand,now){
   return hand?.key==='poker'&&hand.phase==='play'&&previous?.key==='poker'&&room.pokerShowUntil>now?previous:null;
 }
 function roomGameState(room,hand,seat,now){
-  const state=gameView(hand,seat);
+  const state={...gameView(hand,seat),cardSerial:hand.cardSerial??0};
   const previous=previousPokerReveal(room,hand,now);
   if(!previous)return state;
   state.previousRevealed=shownPokerCards(previous,now);
@@ -126,7 +172,8 @@ function view(room,id){
     roster:people(room).map(p=>({pick:selectionId(p),name:p.name,you:p===member,host:p===owner,
       seated:room.seats.includes(p),away:actingBot(p)})),
     gameState:lobby?null:roomGameState(room,hand,seat,now),
-    chat:(room.chat||[]).map(({sender,text,key})=>({sender,text,key})),
+    chat:(room.chat||[]).map(({sender,text,key,reaction,seat})=>({sender,text,key,...(reaction?{reaction,seat}:{})})),
+    sessionScore:sessionView(room,member),
     scorecards:Object.fromEntries(Object.entries(room.matches).map(([key,g])=>[key,g.points]))};
 }
 for(const room of rooms.values()){
@@ -181,7 +228,7 @@ function start(room){
   room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:
     room.game==='zhabbu'?{...config,multi:Boolean(room.multi)}:config,previous);
   current(room).lineup=seated;
-  if(completed(current(room)))stats.game();
+  if(completed(current(room)))finishSessionMatch(room,current(room));
   room.lobby=false;room.dealAt=null;room.nextBot=Date.now()+650;room.checkedClaim=null;
 }
 function matchQueue(id){
@@ -264,6 +311,9 @@ function gameAPI(body){
     if(now-(member.lastChat||0)<1000)fail('Wait a second before sending another message.',429);
     member.lastChat=now;
     const entry={key:randomUUID(),sender:seatName(member,seat),text:message};
+    if(room.mode==='private'&&room.game==='badaam'&&seat>=0&&body.reaction===true&&['Nice hand','Well played'].includes(message)){
+      entry.reaction=true;entry.seat=seat;
+    }
     (room.chat??=[]).push(entry);
     if(room.chat.length>30)room.chat.shift();
     return {message:entry};
@@ -299,8 +349,8 @@ function gameAPI(body){
     pokerShow(hand,seat,body.choice);
   }else if(action==='move'){
     if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
-    if(trackResult(g,()=>tick(g))) {syncDeal(room,g);save();fail('The turn expired. Please use the current controls.');}
-    const delay=applyMove(g,seat,body.move,body.value);
+    if(trackResult(room,g,()=>tick(g))) {syncDeal(room,g);save();fail('The turn expired. Please use the current controls.');}
+    const delay=applyMove(room,g,seat,body.move,body.value);
     if(body.move!=='checkFold')room.nextBot=Date.now()+delay;
   }else{
     if(member!==hostPerson(room)) fail('Only the host can do that.',403);
@@ -331,7 +381,8 @@ function gameAPI(body){
         seatWaiting(room,true);
       }
     }else if(['settings','queueGame','openNext','switchGame','cancelNext'].includes(action)){
-      if(room.mode!=='private')fail('Choose games in a private room.');
+      const soloSwitch=room.mode==='solo'&&action==='switchGame';
+      if(room.mode!=='private'&&!soloSwitch)fail('Choose games in a private room.');
       const playing=!room.lobby&&g?.phase!=='result';
       if(action==='cancelNext') room.nextGame=null;
       else if(action==='openNext'){
@@ -339,6 +390,8 @@ function gameAPI(body){
         checkGame(room.nextGame.game,room.nextGame.size);
         applySelection(room,room.nextGame);
       }else{
+        if(playing&&action==='switchGame'&&Object.hasOwn(body,'expectedDeal')&&g?.tableDeal?.id!==body.expectedDeal)
+          fail('A new hand has started. Reopen Change game to confirm.',409);
         const selection=tableSelection(room,body);
         if(action==='queueGame')room.nextGame=selection;
         else {
@@ -349,6 +402,7 @@ function gameAPI(body){
             room.previousRound=null;
           }
           applySelection(room,selection);
+          if(soloSwitch)start(room);
         }
       }
     }else{
@@ -453,17 +507,17 @@ setInterval(()=>{
       continue;
     }
     if(g.phase==='result'||room.nextBot>now)continue;
-    if(trackResult(g,()=>tick(g,now))){syncDeal(room,g,now);changed=true;room.nextBot=now+500;continue;}
+    if(trackResult(room,g,()=>tick(g,now))){syncDeal(room,g,now);changed=true;room.nextBot=now+500;continue;}
     let seat=g.turn;
     try{
       if(g.phase==='challenge'){
         if(room.checkedClaim===g.moves) continue;
         room.checkedClaim=g.moves;
         seat=room.seats.findIndex((p,i)=>i!==g.lastClaim.seat&&actingBot(p,now)&&botMove(g,i));
-        if(seat>=0){trackResult(g,()=>move(g,seat,'challenge'));changed=true;room.nextBot=now+600;}
+        if(seat>=0){applyMove(room,g,seat,'challenge');changed=true;room.nextBot=now+600;}
       }else if(actingBot(room.seats[seat],now)){
         const bot=botMove(g,seat);
-        if(bot){room.nextBot=now+applyMove(g,seat,...bot);syncDeal(room,g,now);changed=true;}
+        if(bot){room.nextBot=now+applyMove(room,g,seat,...bot);syncDeal(room,g,now);changed=true;}
       }
     }catch(error){
       console.error('Bot error in room',code,error.message);
@@ -478,8 +532,8 @@ const security={
   'Content-Security-Policy':"default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'
 };
-function send(res,status,body,type='application/json; charset=utf-8'){
-  res.writeHead(status,{...security,'Content-Type':type,'Cache-Control':'no-store'});
+function send(res,status,body,type='application/json; charset=utf-8',cache='no-store'){
+  res.writeHead(status,{...security,'Content-Type':type,'Cache-Control':cache});
   res.end(type.startsWith('application/json')?JSON.stringify(body):body);
 }
 const server=http.createServer(async(req,res)=>{
@@ -491,7 +545,7 @@ const server=http.createServer(async(req,res)=>{
         !/prefetch|prerender/i.test(req.headers['sec-purpose']||req.headers.purpose||''))stats.hit();
       const asset=assets.get(path==='/admin'?'/':path);
       if(!asset) fail('Not found.',404);
-      send(res,200,asset.data,asset.type);return;
+      send(res,200,asset.data,asset.type,asset.type==='image/webp'?'public, max-age=31536000, immutable':undefined);return;
     }
     if(req.method!=='POST'||!['/api','/api/catalog','/api/admin'].includes(path)) fail('Not found.',404);
     if(!req.headers['content-type']?.startsWith('application/json')) fail('Use JSON.',415);
