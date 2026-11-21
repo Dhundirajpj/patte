@@ -1,4 +1,5 @@
 import {randomInt,randomUUID} from 'node:crypto';
+import {recordPokerAction} from './poker-session.mjs';
 const sum=a=>a.reduce((s,x)=>s+x,0);
 const zeros=n=>Array(n).fill(0);
 const next=(g,s,test)=>{for(let k=1;k<=g.n;k++){const i=(s+k)%g.n;if(test(i))return i;}return -1;};
@@ -43,7 +44,8 @@ export function newPoker(n,config,previous,shuffle){
   pokerConfig(config);
   const repeat=previous&&!previous.matchWinners.length&&previous.n===n;
   const stacks=repeat?[...previous.stacks]:Array(n).fill(config.chips);
-  const g={key:'poker',dealId:randomUUID(),lastPots:previous?.pots??[],n,config,stacks,initial:[...stacks],points:[...stacks],history:repeat?[...previous.history]:[],matchWinners:[],hands:Array.from({length:n},()=>[]),board:[],stock:shuffle(['♠','♥','♦','♣'].flatMap(s=>Array.from({length:13},(_,i)=>(i+1)+s))),phase:'play',street:0,bets:zeros(n),contributed:zeros(n),folded:stacks.map(v=>v===0),acted:stacks.map(v=>v===0),actedAt:Array(n).fill(null),lastRaise:config.bigBlind,currentBet:config.bigBlind,moves:0,notice:'',payouts:zeros(n),pots:[],actions:Array(n).fill(''),checkFold:Array(n).fill(false),log:[]};
+  const g={key:'poker',dealId:randomUUID(),lastPots:previous?.pots??[],lastBoard:previous?.board?.slice()??[],n,config,stacks,initial:[...stacks],points:[...stacks],history:repeat?[...previous.history]:[],matchWinners:[],hands:Array.from({length:n},()=>[]),board:[],stock:shuffle(['♠','♥','♦','♣'].flatMap(s=>Array.from({length:13},(_,i)=>(i+1)+s))),phase:'play',street:0,bets:zeros(n),contributed:zeros(n),folded:stacks.map(v=>v===0),acted:stacks.map(v=>v===0),actedAt:Array(n).fill(null),lastRaise:config.bigBlind,currentBet:config.bigBlind,moves:0,notice:'',payouts:zeros(n),pots:[],actions:Array(n).fill(''),checkFold:Array(n).fill(false),log:[]};
+  g.sessionActions=[];
   const oldDealer=repeat?previous.dealer:randomInt(n);
   g.dealer=repeat?next(g,oldDealer,i=>stacks[i]>0):oldDealer;
   if(stacks[g.dealer]===0)g.dealer=next(g,g.dealer,i=>stacks[i]>0);
@@ -124,6 +126,7 @@ function advance(g,after){
 function act(g,i,action,value){
   const o=pokerOptions(g,i);
   if(!o.fold)throw Error('Wait for your turn.');
+  const statAction=action==='bet'&&g.currentBet>0?'raise':action;
   if(action==='fold'){g.folded[i]=true;g.actions[i]='Fold';}
   else if(action==='check'&&o.check)g.actions[i]='Check';
   else if(action==='call'&&o.call){pay(g,i,o.call);g.actions[i]=g.stacks[i]?'Call '+o.call:'All-in';}
@@ -136,6 +139,7 @@ function act(g,i,action,value){
     if(raise>=g.lastRaise){g.lastRaise=raise;g.acted=g.folded.slice();}
     g.currentBet=total;g.actions[i]=g.stacks[i]?(opening?'Bet ':'Raise to ')+total:'All-in '+total;
   }else throw Error('That poker action is unavailable.');
+  recordPokerAction(g,i,statAction,Boolean(o.bet));
   g.acted[i]=true;g.actedAt[i]=g.currentBet;g.moves++;
   g.log.push({seat:i,text:g.actions[i],street:g.street});g.log=g.log.slice(-24);
   advance(g,i);
@@ -166,7 +170,7 @@ export function pokerShow(g,seat,choice,now=Date.now()){
 export function pokerView(g,i,now=Date.now()){
   return {key:g.key,dealId:g.dealId,phase:g.phase,turn:g.turn,dealer:g.dealer,points:g.stacks,history:g.history,matchWinners:g.matchWinners,handWinners:g.handWinners,notice:g.notice,help:g.config.help,
     hand:g.hands[i],counts:g.hands.map((h,j)=>g.folded[j]?0:h.length),options:pokerOptions(g,i),board:g.board,stacks:g.stacks,bets:g.bets,contributed:g.contributed,pot:sum(g.contributed),folded:g.folded,street:g.street,
-    smallSeat:g.smallSeat,bigSeat:g.bigSeat,actions:g.actions,deadline:g.deadline,checkFold:Boolean(g.checkFold?.[i]),canCheckFold:g.phase!=='result'&&g.turn!==i&&canAct(g,i),settings:g.config,payouts:g.payouts,pots:g.pots,lastPots:g.lastPots??[],ownRank:g.ranks?.[i],log:g.log,moves:g.moves,
+    smallSeat:g.smallSeat,bigSeat:g.bigSeat,actions:g.actions,deadline:g.deadline,checkFold:Boolean(g.checkFold?.[i]),canCheckFold:g.phase!=='result'&&g.turn!==i&&canAct(g,i),settings:g.config,payouts:g.payouts,pots:g.pots,lastPots:g.lastPots??[],lastBoard:g.lastBoard??[],ownRank:g.ranks?.[i],log:g.log,moves:g.moves,
     canShow:canShowPoker(g,i),
     revealed:shownPokerCards(g,now)};
 }

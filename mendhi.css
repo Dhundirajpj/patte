@@ -241,8 +241,7 @@ body:has(.mk-table) > :is(.header, footer) { display: none; }
 .mk-trick[data-count="6"] { grid-template-columns: repeat(3, var(--trick-card)); }
 .mk-trick:not([data-count="4"]) [data-relative="0"] { order: 50; }
 .mk-trick-slot { min-width: 0; height: calc(var(--trick-card) * 1.4 + 16px); text-align: center; }
-.mk-trick-slot .mk-card, .mk-card-outline { width: var(--trick-card); }
-.mk-card-outline { display: block; aspect-ratio: 5 / 7; border: 1px dashed #d0dac067; border-radius: 7px; background: #092a2317; }
+.mk-trick-slot :is(.mk-card, .empty-card-slot) { width: var(--trick-card); height: auto; aspect-ratio: 5 / 7; }
 .mk-trick-slot small {
   display: block;
   color: #f5edda;
@@ -253,7 +252,6 @@ body:has(.mk-table) > :is(.header, footer) { display: none; }
   line-height: 1.25;
   margin-top: 2px;
 }
-.mk-winning-card .mk-card { outline: 2px solid var(--mk-gold); outline-offset: 2px; }
 .mk-bottom { grid-area: bottom; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; padding-top: 11px; }
 .mk-hand { display: flex; justify-content: center; padding: 5px 2px 3px; width: 100%; max-width: 890px; --hand-card: clamp(62px, 7.3vw, 96px); --overlap: clamp(4px, .6vw, 10px); }
 .mk-hand-card {
