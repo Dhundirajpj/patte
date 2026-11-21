@@ -84,6 +84,50 @@
 .recap-games > li > span:last-child { white-space: nowrap; font-size: .82rem; }
 .recap-games small { display: block; color: #526358; overflow-wrap: anywhere; }
 .recap-empty { font-size: .94rem; margin: 16px 0 0; }
+.session-recap:has(.recap-poker) { width: min(730px, calc(100% - 24px)); }
+.recap-poker { margin-top: 16px; }
+.recap-poker h3 { margin: 0 0 9px; font: 500 1.5rem/1.12 var(--serif); }
+.recap-poker-top {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline;
+  padding: 8px 12px; background: #214636; color: #fff0ce; border-radius: 7px;
+}
+.recap-poker-top b { color: #f6d99a; font: 500 1.45rem/1 var(--serif); }
+.recap-poker-note { margin: 8px 0; color: #42574b; font-size: .84rem; }
+.recap-poker-glossary { margin-block: 9px; font-size: .86rem; }
+.recap-poker-glossary > summary { min-height: 34px; color: #2a5441; }
+.recap-poker-glossary dl { margin: 0 0 10px; padding: 8px 12px; background: #eee3ca; border-radius: 6px; }
+.recap-poker-glossary dl > div { margin-block: 5px; }
+.recap-poker-glossary dt { font-weight: 700; }
+.recap-poker-glossary dd { margin: 0; }
+.recap-poker-player { margin-block: 6px; border: 1px solid #cdbb91; border-radius: 7px; background: #fff9ec; }
+.recap-poker-player > summary {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
+  padding: 9px 11px; min-height: 42px; color: #193e2e; font-size: .9rem;
+}
+.recap-poker-player > summary::-webkit-details-marker { display: none; }
+.recap-poker-player > summary::before { content: '▸'; color: #715329; }
+.recap-poker-player[open] > summary::before { content: '▾'; }
+.recap-poker-player > summary span:first-child { overflow-wrap: anywhere; }
+.recap-poker-player > summary small, .recap-poker-player-net { color: #465c4f; font-size: .77rem; }
+.recap-poker-player-net { text-align: end; }
+.recap-poker-player-net b { color: #224a38; white-space: nowrap; }
+.recap-poker-player-body { padding: 7px 10px 10px; border-top: 1px solid #ded1b3; }
+.recap-poker-player-body h4 { margin: 7px 0 5px; color: #294737; font-size: .94rem; }
+.recap-poker-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,105px),1fr));
+  gap: 4px; margin: 0 0 10px;
+}
+.recap-poker-metrics > div { padding: 5px 7px; background: #f1e7d1; border-radius: 5px; }
+.recap-poker-metrics dt, .recap-poker-scroll th { color: #365446; font-size: .76rem; }
+.recap-poker-metrics dd { margin: 2px 0 0; }
+.recap-poker-metrics b, .recap-poker-scroll b { color: #153a2b; font-variant-numeric: tabular-nums; }
+.recap-poker-metrics small, .recap-poker-scroll small { display: block; color: #516257; font-size: .72rem; }
+.recap-poker-scroll { overflow-x: auto; margin-top: 11px; padding-bottom: 3px; }
+.recap-poker-scroll table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.recap-poker-scroll caption { text-align: start; white-space: nowrap; font-weight: 650; margin-bottom: 3px; }
+.recap-poker-scroll :is(td,th) { border-bottom: 1px solid #e6dac0; padding: 5px 6px; text-align: end; white-space: nowrap; }
+.recap-poker-scroll th:first-child { text-align: start; }
+.recap-poker-scroll:focus-visible, .recap-poker summary:focus-visible { outline: 2px solid #9b712e; outline-offset: -2px; }
 .recap-footer { display: block; width: 100%; margin: 0; padding: 12px 22px 16px; border-top: 1px solid #d3c39e; background: #f3e9d4; }
 .recap-exports, .recap-nav { display: flex; flex-wrap: wrap; gap: 7px; }
 .recap-nav { justify-content: flex-end; }

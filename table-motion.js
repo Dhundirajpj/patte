@@ -36,9 +36,8 @@ function captureTableMotion(){
   if(!stage)return null;
   const hand=new Map([...stage.querySelectorAll(motionHandFaces)]
     .map(el=>[el.dataset.face,tablePoint(el)]));
-  const tricks=new Map([...stage.querySelectorAll('[data-trick-seat], [data-mk-slot]')]
-    .filter(el=>el.querySelector('[data-face]'))
-    .map(el=>[Number(el.dataset.trickSeat??el.dataset.mkSlot),tablePoint(el.querySelector('[data-face]'))]));
+  const tricks=new Map([...stage.querySelectorAll('[data-trick-seat]')]
+    .map(el=>[Number(el.dataset.trickSeat),tablePoint(el.firstElementChild)]));
   const piles=[...stage.querySelectorAll('.table-center .card-pile')].map(tablePoint);
   return {hand,tricks,piles};
 }
@@ -74,7 +73,7 @@ function animateTableDeal(previous,g,out,layer,stage,origin,seat){
   const ownHand=[...stage.querySelectorAll(motionHandFaces)]
     .filter(el=>opening||!previous?.hand.includes(el.dataset.face));
   const ownSlots=[...stage.querySelectorAll('.felt-hand [data-tableau-slot]')];
-  const otherSlots=[...stage.querySelectorAll('.table-center [data-tableau-slot]')];
+  const otherSlots=[...stage.querySelectorAll('.saat-opponent [data-tableau-slot]')];
   const pile=stage.querySelector('.felt-hand .pile-card');
   const routes=deal.counts.map((count,i)=>{
     if(!count)return [];
@@ -170,20 +169,19 @@ function animateTable(previous,out,geometry,fresh){
     return;
   }
   if(trickGames.has(g.key)){
-    const slot=i=>stage.querySelector('[data-mk-slot="'+i+'"], .trick-display:not(.compact-trick) [data-trick-seat="'+i+'"]');
+    const slot=i=>stage.querySelector('[data-trick-seat="'+i+'"]')?.firstElementChild;
     const won=g.lastTrick&&g.won.some((count,i)=>count>(previous.won?.[i]??0));
     if(won){
       const target=tablePoint(seat(g.lastTrick.winner));
       g.lastTrick.plays.forEach(({seat:i,card:value},index)=>{
-        const at=tablePoint(slot(i))??geometry?.tricks.get(i)??origin;
+        const at=geometry?.tricks.get(i)??tablePoint(slot(i))??origin;
         if(!previous.center.some(p=>p.seat===i&&p.card===value))fly(value,playFrom(i,value),at,{duration:145});
         fly(value,at,target,{duration:265,delay:148+index*14,collect:true});
-        if(g.phase==='result')landCard(slot(i),465);
       });
       seat(g.lastTrick.winner)?.classList.add('award-arrival');
     }else{
       for(const {seat:i,card:value} of g.center.filter(p=>!previous.center.some(old=>old.seat===p.seat&&old.card===p.card))){
-        const target=slot(i)?.querySelector('[data-face]');
+        const target=slot(i);
         fly(value,playFrom(i,value),tablePoint(target));
         landCard(target,235);
       }
@@ -193,11 +191,11 @@ function animateTable(previous,out,geometry,fresh){
   if(g.key==='poker'){
     animateCommunityCards(stage,layer,origin,g.board,previous.board.length);
   }else if(g.key==='badaam'){
-    const board=[...stage.querySelectorAll('.sequence-board [data-face]')];
+    const board=[...center.querySelectorAll('.sequence-board [data-face]')];
     const played=(g.recentPlays??[]).filter(p=>!previous.layout.includes(p.card));
     played.forEach(({card:value,seat:i},index)=>{
       const target=board.find(el=>el.dataset.face===value),delay=index*42;
-      fly(value,playFrom(i,value),tablePoint(target),{delay});
+      fly(value,playFrom(i,value),tablePoint(target)??origin,{delay});
       landCard(target,235,delay);
     });
   }else if(g.key==='rummy'){
@@ -233,7 +231,7 @@ function animateTable(previous,out,geometry,fresh){
     const draw=g.lastDraw;
     if(draw&&draw.serial!==previous.lastDraw?.serial){
       travelCard(layer,numberCard(draw.card),tablePoint(stage.querySelector('.table-piles .pile-card'))??origin,
-        tablePoint(stage.querySelector('.table-piles [data-number-card]')));
+        tablePoint(stage.querySelector('.table-piles [data-number-card]'))??origin);
     }
     const special=g.lastSpecial;
     if(special&&special.until!==previous.lastSpecial?.until){
@@ -243,10 +241,11 @@ function animateTable(previous,out,geometry,fresh){
   }
 }
 function animateCommunityCards(stage,layer,origin,board,alreadyDealt,delay=0){
-  const spots=stage.querySelectorAll('.community [data-face]');
-  board.slice(alreadyDealt).forEach((_,index)=>{
-    const target=spots[alreadyDealt+index], offset=delay+index*70;
-    travelCard(layer,card(null),origin,tablePoint(target),{duration:230,delay:offset});
-    landCard(target,230,offset);
+  const spots=stage.querySelectorAll('.community-slot');
+  board.slice(alreadyDealt).forEach((value,index)=>{
+    const target=spots[alreadyDealt+index]?.firstElementChild, offset=delay+index*70;
+    const dealt=target?.hasAttribute('data-face');
+    travelCard(layer,card(dealt?null:value),origin,tablePoint(target),{duration:230,delay:offset});
+    if(dealt)landCard(target,230,offset);
   });
 }

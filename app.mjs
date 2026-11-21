@@ -6,6 +6,7 @@ import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {catalog,defaults,isTeam,newGame,gameView,botMove,move,tick} from './games.mjs';
+import {settlePokerSession} from './poker-session.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
@@ -68,12 +69,33 @@ function sessionView(room,member){
     return {...person,you:key===playerKey,wins:total.reduce((sum,record)=>sum+record.wins,0),
       played:total.reduce((sum,record)=>sum+record.played,0)};
   }).sort((a,b)=>b.wins-a.wins||b.played-a.played||a.name.localeCompare(b.name));
-  return {matches:games.reduce((sum,game)=>sum+game.matches,0),draws:games.reduce((sum,game)=>sum+game.draws,0),games,players};
+  return {matches:games.reduce((sum,game)=>sum+game.matches,0),draws:games.reduce((sum,game)=>sum+game.draws,0),games,players,
+    ...(session.poker?{pokerHands:session.poker.hands}:{})};
+}
+function pokerSession(room,legacy=false){
+  const session=room.session??={games:{},players:{}};
+  return session.poker??={hands:0,showdowns:0,legacy,players:{}};
+}
+function recordPokerHand(room,game){
+  settlePokerSession(pokerSession(room),game,room.seats.map((seat,i)=>({
+    key:sessionPlayer(seat),name:seatName(seat,i),bot:Boolean(seat.bot)
+  })));
+}
+function pokerSessionView(room,member){
+  const report=room.session?.poker;
+  if(!report)return null;
+  const own=sessionPlayer(member);
+  const players=Object.entries(report.players).map(([key,player])=>({...player,you:key===own}));
+  players.sort((a,b)=>b.net-a.net||b.counts.hands-a.counts.hands||a.name.localeCompare(b.name));
+  return {...report,players};
 }
 function trackResult(room,game,action){
-  const before=completed(game);
+  const before=game.phase;
   const result=action();
-  if(!before&&completed(game))finishSessionMatch(room,game);
+  if(before!=='result'&&game.phase==='result'){
+    if(game.key==='poker')recordPokerHand(room,game);
+    if(completed(game))finishSessionMatch(room,game);
+  }
   return result;
 }
 const cardActions=new Set(['play','hide','return','keep','draw','discard','show','claim','challenge','flip','take','hit']);
@@ -180,6 +202,7 @@ for(const room of rooms.values()){
   const hand=current(room);
   if(hand)hand.lineup??=lineup(room);
   if(hand?.key==='poker')hand.dealId??=randomUUID();
+  if(!room.session?.poker&&(room.matches.poker||room.session?.games.poker))pokerSession(room,true);
 }
 function tableSelection(room,body){
   const {game,size}=body;
@@ -228,6 +251,10 @@ function start(room){
   room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:
     room.game==='zhabbu'?{...config,multi:Boolean(room.multi)}:config,previous);
   current(room).lineup=seated;
+  if(room.game==='poker'){
+    pokerSession(room);
+    if(current(room).phase==='result')recordPokerHand(room,current(room));
+  }
   if(completed(current(room)))finishSessionMatch(room,current(room));
   room.lobby=false;room.dealAt=null;room.nextBot=Date.now()+650;room.checkedClaim=null;
 }
@@ -302,6 +329,7 @@ function gameAPI(body){
   }
   if(!member||member.left) fail('Join the table first.',403);
   if(action==='get') return view(room,id);
+  if(action==='pokerSession') return {poker:pokerSessionView(room,member)};
   if(action==='chat'){
     const message=typeof body.text==='string'?body.text.trim():'';
     if(room.mode!=='private'&&(room.mode!=='public'||!['Nice hand','One sec','Well played'].includes(message)))
