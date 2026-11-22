@@ -138,10 +138,12 @@ function showSessionRecap(leave=false){
     '<button data-recap="download" type="button">'+ui('Download PNG')+'</button></div>':'';
   const poker=hasPoker?'<section class="recap-poker" aria-labelledby="recap-poker-title"><h3 id="recap-poker-title">'+ui('Poker session stats')+
     '</h3><div class="recap-poker-report" aria-busy="true"><p class="recap-poker-note" role="status">'+t('Loading poker stats…')+'</p></div></section>':'';
+  const forfeiting=leave&&room.ranked?.status==='playing';
+  const notice=forfeiting?'<p class="recap-empty">'+t('Leaving now forfeits this ranked match.')+'</p>':'';
   recapDialog.innerHTML=header+'<div class="recap-body">'+stats+leader+poker+standings+'</div><footer class="recap-footer">'+exportActions+
-    '<p class="recap-feedback" role="status" hidden></p><div class="recap-nav">'+
+    notice+'<p class="recap-feedback" role="status" hidden></p><div class="recap-nav">'+
     (leave?'<button data-recap="close" type="button">'+ui('Keep playing')+'</button>'+
-      '<button data-recap="leave" type="button" class="recap-primary">'+ui('Leave & browse games')+'</button>':
+      '<button data-recap="leave" type="button" class="recap-primary">'+ui(forfeiting?'Forfeit & leave':'Leave & browse games')+'</button>':
       '<button data-recap="close" type="button" class="recap-primary">'+ui('Back to table')+'</button>')+'</div></footer>';
   const reportNode=recapDialog.querySelector('.recap-poker-report');
   const pokerReport=hasPoker?api('pokerSession').then(({poker})=>{

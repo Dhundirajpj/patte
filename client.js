@@ -1,8 +1,8 @@
 const app=document.querySelector('#app'), feedback=document.querySelector('#feedback');
-const adminPage=location.pathname==='/admin';
 const verandaPrototype=location.pathname==='/veranda';
 const tableSession=verandaPrototype?'patteVerandaTable':'patteTable';
 const invite=new URLSearchParams(location.search).get('room')?.toUpperCase();
+const rankedCode=new URLSearchParams(location.search).get('ranked')?.toUpperCase();
 const suitClass={'♠':'spades','♥':'hearts','♦':'diamonds','♣':'clubs'};
 let fourColorDeck=localStorage.patteDeck!=='classic';
 function applyDeckPreference() {
@@ -45,7 +45,7 @@ function buttonLabel(text){
 function updateLanguageHeader(){
   if(document.documentElement)document.documentElement.lang=language;
   if(languagePicker)languagePicker.value=language;
-  for(const [id,label] of Object.entries({'language-label':'Language','browse-label':'Browse games','credit-label':'Developed by Dhundi','admin-label':'Admin'})){
+  for(const [id,label] of Object.entries({'language-label':'Language','browse-label':'Browse games','credit-label':'Developed by Dhundi'})){
     const el=document.getElementById(id);
     if(el)el.innerHTML=ui(label);
   }
@@ -147,7 +147,7 @@ function tableSoundCues(previous,g,fresh,seat){
   }
   return cues;
 }
-let admin=null,adminGame='saat',messageTimer,resume=false,suppressInvite=false;
+let messageTimer,resume=false,suppressInvite=false;
 const button=(text,action,variant='',attributes='')=>'<button type="button" class="button '+variant+'" data-action="'+action+'" '+attributes+'>'+buttonLabel(text)+'</button>';
 const control=(text,action,value,variant='')=>button(text,'move',variant,'data-move="'+action+'"'+
   (value===undefined?'':' data-value="'+h(JSON.stringify(value))+'"'));
@@ -164,11 +164,10 @@ function toast(message){
 async function request(path,action,data={}){
   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id,...data})});
   const body=await response.json();
-  if(!response.ok) throw Error(body.error||'Could not connect.');
+  if(!response.ok) throw Object.assign(Error(body.error||'Could not connect.'),{status:response.status});
   return body;
 }
 const api=(action,data={})=>request('/api',action,{code:room?.code,...data});
-const manage=(action,data={})=>request('/api/admin',action,data);
 function sizes(key,value,choices=catalog[key].sizes){
   return '<label class="field">'+ui('Seats')+'<select id="size">'+choices.map(n=>'<option '+(n===value?'selected':'')+'>'+n+'</option>').join('')+'</select></label>';
 }
@@ -294,7 +293,7 @@ function browseAnchor() {
   return match&&catalog[match[1]]?match[1]:null;
 }
 function openRuleAnchor() {
-  if(room||adminPage)return;
+  if(room)return;
   const key=browseAnchor();
   const section=key?'game-'+key:location.hash==='#rules'?'rules':null;
   if(!section)return;
@@ -306,7 +305,7 @@ function openRuleAnchor() {
 let navigationMode;
 function renderGameLinks() {
   const nav=document.getElementById('game-links');
-  const mode=Boolean(room||adminPage), viewKey=mode+':'+language;
+  const mode=Boolean(room), viewKey=mode+':'+language;
   if(!nav||navigationMode===viewKey)return;
   if(!Object.keys(catalog).length)return;
   navigationMode=viewKey;
@@ -367,7 +366,7 @@ function home(){
     playerFilters(games.length)+'<div class="catalog">'+tiles+'</div></section>'+
     '<section id="selection" class="panel selection cabinet-selection" tabindex="-1"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+
     '<p>'+(language==='en'?h(active.rules):h(patteGuides[game][languageIndex()][0]))+'</p><div class="actions">'+sizes(game,size)+'</div><div class="actions">'+button('Play with bots','solo','primary')+
-    button('Find public table','queue')+'<a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div><label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>'+
+    button('Find public table','queue')+'<a class="button" href="/ranked?game='+game+'">Ranked play</a><a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div><label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>'+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
     '</section>'+rulebook();
 }
@@ -421,18 +420,39 @@ function tablePreferences(){
     button('4-colour deck','deck','deck-switch','id="deck-switch" aria-pressed="'+fourColorDeck+'"')+motionButton();
 }
 function tableMenuActions(){
-  return tablePreferences()+(!room.lobby?fullscreenButton(true)+button('Change game','changeGame'):'')+button('Report','report');
+  return tablePreferences()+(!room.lobby?fullscreenButton(true)+(room?.ranked?'':button('Change game','changeGame')):'')+button('Report','report');
 }
 function tableTools(){
   return '<details id="table-tools" class="table-tools"><summary class="button">'+ui('Table menu')+'</summary>'+
     '<div class="table-tools-panel">'+tableMenuActions()+(!room.lobby?nextGamePanel():'')+'</div></details>';
 }
+function rankedStatus(){
+  const ranked=room?.ranked;
+  if(!ranked)return '';
+  const type=ranked.track==='bot'?'Bot Rating':'Player Rating';
+  let content='';
+  if(ranked.result){
+    const value=n=>new Intl.NumberFormat(language,{maximumFractionDigits:2}).format(n);
+    const {before,change,after}=ranked.result;
+    content='<strong>'+type+' · '+value(before)+' → '+value(after)+' ('+(change>0?'+':'')+value(change)+')</strong>'+
+      (ranked.forfeited?' <span>Forfeit</span>':'')+' <a href="/ranked?game='+room.game+'">Rankings</a>';
+  }else if(ranked.status==='pending')content='Saving ranked result…';
+  else if(ranked.status==='void')content='No contest · rating stays the same. <a href="/ranked?game='+room.game+'">Rankings</a>';
+  else if(ranked.nextAt)content='Next ranked hand in <span data-deadline="'+ranked.nextAt+'"></span>';
+  else {
+    content=ranked.track==='bot'?'Ranked vs bots · Level '+ranked.level:'Ranked vs players';
+    if(room.game!=='poker'&&room.gameState?.phase!=='challenge'&&room.gameState?.turn===room.seat&&ranked.turnUntil){
+      content+=' · Your turn <span data-deadline="'+ranked.turnUntil+'"></span>';
+    }
+  }
+  return '<p class="ranked-status" role="status">'+content+'</p>';
+}
 function roomHead(){
   const invite=room.mode==='private'?(room.lobby?inviteCard():button('Copy invite','copy')):'';
   return '<div class="room-head"><div class="room-identity"><h1 class="room-title">'+ui(catalog[room.game]?.name||'Private room')+'</h1><p class="subtle">'+
-    (room.mode==='private'?(room.game?t('Private room')+' ':t('Room code')+' ')+room.code:room.mode==='solo'?t('Playing with bots'):t('Public table'))+
+    (room.mode==='private'?(room.game?t('Private room')+' ':t('Room code')+' ')+room.code:room.mode==='solo'?t('Playing with bots'):room.ranked?'Ranked table':t('Public table'))+
     ' · '+room.seats.length+(room.game?'/'+room.size+' '+t('players'):' '+t(room.seats.length===1?'player joined':'players joined'))+
-    '</p></div><div class="actions room-actions">'+invite+sessionButton()+tableTools()+(!room.lobby?fullscreenButton():'')+button('Leave table','leave','table-leave')+'</div></div>';
+    '</p>'+rankedStatus()+'</div><div class="actions room-actions">'+invite+sessionButton()+tableTools()+(!room.lobby?fullscreenButton():'')+button('Leave table','leave','table-leave')+'</div></div>';
 }
 
 function roomRoster(){
@@ -1143,7 +1163,7 @@ function mendhiTable(g) {
   const html='<section class="table-stage game-mendhi mk-table" data-size="'+room.size+'" data-layout="'+h(room.code+':mendhi:'+language)+
     '" aria-label="'+t('Game table')+'"><div class="mk-content"><header class="mk-top"><div class="mk-heading">'+
     '<span class="mk-emblem" aria-hidden="true">♣</span><div><h1>'+ui('Mendhikot')+'</h1><small>'+t('Hand')+' '+round+' · '+label+'</small></div></div>'+
-    '<div class="mk-scorecard">'+mendhiScores(g)+sessionButton(true)+'</div><div class="mk-tools">'+lastDetail+mendhiMenu(g)+fullscreenButton()+'</div></header>'+
+    '<div class="mk-scorecard">'+mendhiScores(g)+sessionButton(true)+rankedStatus()+'</div><div class="mk-tools">'+lastDetail+mendhiMenu(g)+fullscreenButton()+'</div></header>'+
     '<div class="mk-felt">'+opponentSeats(seats,room.seat)+mendhiBoard(g,finished,status)+
     '<div class="mk-bottom">'+(finished?'':('<div class="mk-hand" data-cards="'+hand.length+'" aria-label="'+t('Your hand')+'">'+
       hand.map(value=>'<div class="mk-hand-card"'+(mine&&!allowed.includes(value)?' data-unavailable':'')+'>'+
@@ -1250,7 +1270,7 @@ function table(){
   const packet=g.key==='bhikar'&&g.counts[room.seat]&&g.phase!=='result'?
     pile(card(null,o.flip?'flip':null,null,say('Flip top card')),t('Your packet')+' · '+g.counts[room.seat],g.counts[room.seat]>1):'';
   const manualDeal=poker&&!g.matchWinners.length;
-  const next=result&&room.isHost?'<div class="actions">'+(room.nextGame?button('Open next game','openNext','primary'):
+  const next=room.ranked?'':result&&room.isHost?'<div class="actions">'+(room.nextGame?button('Open next game','openNext','primary'):
     manualDeal&&room.dealAt?'':button(g.matchWinners.length?'New match':flip?'Next round':poker?'Deal next hand':'Next hand','start','primary'))+
     (room.mode==='private'?button('Back to lobby','lobby'):'')+
     (manualDeal?button('Reset match chips','resetPoker','quiet'):'')+'</div>':result&&!room.dealAt?
@@ -1341,28 +1361,6 @@ function updateClock(){
   document.querySelectorAll('[data-deadline]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Number(el.dataset.deadline)-Date.now())/1000));el.textContent=seconds+'s';el.classList.toggle('urgent',seconds<=5);});
 }
 setInterval(updateClock,250);
-function dashboard(){
-  if(!admin){
-    app.innerHTML='<h1 class="room-title">Site admin</h1><form id="admin-login" class="panel"><div class="actions"><label class="field">Password<input id="admin-password" type="password" required></label><button class="button primary">Sign in</button></div></form>';
-    return;
-  }
-  const rules=admin.rules[adminGame];
-  const access=admin.availability[adminGame];
-  const fields=Object.entries(catalog[adminGame].fields).map(([key,field])=>typeof field.value==='boolean'?
-    '<label><input data-field="'+key+'" type="checkbox" '+(rules[key]?'checked':'')+'>'+h(field.label)+'</label>':
-    '<label class="field">'+h(field.label)+'<input data-field="'+key+'" type="number" min="'+field.min+'" max="'+field.max+'" value="'+rules[key]+'" required></label>').join('');
-  app.innerHTML='<div class="room-head"><h1 class="room-title">Site admin</h1>'+button('Sign out','adminLogout')+'</div><div class="admin-grid"><section class="panel"><h2>Game rules</h2>'+
-    '<form id="admin-rules">'+gamesSelect(adminGame)+fields+'<label class="field">Player help<textarea maxlength="2500" id="rule-help" required>'+h(rules.help)+'</textarea></label>'+
-    '<div class="actions"><button class="button primary">Save for new matches</button>'+
-    button('Restore previous version','restore','',admin.history[adminGame]?'':'disabled')+'</div></form><details class="hand"><summary>Availability</summary>'+
-    '<div class="hand"><label><input id="access-game" type="checkbox" '+(access.enabled?'checked':'')+'> Allow new tables</label>'+
-    '<label><input id="access-public" type="checkbox" '+(access.public?'checked':'')+'> Allow public matchmaking</label>'+button('Save availability','availability')+'</div></details>'+
-    '</section><section class="panel"><h2>Active tables</h2><div class="lobby-seats">'+
-    (admin.rooms.length?admin.rooms.map(r=>'<div class="lobby-seat"><span>'+h(r.code)+' · '+h(catalog[r.game]?.name||'Game not chosen')+' · '+r.players+'</span>'+
-      button('Close','closeRoom','','data-room="'+h(r.code)+'"')+'</div>').join(''):'<p>There are no rooms yet.</p>')+'</div>'+button('Refresh tables','adminRefresh')+
-      '<div class="hand"><h2>Player reports</h2>'+admin.reports.map(r=>'<p>'+h(r.code)+' · '+h(r.reason)+'</p>'+
-      button('Dismiss','dismiss','','data-key="'+h(r.key)+'"')).join('')+(admin.reports.length?'':'<p>No reports.</p>')+'</div></section></div>';
-}
 let renderedContext='',renderedDeadline=null;
 function render(){
   if(verandaPrototype)stopVerandaWalk();
@@ -1376,8 +1374,9 @@ function render(){
   const opened=[...document.querySelectorAll('details[open][id]')].map(el=>el.id);
   const focused=sameContext?document.activeElement?.id:null;
   const drafts=Object.fromEntries([...document.querySelectorAll('#poker-form input, #bet-amount, #join-code, #chat-input')].map(el=>[el.id,el.value]));
-  if(adminPage) dashboard();
-  else if(!room) verandaPrototype?verandaHome():home();
+  const notice=document.getElementById('site-announcement');
+  if(notice)notice.hidden=Boolean(room);
+  if(!room) verandaPrototype?verandaHome():home();
   else if(room.lobby) verandaPrototype&&room.roomLobby&&(!room.game||room.game==='badaam')?verandaLobby():lobby();
   else table();
   renderGameLinks();
@@ -1650,10 +1649,7 @@ app.addEventListener('change',event=>{
   }
   if(el.id==='allow-bots') allowBots=el.checked;
   if(el.id==='claim-rank') claimRank=Number(el.value);
-  if(el.id==='lobby-game'){
-    if(adminPage){adminGame=el.value;render();}
-    else chooseLobbyGame(el.value);
-  }
+  if(el.id==='lobby-game')chooseLobbyGame(el.value);
 });
 app.addEventListener('input',event=>{
   const el=event.target;
@@ -1670,13 +1666,7 @@ app.addEventListener('submit',event=>{
     }else if(event.target.id==='join-form'){
       const code=document.querySelector('#join-code').value.trim().toUpperCase();
       await signGuest();update(await api('join',{code}));
-    }else if(event.target.id==='admin-login'){
-      await manage('login',{password:document.querySelector('#admin-password').value});
-      admin=await manage('get');render();
-    }else if(event.target.id==='admin-rules'){
-      const rules={help:document.querySelector('#rule-help').value};
-      for(const input of event.target.querySelectorAll('[data-field]')) rules[input.dataset.field]=input.type==='checkbox'?input.checked:Number(input.value);
-      await manage('save',{game:adminGame,rules});admin=await manage('get');render();toast('Rules saved for new matches.');
+
     }
   });
 });
@@ -1796,15 +1786,6 @@ app.addEventListener('click',event=>{
     render();return;
   }
   operate(async()=>{
-    if(adminPage){
-      if(action==='adminLogout'){await manage('logout');admin=null;render();return;}
-      if(action==='closeRoom'&&confirm('Close this table for every player?')) await manage('close',{code:el.dataset.room});
-      if(action==='restore'&&confirm('Restore the previous rules for new matches?')) await manage('restore',{game:adminGame});
-      if(action==='dismiss') await manage('dismiss',{key:el.dataset.key});
-      if(action==='availability') await manage('availability',{game:adminGame,enabled:document.querySelector('#access-game').checked,
-        public:document.querySelector('#access-public').checked});
-      admin=await manage('get');render();return;
-    }
     if(action==='copy'||action==='copyCode'){
       const url=new URL(verandaPrototype?'/veranda':'/',location.origin);
       url.searchParams.set('room',room.code);
@@ -1864,7 +1845,7 @@ app.addEventListener('click',event=>{
 });
 let checking=false;
 setInterval(async()=>{
-  if(adminPage||locked||checking||cardPress!==null||(!room&&!queue)||!id) return;
+  if(locked||checking||cardPress!==null||(!room&&!queue)||(!id&&!room?.ranked)) return;
   checking=true;
   const revision=version;
   try{
@@ -1873,6 +1854,7 @@ setInterval(async()=>{
     if(revision===version&&!locked&&cardPress===null)update(out);
   }catch(error){
     if(revision===version&&!locked){
+      if(room?.ranked&&(error.status===401||error.status===404)){location.replace('/ranked?resume=1');return;}
       if(error.message==='Table not found.'){toast(error.message);update({});}
       else app.classList.add('connection-lost');
     }
@@ -1883,14 +1865,16 @@ async function boot(){
     const [definitions, groups]=await Promise.all([request('/api/catalog','get'),import('/rummy-group.mjs')]);
     catalog=definitions;
     classifyRummyGroup=groups.classifyRummyGroup;
-    if(adminPage) try{admin=await manage('get');}catch{}
-    else if(id&&!browseAnchor()&&location.hash!=='#rules'){
+    if(rankedCode&&/^[0-9A-F]{8}$/.test(rankedCode)){
+      try{update(await api('get',{code:rankedCode}));}
+      catch{location.replace('/ranked?resume=1');return;}
+    }else if(id&&!browseAnchor()&&location.hash!=='#rules'){
       const last=invite||sessionStorage.getItem(tableSession);
       if(last) try{update(await api('get',{code:last}));}catch{resume=false;}
     }
     render();
     openRuleAnchor();
-    if(!adminPage)void fetch('/api/stats').then(response=>response.json()).then(data=>{
+    void fetch('/api/stats').then(response=>response.json()).then(data=>{
       if(Number.isSafeInteger(data?.hits)&&Number.isSafeInteger(data?.games)){totals=data;showTotals();}
     }).catch(()=>{});
   }catch(error){toast(error.message);}

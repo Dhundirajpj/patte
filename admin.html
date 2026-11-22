@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Patte Administration</title>
+  <link rel="stylesheet" href="{{ASSET_BASE}}/admin.css">
+  <script type="module" src="{{ASSET_BASE}}/admin-client.mjs"></script>
+</head>
+<body data-api="{{API}}" data-google="{{GOOGLE}}">
+  <header class="ops-bar"><div class="ops-shell"><a href="/" aria-label="Patte home">Patte<span>.in</span></a><button id="sign-out" hidden>Sign out</button></div></header>
+  <main class="ops-shell">
+    <div class="ops-heading"><div><h1>Patte Administration</h1><p id="version"></p></div><button id="refresh" hidden>Refresh</button></div>
+    <p id="feedback" role="status" aria-live="polite" hidden></p>
+    <section class="ops-panel ops-login" id="login-panel" hidden aria-labelledby="login-title">
+      <h2 id="login-title">Admin sign-in</h2>
+      <form id="login">
+        <label>Admin password <input type="password" name="password" autocomplete="current-password" required></label>
+        <button type="submit" class="primary" id="login-submit">Sign in</button>
+      </form>
+    </section>
+    <section id="dashboard" hidden aria-label="Administration dashboard">
+      <nav aria-label="Dashboard sections" id="sections">
+        <button data-tab="overview" aria-pressed="true">Overview</button>
+        <button data-tab="games" aria-pressed="false">Games</button>
+        <button data-tab="rooms" aria-pressed="false">Tables</button>
+        <button data-tab="reports" aria-pressed="false">Reports</button>
+        <button data-tab="activity" aria-pressed="false">Changes</button>
+      </nav>
+      <div id="panel"></div>
+    </section>
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <h2 id="confirm-title"></h2><p id="confirm-text"></p>
+      <form method="dialog" class="ops-actions"><button value="back" autofocus>Back</button><button value="continue" class="danger">Confirm</button></form>
+    </dialog>
+  </main>
+</body>
+</html>

@@ -1900,3 +1900,13 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
   .table-stage.game-saat .felt-hand { gap: 9px; }
   .table-stage.game-saat .saat-opponent .table-seat.opponent { gap: 2px; padding-block: 7px; }
 }
+
+/* Ranked metadata sits with the table title and stays clear of the play area. */
+.nav-ranked { color: inherit; font-weight: 650; text-underline-offset: .27em; }
+.ranked-status { margin: 3px 0 0; font-size: .82rem; line-height: 1.25; }
+.ranked-status strong { color:#215440; }
+.table-fullscreen .ranked-status strong,.mk-scorecard .ranked-status strong { color:#f0d499; }
+.ranked-status a { color: inherit; text-underline-offset: .2em; }
+.site-announcement { margin-block: 12px; padding: 12px 16px; background: #f6eacf; color: #274737; border: 1px solid #c8ab72; border-radius: 8px; }
+.site-announcement[hidden] { display: none; }
+.site-announcement p { margin: 4px 0 0; }
