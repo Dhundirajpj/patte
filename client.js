@@ -387,6 +387,7 @@ function setTableFullscreen(active){
   if(active)pageScrollBeforeFullscreen=window.scrollY;
   tableFullscreen=active;
   document.documentElement.classList.toggle('table-fullscreen',active);
+  placePokerHand(app.querySelector?.('.game-poker'),active);
   app.scrollTop=0;
   if(!active)window.scrollTo({top:pageScrollBeforeFullscreen,behavior:'instant'});
   const toggle=document.getElementById('table-fullscreen');
@@ -430,15 +431,16 @@ function rankedStatus(){
   const ranked=room?.ranked;
   if(!ranked)return '';
   const type=ranked.track==='bot'?'Bot Rating':'Player Rating';
+  const results='/ranked?game='+encodeURIComponent(room.game)+'&amp;results='+ranked.track+'#personal';
   let content='';
   if(ranked.result){
     const value=n=>new Intl.NumberFormat(language,{maximumFractionDigits:2}).format(n);
     const {before,change,after}=ranked.result;
     content='<strong>'+type+' · '+value(before)+' → '+value(after)+' ('+(change>0?'+':'')+value(change)+')</strong>'+
-      (ranked.forfeited?' <span>Forfeit</span>':'')+' <a href="/ranked?game='+room.game+'">Rankings</a>';
-  }else if(ranked.status==='pending')content='Saving ranked result…';
+      (ranked.forfeited?' <span>Forfeit</span>':'')+' <a href="'+results+'">View '+(ranked.track==='bot'?'bot':'player')+' results</a>';
+  }else if(ranked.status==='pending')content=ranked.savingRetry?'Match complete · retrying the rating update…':'Match complete · saving your rating…';
   else if(ranked.status==='void')content='No contest · rating stays the same. <a href="/ranked?game='+room.game+'">Rankings</a>';
-  else if(ranked.nextAt)content='Next ranked hand in <span data-deadline="'+ranked.nextAt+'"></span>';
+  else if(ranked.nextAt)content=(room.game==='sixSafe'?'Next ranked round':'Next ranked hand')+' in <span data-deadline="'+ranked.nextAt+'"></span>';
   else {
     content=ranked.track==='bot'?'Ranked vs bots · Level '+ranked.level:'Ranked vs players';
     if(room.game!=='poker'&&room.gameState?.phase!=='challenge'&&room.gameState?.turn===room.seat&&ranked.turnUntil){
@@ -1315,6 +1317,13 @@ function table(){
     '<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+(language==='en'?'<p>'+h(g.help)+'</p>':'')+ruleSteps(g.key)+'</details>';
   mountTable(html,room.code+':'+g.key+':'+language);
 }
+function placePokerHand(stage,fullscreen){
+  const pocket=stage?.querySelector('.poker-player-cards');
+  const arena=stage?.querySelector('.table-arena');
+  if(!pocket||!arena)return;
+  if(fullscreen)arena.after(pocket);
+  else arena.append(pocket);
+}
 function mountTable(html,layout){
   const current=app.querySelector?.('.table-stage');
   const chat=current?.querySelector('#table-chat');
@@ -1323,10 +1332,13 @@ function mountTable(html,layout){
     const template=document.createElement('template');
     template.innerHTML=html;
     const next=template.content.querySelector('.table-stage');
+    if(tableFullscreen)placePokerHand(next,true);
     const scrollPositions=[];
-    const scrolling=current.classList.contains('game-gulam')?['.seat-draw .draw-fan']:
-      tableFullscreen&&current.classList.contains('game-poker')?
-        ['.table-arena','.opponent-seats','.play-rail','.poker-action-slot','.poker-reveal-slot']:[];
+    const scrolling=tableFullscreen?['.table-arena','.felt-hand','.play-rail','.mk-felt']:[];
+    if(current.classList.contains('game-gulam'))scrolling.push('.seat-draw .draw-fan');
+    if(tableFullscreen&&current.matches('.game-sixSafe,.game-mendhi'))scrolling.push('.opponent-seats');
+    if(tableFullscreen&&current.classList.contains('game-poker'))
+      scrolling.push('.opponent-seats','.poker-action-slot','.poker-reveal-slot');
     for(const selector of scrolling){
       const element=current.querySelector(selector);
       if(element&&(element.scrollLeft||element.scrollTop)){
@@ -1345,7 +1357,10 @@ function mountTable(html,layout){
     for(const part of oldParts)part.remove();
     for(const [element,left,top] of scrollPositions)element?.scrollTo({left,top,behavior:'instant'});
     current.dataset.size=next.dataset.size;
-  }else app.innerHTML=html;
+  }else{
+    app.innerHTML=html;
+    if(tableFullscreen)placePokerHand(app.querySelector?.('.game-poker'),true);
+  }
   updateClock();
 }
 function replaceTablePanels(current,next,before){
