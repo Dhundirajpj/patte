@@ -10,7 +10,16 @@ const countries=[...preferredCountries,...regionCodes.filter(code=>!preferredCou
 const options='<option value="">Select country</option>'+countries.map(code=>'<option value="'+code+'">'+esc(names.of(code))+'</option>').join('');
 document.querySelectorAll('select.countries').forEach(select=>{select.innerHTML=options;});
 const initial=new URLSearchParams(location.search);
-let firebase,auth,authSDK,settings,profile=null,scope='global',historyTrack='human',searching=false,pollTimer,polling=false,queueBusy=false,queueRevision=0,requestNo=0,next=null,personal=null;
+const profilePage=initial.get('account')==='profile';
+let jumpToResults=location.hash==='#personal';
+let rememberedGame,rememberedTrack;
+try{
+  rememberedGame=localStorage.getItem('patte-ranked-game');
+  rememberedTrack=localStorage.getItem('patte-ranked-track');
+}catch{}
+const preferredTrack=initial.get('results')??(initial.has('game')?null:rememberedTrack);
+let historyTrack=preferredTrack==='bot'?'bot':'human';
+let firebase,auth,authSDK,settings,profile=null,scope='global',searching=false,pollTimer,polling=false,queueBusy=false,queueRevision=0,requestNo=0,next=null,personal=null;
 function message(text='',error=false){$('rank-message').textContent=text;$('rank-message').dataset.error=String(error);}
 async function api(action,data={}){
   const response=await fetch('/api/ranked',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})});
@@ -41,8 +50,15 @@ function updateFind(){
   $('find').disabled=!profile?.name||searching||!settings?.formats[gameId()]?.available;
   $('rank-game').disabled=searching;
 }
+function rememberSelection(){
+  try{
+    localStorage.setItem('patte-ranked-game',gameId());
+    localStorage.setItem('patte-ranked-track',historyTrack);
+  }catch{}
+}
 function details(){
   const format=settings?.formats[gameId()];
+  $('standing-title').textContent=format?'Your standing · '+format.name:'Your standing';
   $('format').textContent=format?format.seats+' seats · '+(gameId()==='poker'?'20 hands or last player standing · play chips':gameId()==='bhikar'?'luck-based results':'standard ranked rules'):'';
   updateFind();
 }
@@ -56,7 +72,7 @@ function showProfile(row){
     for(const field of ['name','country','state'])form.elements[field].value=row[field]??'';
     form.elements.listed.checked=row.listed;
     $('profile-label').textContent=row.name?'Profile · '+row.name:'Choose your public name';
-    $('profile').open=!row.name;
+    $('profile').open=profilePage||!row.name;
     const region=$('region-filter').elements;
     if(!region.country.value)region.country.value=row.country??'';
     if(!region.state.value)region.state.value=row.state??'';
@@ -93,7 +109,14 @@ async function queueAction(action){
   queueBusy=true;
   queueRevision++;
   message();
-  try{showQueue(await api(action,{game:gameId()}));}
+  try{
+    const data=await api(action,{game:gameId()});
+    if(action==='enqueue'||data.room){
+      historyTrack=action==='bots'?'bot':'human';
+      rememberSelection();
+    }
+    showQueue(data);
+  }
   finally{queueBusy=false;}
 }
 function sparkline(entries){
@@ -116,7 +139,7 @@ function sparkline(entries){
     ' across '+points.length+' recent results.');
 }
 function paintHistory(){
-  const entries=personal?.history.filter(row=>row.track===historyTrack)??[];
+  const entries=personal?.history?.filter(row=>row.track===historyTrack)??[];
   const record=personal?.[historyTrack];
   $('human-history').setAttribute('aria-pressed',String(historyTrack==='human'));
   $('bot-history').setAttribute('aria-pressed',String(historyTrack==='bot'));
@@ -126,10 +149,14 @@ function paintHistory(){
     ' · '+(row.place===1?'First place':'Place '+number.format(row.place))+'</strong><small>'+
     esc(row.opponents.map(p=>p.name+' ('+number.format(p.rating)+(p.bot?', bot':'')+')').join(' · '))+' · '+
     esc(new Date(row.at).toLocaleDateString())+(row.forfeit?' · forfeit':'')+'</small></div><b data-loss="'+(row.change<0)+'">'+
-    esc(signed.format(row.change))+' → '+esc(number.format(row.after))+'</b></li>').join(''):'<li>No settled '+(historyTrack==='human'?'player':'bot')+' matches yet.</li>';
+    esc(signed.format(row.change))+' → '+esc(number.format(row.after))+'</b></li>').join(''):'<li>'+
+    (personal?.history===null?'Recent results are temporarily unavailable.':
+      record?.played?'No recent results to show for this game.':
+      historyTrack==='bot'?'Complete a ranked match vs bots to see its result here.':'Complete a ranked match vs players to see its result here.')+'</li>';
 }
 function paintBoard(payload,first){
-  $('board-note').textContent=payload.total?number.format(payload.total)+' eligible '+(payload.total===1?'player':'players')+
+  $('board-note').textContent=payload.boardUnavailable?'The public leaderboard is temporarily unavailable.':
+    payload.total?number.format(payload.total)+' eligible '+(payload.total===1?'player':'players')+
     (scope==='global'?'':' · regions are self-reported'):'No eligible players in this view. Complete five human matches to place.';
   $('board').innerHTML=payload.rows.map(row=>'<tr data-you="'+row.you+'"><td>'+number.format(row.rank)+'</td><td><strong>'+
     esc(row.name)+(row.you?' · You':'')+'</strong>'+(row.country?'<small>'+esc([row.state,names.of(row.country)??row.country].filter(Boolean).join(' · '))+'</small>':'')+
@@ -142,11 +169,17 @@ function paintBoard(payload,first){
   personal=payload.me;
   $('near-section').hidden=!personal?.near?.length;
   $('near').textContent=personal?.near?.map(row=>row.name+' '+number.format(row.rating)).join(' · ')??'';
-  if(!personal)return;
+  const status=$('standing-status');
+  status.hidden=Boolean(personal);
+  status.textContent=payload.standingUnavailable?'Your ratings could not load. Refresh this page to retry.':'Loading your ratings…';
+  $('ratings').hidden=$('rank-record').hidden=$('rank-history').hidden=!personal;
+  if(!personal){$('rating-trend').hidden=true;return;}
   $('ratings').innerHTML=[
     ['Player Rating',number.format(personal.human.rating),personal.human.played<5?personal.human.played+' / 5 placement matches':'Peak '+number.format(personal.human.peak)],
     ['Bot Rating',number.format(personal.bot.rating),personal.bot.played+' completed'],
-    ['Your rank',personal.rank?'#'+number.format(personal.rank):'–',personal.rank?'of '+number.format(payload.total):'In this leaderboard']
+    ['Player rank',personal.rank?'#'+number.format(personal.rank):'–',
+      personal.rankUnavailable||payload.boardUnavailable?'Leaderboard unavailable':
+      personal.rank?'of '+number.format(payload.total):'In this leaderboard']
   ].map(([label,value,sub])=>'<div><span>'+label+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></div>').join('');
   paintHistory();
 }
@@ -160,7 +193,13 @@ async function loadBoard(cursor=null){
     return;
   }
   const data=await api('leaderboard',{game:gameId(),scope,...region,cursor});
-  if(revision===requestNo)paintBoard(data,cursor===null);
+  if(revision===requestNo){
+    paintBoard(data,cursor===null);
+    if(profile?.name&&jumpToResults){
+      jumpToResults=false;
+      $('personal').scrollIntoView({block:'start'});
+    }
+  }
 }
 async function openSession(user,refresh=false){
   if(!user)return;
@@ -170,7 +209,7 @@ async function openSession(user,refresh=false){
   const latest=await api('login',{token:await user.getIdToken(true)});
   if(initial.get('account')==='premium'){location.replace('/premium');return;}
   showProfile(latest.profile);
-  showQueue(latest);
+  if(!profilePage)showQueue(latest);
   if(initial.get('resume')==='1')message('Sign-in restored. If a table was interrupted, search again.');
   await loadBoard();
 }
@@ -211,12 +250,21 @@ bind('profile-form',async()=>{
   await loadBoard();
 },'submit');
 for(const [id,action] of [['find','enqueue'],['ready','ready'],['bots','bots'],['cancel','cancel']])bind(id,()=>queueAction(action));
-bind('rank-game',()=>{details();return loadBoard();},'change');
+bind('rank-game',()=>{
+  rememberSelection();
+  details();
+  personal=null;
+  $('ratings').replaceChildren();
+  $('rank-record').textContent='';
+  $('rank-history').replaceChildren();
+  $('rating-trend').hidden=true;
+  return loadBoard();
+},'change');
 bind('region-filter',()=>loadBoard(),'submit');
 bind('next-page',()=>next&&loadBoard(next));
 bind('first-page',()=>loadBoard());
-bind('human-history',()=>{historyTrack='human';paintHistory();});
-bind('bot-history',()=>{historyTrack='bot';paintHistory();});
+bind('human-history',()=>{historyTrack='human';rememberSelection();paintHistory();});
+bind('bot-history',()=>{historyTrack='bot';rememberSelection();paintHistory();});
 document.querySelectorAll('[data-scope]').forEach(button=>button.addEventListener('click',()=>{
   scope=button.dataset.scope;
   for(const item of document.querySelectorAll('[data-scope]'))item.setAttribute('aria-pressed',String(item===button));
@@ -228,7 +276,9 @@ try{
   settings=await api('config');
   firebase=settings.firebase;
   $('rank-game').innerHTML=Object.entries(settings.formats).map(([key,format])=>'<option value="'+key+'">'+esc(format.name)+'</option>').join('');
-  if(Object.hasOwn(settings.formats,initial.get('game'))) $('rank-game').value=initial.get('game');
+  const selected=initial.get('game')??rememberedGame;
+  if(Object.hasOwn(settings.formats,selected))$('rank-game').value=selected;
+  if(initial.has('game'))rememberSelection();
   details();
   if(!firebase){
     message('Ranked play is awaiting setup. You can still play with friends or bots.');

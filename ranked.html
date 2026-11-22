@@ -18,7 +18,7 @@
     </section>
     <p class="rank-message" id="rank-message" role="status"></p>
     <div class="rank-layout">
-      <aside class="rank-side" aria-label="Ranked account">
+      <aside class="rank-side" id="account" aria-label="Ranked account">
         <section class="rank-panel" id="signin" hidden>
           <h2>Sign in to play ranked</h2>
           <button class="button primary" type="button" id="google">Continue with Google</button>
@@ -64,7 +64,8 @@
       </aside>
       <div class="rank-main-column">
         <section class="rank-panel rank-me" id="personal" hidden>
-          <h2>Your standing</h2>
+          <h2 id="standing-title">Your standing</h2>
+          <p class="rank-help" id="standing-status" role="status" hidden></p>
           <div class="rank-metrics" id="ratings"></div>
           <div class="rank-actions">
             <button class="button" id="human-history" aria-pressed="true">Player results</button>

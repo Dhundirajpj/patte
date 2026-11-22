@@ -246,7 +246,7 @@ function view(room,id){
     isHost:!room.ranked&&member===owner,hostName:owner?.name,adminSeat:room.seats.indexOf(owner),
     ...(room.ranked?{ranked:{status:room.ranked.status,track:room.ranked.track,level:room.ranked.level,
       nextAt:room.ranked.nextAt??null,turnUntil:room.ranked.turnUntil??null,
-      forfeited:room.ranked.forfeit??false,
+      forfeited:room.ranked.forfeit??false,savingRetry:Boolean(room.ranked.savingRetry),
       result:room.ranked.changes?.filter(row=>row.uid===member.uid).map(({before,change,after,place,result})=>({before,change,after,place,result}))[0]??null}}:{}),
     pokerSettings:{...(room.ranked?rankedRules('poker'):rulesFor('poker')),...room.pokerSettings},dealAt:room.dealAt,pokerPaused:Boolean(room.pokerPaused),
     autoFill:autoFill(room),seatingLocked:Boolean(room.seatingLocked),multi:Boolean(room.multi),
@@ -691,6 +691,13 @@ const security={
   'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'
 };
 const htmlText=value=>String(value).replace(/[&<>"']/g,character=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+function accountLink(session){
+  const name=session?.name;
+  const label=session?(name||'Profile'):'Sign in';
+  const detail=name?'<small>Profile</small>':'';
+  return '<a class="site-account" href="/ranked?account=profile#account"><span class="account-avatar" aria-hidden="true">'+
+    (name?htmlText(Array.from(name)[0].toUpperCase()):'♠')+'</span><span>'+htmlText(label)+detail+'</span></a>';
+}
 function publicNotice(params){
   if(params.has('room')||params.has('ranked'))return '';
   const notice=controls.announcement(Date.now());
@@ -738,7 +745,10 @@ const server=http.createServer(async(req,res)=>{
       const asset=assets.get(path);
       if(!asset) fail('Not found.',404);
       let page=asset.data;
-      if(path==='/'||path==='/veranda')page=page.toString().replace('<!--site-announcement-->',()=>publicNotice(url.searchParams));
+      if(path==='/'||path==='/veranda'){
+        page=page.toString().replace('<!--site-announcement-->',()=>publicNotice(url.searchParams))
+          .replace('<!--site-account-->',()=>accountLink(ranked.user(req)));
+      }
       if(path==='/learn'||path==='/privacy'){
         page=page.toString().replace('<!--support-->',commerceConfig.support?
           '<a href="mailto:'+commerceConfig.support+'">'+commerceConfig.support+'</a>':'');

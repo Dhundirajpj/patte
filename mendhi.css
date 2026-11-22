@@ -455,3 +455,58 @@ body:has(.mk-table) > :is(.header, footer) { display: none; }
   .mk-table:has(.mk-settlement) .mk-felt { grid-template-rows: auto minmax(178px, 1fr) auto; }
   .mk-table:has(.mk-settlement) .mk-bottom { gap: 6px; padding-top: 6px; }
 }
+
+.table-fullscreen #app > .mk-table[data-size] { flex: 1 1 0; min-block-size: 0; }
+.table-fullscreen .mk-top { flex: 0 0 auto; }
+.table-fullscreen .mk-felt {
+  min-block-size: 0;
+  grid-template-rows: auto minmax(max-content, 1fr) auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.table-fullscreen .mk-felt .mk-hand {
+  --hand-card: clamp(38px, min(7.3vw, 10dvh), 90px);
+}
+@media (min-width: 761px) {
+  .table-fullscreen .mk-trick { --trick-card: clamp(39px, 9.2dvh, 84px); }
+  .table-fullscreen .mk-stock-frame { height: clamp(100px, 21dvh, 175px); }
+}
+
+@media (max-height: 530px) {
+  .table-fullscreen .mk-top { padding-block: 5px; gap: 5px 10px; }
+  .table-fullscreen .mk-felt {
+    grid-template-areas: "top" "board" "bottom";
+    grid-template-columns: minmax(0, 1fr);
+    margin-block: 4px;
+    padding-block: 8px;
+    gap: 5px;
+  }
+  .table-fullscreen .mk-felt .opponent-seats {
+    display: flex;
+    grid-area: top;
+    justify-content: safe center;
+    gap: 5px;
+    overflow-x: auto;
+    padding: 5px 3px;
+    scrollbar-width: thin;
+  }
+  .table-fullscreen .mk-felt .seat-group { display: contents; }
+  .table-fullscreen .mk-felt .mk-seat {
+    flex: 0 0 clamp(80px, 15vw, 135px);
+    padding: 4px 5px;
+  }
+  .table-fullscreen .mk-felt .mk-avatar { width: 21px; height: 21px; }
+  .table-fullscreen .mk-felt .mk-seat-hand { margin-top: 3px; }
+  .table-fullscreen .mk-felt .mk-own { padding-block: 4px; min-height: 39px; }
+  .table-fullscreen .mk-felt .mk-hand { --hand-card: clamp(33px, 9dvh, 52px); }
+  .table-fullscreen .mk-stock-frame { height: 88px; gap: 3px; }
+  .table-fullscreen .mk-stock { width: 40px; }
+  .table-fullscreen .mk-bottom { padding-top: 3px; gap: 4px; }
+  .table-fullscreen .mk-trick {
+    --trick-card: clamp(25px, min(10vw, 7dvh), 43px);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}

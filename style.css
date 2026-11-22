@@ -1383,7 +1383,7 @@ html:has(.table-stage) { overflow-anchor: none; }
 .mk-last[data-empty] { visibility: hidden; }
 
 html.table-fullscreen, .table-fullscreen body { overflow: hidden; background: #142f26; }
-.table-fullscreen body > :is(.header, footer) { display: none; }
+.table-fullscreen body > :is(.header, .scene-header, footer) { display: none; }
 .table-fullscreen #app:has(.table-stage) {
   position: fixed;
   inset: 0;
@@ -1393,14 +1393,14 @@ html.table-fullscreen, .table-fullscreen body { overflow: hidden; background: #1
   max-width: none;
   margin: 0;
   padding: 0;
-  overflow: auto;
+  overflow: hidden;
   overflow-anchor: none;
   overscroll-behavior: contain;
   background: #142f26;
 }
 .table-fullscreen #app:has(.table-stage) > :not(.table-stage, .room-head) { display: none; }
 .table-fullscreen #app > .table-stage[data-size] {
-  flex: 1 0 auto;
+  flex: 1 1 0;
   min-height: 0;
   margin: 0;
   border: 0;
@@ -1601,6 +1601,12 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 }
 .table-fullscreen .table-stage.game-poker .table-center { gap: clamp(4px, .75dvh, 8px); }
 .table-fullscreen .game-poker .table-center > .table-note { margin: 0; }
+.table-fullscreen .game-poker > .poker-player-cards {
+  flex: 0 0 auto;
+  align-self: center;
+  width: min(100%, 760px);
+  padding: 4px 8px 8px;
+}
 .table-fullscreen .table-stage.game-poker:not(.mk-table) {
   --pocket-card: clamp(34px, min(7.2vw, 8.6dvh), 74px);
 }
@@ -1889,7 +1895,6 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
   .table-stage .opponent-seats .match-score > span { overflow-wrap: anywhere; font-size: .63rem; }
 }
 @media (max-width: 599px) {
-  .table-fullscreen #app:has(> .game-saat) { scrollbar-gutter: stable; }
   .table-fullscreen #app:has(> .game-saat) .room-head .room-actions { gap: 4px; }
   .table-fullscreen #app:has(> .game-saat) .room-actions > :is(.button,.table-tools) { flex: 0 0 auto; }
   .table-fullscreen #app:has(> .game-saat) .room-actions :is(.button,.table-tools > summary) {
@@ -1910,3 +1915,140 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 .site-announcement { margin-block: 12px; padding: 12px 16px; background: #f6eacf; color: #274737; border: 1px solid #c8ab72; border-radius: 8px; }
 .site-announcement[hidden] { display: none; }
 .site-announcement p { margin: 4px 0 0; }
+
+.site-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 4px 10px 4px 5px;
+  border: 1px solid #9aac96;
+  border-radius: 8px;
+  background: #e8eee1;
+  color: #214435;
+  text-decoration: none;
+  font-size: .88rem;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.site-account:hover, .site-account:focus-visible { background: #d8e5d5; }
+.site-account small { display: block; margin-top: 1px; font-size: .71rem; font-weight: 550; }
+.account-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #24503f;
+  color: #f6e6bc;
+  font: 600 15px/1 var(--serif);
+}
+.header-tools { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+@media (max-width: 599px) {
+  .header .shell { gap: 6px 12px; flex-wrap: wrap; }
+  .header-tools { justify-content: flex-start; }
+  .site-account { font-size: .8rem; }
+}
+
+/* The actual header, hand and controls reserve their space before the felt fills it. */
+.table-fullscreen .table-stage:not(:is(.game-poker,.mk-table)) {
+  --hand-card: clamp(35px, min(6.2vw, 8.2dvh), 76px);
+  --number-card: clamp(38px, min(9vw, 7.4dvh), 62px);
+}
+.table-fullscreen .table-stage:not(:is(.game-poker,.mk-table)) .table-arena {
+  flex: 1 1 0;
+  min-block-size: 0;
+  grid-template-rows: [opponents] max-content [board] minmax(max-content, 1fr) [pocket] auto;
+  row-gap: clamp(5px, 1.3dvh, 13px);
+  padding-block: clamp(6px, 1.6dvh, 20px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.table-fullscreen .table-stage:not(.game-poker) .felt-hand {
+  flex: 0 0 auto;
+  gap: clamp(7px, 1.3dvh, 14px) 16px;
+  padding-block: 6px 10px;
+  max-block-size: 36dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.table-fullscreen .table-stage:not(.game-poker) .play-rail {
+  gap: 5px;
+  padding-block: 6px;
+  max-block-size: 33dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.table-fullscreen .table-stage:not(.game-poker) .opponent-seats .table-seat.opponent {
+  gap: 3px;
+  padding-block: clamp(4px, 1dvh, 9px);
+}
+.table-fullscreen .table-stage:not(.game-poker) .table-chat {
+  flex: 0 0 auto;
+  z-index: 5;
+  padding-block: 0;
+}
+.table-fullscreen .table-stage:not(.game-poker) .chat-drawer {
+  position: absolute;
+  inset-inline-end: 10px;
+  bottom: 100%;
+  width: min(420px, calc(100vw - 20px));
+  max-block-size: 55dvh;
+  overflow-y: auto;
+}
+.table-fullscreen .play-rail > .actions { width: 100%; }
+.table-fullscreen .table-stage.game-sixSafe { --number-card: clamp(36px, min(9vw, 6.6dvh), 62px); }
+.table-fullscreen .game-sixSafe .table-arena .table-center { gap: 5px; }
+.table-fullscreen .game-sixSafe .table-piles { gap: clamp(10px, 2vw, 20px); }
+.table-fullscreen .table-stage.game-sixSafe .table-piles .pile-card .mk-card {
+  width: var(--number-card);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-fullscreen .game-sixSafe .opponent .seat-score {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 2px 5px;
+  margin-top: 0;
+}
+.table-fullscreen .game-sixSafe .opponent .match-score { grid-row: span 2; padding-inline: 5px; }
+.table-fullscreen .game-sixSafe .opponent :is(.seat-detail,.seat-cards,.six-progress) { margin: 0; }
+.table-fullscreen .game-sixSafe .number-hand { gap: 3px; }
+.table-fullscreen .game-sixSafe .public-line .flip-card:only-child {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+/* Dense Six & Safe games keep the board clear with one scrollable seat row. */
+.table-fullscreen .game-sixSafe:is([data-size="6"],[data-size="7"],[data-size="8"]) .table-arena {
+  grid-template-columns: minmax(0, 1fr);
+}
+.table-fullscreen .game-sixSafe:is([data-size="6"],[data-size="7"],[data-size="8"]) .table-center {
+  grid-column: 1;
+}
+.table-fullscreen .game-sixSafe:is([data-size="6"],[data-size="7"],[data-size="8"]) .opponent-seats {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  padding: 9px 4px 6px;
+  scrollbar-width: thin;
+}
+.table-fullscreen .game-sixSafe:is([data-size="6"],[data-size="7"],[data-size="8"]) .seat-group { display: contents; }
+.table-fullscreen .game-sixSafe:is([data-size="6"],[data-size="7"],[data-size="8"]) .opponent-seats .table-seat.opponent {
+  flex: 0 0 clamp(110px, 12vw, 166px);
+  width: auto;
+}
+@media (max-height: 520px) {
+  .table-fullscreen .game-poker .poker-pocket-stack {
+    block-size: 58px;
+    grid-template-rows: 16px 1fr;
+  }
+  .table-fullscreen .game-poker .poker-pocket-stack .chip-group { --chip-size: 18px; }
+  .table-fullscreen .game-poker > .poker-player-cards { padding-block: 1px 4px; }
+}

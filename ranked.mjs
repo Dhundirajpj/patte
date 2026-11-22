@@ -172,7 +172,14 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
       fail('Choose a country and state for this leaderboard.');
     const filters=filtersFor(scope,country,state);
     const cursor=/^[a-f0-9]{64}$/.test(body.cursor?.id)&&Number.isFinite(body.cursor?.rating)?body.cursor:null;
-    const key=JSON.stringify([game,scope,country,state,cursor]);
+    const [board,personal]=await Promise.all([
+      publicBoard(game,filters,cursor,uid).catch(()=>({rows:[],total:0,next:null,boardUnavailable:true})),
+      uid&&!cursor?personalStanding(game,filters,uid).catch(()=>({standingUnavailable:true})):null
+    ]);
+    return {...board,...personal};
+  }
+  async function publicBoard(game,filters,cursor,uid){
+    const key=JSON.stringify([game,filters,cursor]);
     let board=cache.get(key);
     if(!board||board.until<=now()){
       useStorage();
@@ -193,24 +200,40 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
       return {...visibleRow(doc,uid),rank};
     });
     const last=rows.at(-1);
-    const out={rows:rankedRows,total:board.total,next:board.results.length>20?{id:last.id,rating:last.data.rating}:null};
-    if(!uid||cursor)return out;
-    useStorage();
-    const [human,bot,matches]=await Promise.all([store.get(ratePath(game,uid,'human')),store.get(ratePath(game,uid,'bot')),
-      store.query(historyPath(uid),[['game','EQUAL',game]],[['at','DESCENDING']],30)]);
-    let near=[],ownRank=null;
-    if(human?.data.eligible&&filters.every(([key,,value])=>human.data[key]===value)){
-      const points=human.data.rating;
-      const [before,after,place]=await Promise.all([
-        store.query(ladder(game),[...filters,['rating','GREATER_THAN',points]],[['rating','ASCENDING']],3),
-        store.query(ladder(game),[...filters,['rating','LESS_THAN_OR_EQUAL',points]],byRating,5),
-        position(game,filters,points)
-      ]);
-      near=[...before.reverse(),human,...after.filter(row=>row.id!==human.id).slice(0,3)].map(row=>visibleRow(row,uid));
-      ownRank=place;
+    return {rows:rankedRows,total:board.total,next:board.results.length>20?{id:last.id,rating:last.data.rating}:null};
+  }
+  async function recentResults(uid,game){
+    const path=historyPath(uid), order=[['at','DESCENDING']];
+    try{
+      const rows=await store.query(path,[['game','EQUAL',game]],order,30);
+      return rows.map(row=>row.data);
+    }catch(error){
+      if(error.detail!=='FAILED_PRECONDITION')throw error;
+      // Single-field lookup works while a new Firebase project's composite index builds.
+      const rows=await store.query(path,[],order,50);
+      return rows.map(row=>row.data).filter(row=>row.game===game).slice(0,30);
     }
-    return {...out,me:{human:humanView(human?.data),bot:humanView(bot?.data??(human?.data?emptyRating(human.data.rating):null)),
-      rank:ownRank,near,history:matches.map(row=>row.data)}};
+  }
+  async function personalStanding(game,filters,uid){
+    useStorage();
+    const [human,bot]=await Promise.all([store.get(ratePath(game,uid,'human')),store.get(ratePath(game,uid,'bot'))]);
+    const [history,placement]=await Promise.all([
+      human?.data.played||bot?.data.played?recentResults(uid,game).catch(()=>null):[],
+      human?.data.eligible&&filters.every(([key,,value])=>human.data[key]===value)?
+        nearbyPlayers(game,filters,uid,human).catch(()=>({rankUnavailable:true})):null
+    ]);
+    return {me:{human:humanView(human?.data),bot:humanView(bot?.data??(human?.data?emptyRating(human.data.rating):null)),
+      rank:null,near:[],history,...placement}};
+  }
+  async function nearbyPlayers(game,filters,uid,human){
+    const points=human.data.rating;
+    const [before,after,rank]=await Promise.all([
+      store.query(ladder(game),[...filters,['rating','GREATER_THAN',points]],[['rating','ASCENDING']],3),
+      store.query(ladder(game),[...filters,['rating','LESS_THAN_OR_EQUAL',points]],byRating,5),
+      position(game,filters,points)
+    ]);
+    const near=[...before.reverse(),human,...after.filter(row=>row.id!==human.id).slice(0,3)].map(row=>visibleRow(row,uid));
+    return {rank,near};
   }
   async function position(game,filters,rating){
     const key=JSON.stringify(['position',game,filters,rating]);
@@ -288,9 +311,16 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
       void settle(room).then(changes=>{
         r.status='settled';
         r.changes=changes;
+        delete r.savingRetry;
         cache.clear();
         retries.delete(r.id);
-      }).catch(()=>{
+      }).catch(error=>{
+        if(!r.savingRetry){
+          const status=error.detail??error.status;
+          const reason=typeof status==='number'||/^[A-Z_]{1,40}$/.test(status??'')?status:'storage request failed';
+          console.warn('Ranked result pending for',room.game,r.track,reason);
+        }
+        r.savingRetry=true;
         unavailableUntil=now()+10000;
         retries.set(r.id,now()+10000);
       });
@@ -335,7 +365,7 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
       useStorage();
       const profile=publicProfile((await store.get(profilePath(identity.uid)))?.data);
       const token=randomBytes(32).toString('base64url');
-      sessions.set(token,{uid:identity.uid,until:now()+ttl,token});
+      sessions.set(token,{uid:identity.uid,name:profile.name,until:now()+ttl,token});
       if(session)sessions.delete(session.token);
       cookie(req,res,token,ttl/1000);
       return {profile,...status(identity.uid)};
@@ -350,7 +380,11 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
     }
     switch(body.action){
       case 'me':useStorage();return {profile:publicProfile((await store.get(profilePath(uid)))?.data),...status(uid)};
-      case 'profile':return {profile:await profileUpdate(uid,body)};
+      case 'profile':{
+        const profile=await profileUpdate(uid,body);
+        for(const account of sessions.values())if(account.uid===uid)account.name=profile.name;
+        return {profile};
+      }
       case 'enqueue':return enroll(uid,body.game);
       case 'bots':return enroll(uid,body.game,true);
       case 'status':return status(uid);
