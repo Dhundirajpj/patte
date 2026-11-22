@@ -1,12 +1,19 @@
 import {makeStats} from './stats.mjs';
 import http from 'node:http';
 import {pokerConfig,pokerShow,canShowPoker,shownPokerCards} from './poker.mjs';
-import {randomUUID,randomBytes,randomInt,timingSafeEqual,createHash} from 'node:crypto';
+import {randomUUID,randomBytes,randomInt} from 'node:crypto';
 import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {catalog,defaults,isTeam,newGame,gameView,botMove,move,tick} from './games.mjs';
 import {settlePokerSession} from './poker-session.mjs';
+import {createRanked} from './ranked.mjs';
+import {firebaseConfiguration,firestore,verifyFirebaseToken} from './ranked-store.mjs';
+import {formats,rankedRules} from './ranked-rating.mjs';
+import {rankedBotMove} from './ranked-bots.mjs';
+import {createMonetization,monetizationConfig,rememberBillingAccount} from './monetization.mjs';
+import {adminAuth} from './admin-auth.mjs';
+import {adminControls,expiresOf,ruleLimit,switches} from './admin-controls.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
@@ -27,7 +34,16 @@ const assets=new Map([
   ['/monsoon-room-small-v2.11.0.webp','monsoon-room-small-v2.11.0.webp','image/webp'],
   ['/veranda-v2.10.0.webp','veranda-v2.10.0.webp','image/webp'],
   ['/veranda-small-v2.10.0.webp','veranda-small-v2.10.0.webp','image/webp'],
-  ['/rummy-group.mjs','rummy-group.mjs','text/javascript; charset=utf-8']
+  ['/rummy-group.mjs','rummy-group.mjs','text/javascript; charset=utf-8'],
+  ['/ranked','ranked.html','text/html; charset=utf-8'],
+  ['/ranked-client.mjs','ranked-client.mjs','text/javascript; charset=utf-8'],
+  ['/ranked.css','ranked.css','text/css; charset=utf-8'],
+  ['/learn','learn.html','text/html; charset=utf-8'],
+  ['/premium','premium.html','text/html; charset=utf-8'],
+  ['/privacy','privacy.html','text/html; charset=utf-8'],
+  ['/membership.css','membership.css','text/css; charset=utf-8'],
+  ['/premium-client.mjs','premium-client.mjs','text/javascript; charset=utf-8'],
+  ['/learn-ads.mjs','learn-ads.mjs','text/javascript; charset=utf-8']
 ].map(([route,file,type])=>[route,{data:readFileSync(join(root,file)),type}]));
 const dataDir=process.env.PATTE_DATA||join(root,'.patte-data');
 mkdirSync(dataDir,{recursive:true,mode:0o700});
@@ -36,14 +52,37 @@ let saved={};
 try {saved=JSON.parse(readFileSync(dataFile,'utf8'));}
 catch(error){if(error.code!=='ENOENT') throw error;}
 const rooms=new Map(saved.rooms||[]), guests=new Map(saved.guests||[]);
-const ruleHistory=saved.ruleHistory||{};
-const availability=saved.availability||{};
 const reports=saved.reports||[];
-const queues=new Map(), admins=new Map(), attempts=new Map();
-const adminPassword=process.env.PATTE_ADMIN_PASSWORD;
+const queues=new Map();
+const version=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version;
 const stats=makeStats({url:process.env.UPSTASH_REDIS_REST_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN});
+let firebase;
+try{firebase=firebaseConfiguration(process.env);}
+catch(error){console.error('Ranked setup:',error.message);}
+const durableStore=firebase?firestore(firebase.config.projectId,firebase.credentials):null;
+const admin=adminAuth({env:process.env,verifyGoogle:firebase?token=>verifyFirebaseToken(firebase.config,token):null});
+const controls=adminControls({saved:saved.controls??{ruleHistory:saved.ruleHistory,availability:saved.availability},store:durableStore,onChange:()=>{
+  for(const [id,entry] of queues)if(!publicEnabled(entry.game))queues.delete(id);
+  ranked.clearPaused();
+  save();
+}});
+const adminAssets=admin.routes?new Map([
+  [admin.routes.page,'admin.html','text/html; charset=utf-8'],[admin.routes.script,'admin-client.mjs','text/javascript; charset=utf-8'],
+  [admin.routes.style,'admin.css','text/css; charset=utf-8']
+].map(([route,file,type])=>[route,{data:readFileSync(join(root,file),'utf8'),type}])):null;
+const commerceConfig=monetizationConfig(process.env,durableStore);
+const ranked=createRanked({
+  config:firebase?.config??null,
+  store:durableStore,
+  verify:token=>verifyFirebaseToken(firebase.config,token),
+  rooms,makeTable:makeRankedTable,
+  isEnabled:game=>controls.allowed('rankedMatching')&&access(game).enabled&&access(game).ranked
+});
+const commerce=createMonetization({config:commerceConfig,store:durableStore,user:ranked.user,
+  allowed:key=>controls.storage==='connected'&&controls.allowed(key)});
 const completed=game=>game.phase==='result'&&game.matchWinners.length>0;
 function finishSessionMatch(room,game){
+  if(room.ranked)ranked.finish(room,game);
   stats.game();
   const session=room.session??={games:{},players:{}};
   const title=session.games[game.key]??={matches:0,draws:0};
@@ -107,12 +146,17 @@ function applyMove(room,game,seat,action,value) {
 
 const awayAfter=20000;
 function save(){
-  writeFileSync(dataFile+'.tmp',JSON.stringify({rooms:[...rooms],guests:[...guests],ruleHistory,availability,reports}),{mode:0o600});
+  const {ruleHistory,availability}=controls.current;
+  writeFileSync(dataFile+'.tmp',JSON.stringify({rooms:[...rooms],guests:[...guests],ruleHistory,availability,reports,controls:controls.current}),{mode:0o600});
   renameSync(dataFile+'.tmp',dataFile);
 }
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
-const rulesFor=game=>({...defaults(game),...ruleHistory[game]?.at(-1)?.rules});
-const access=game=>availability[game]||{enabled:true,public:true};
+const rulesFor=game=>({...defaults(game),...controls.current.ruleHistory[game]?.at(-1)?.rules});
+const access=game=>{
+  const row=controls.current.availability[game];
+  return {enabled:row?.enabled??true,public:row?.public??true,ranked:row?.ranked??row?.public??true};
+};
+const publicEnabled=game=>controls.allowed('publicMatching')&&access(game).enabled&&access(game).public;
 const seatName=(seat,i=0)=>seat?.name||'Seat '+(i+1);
 const botNames=['Aloo','Bunty','Chikki','Doodle','Elaichi','Fizz','Gappu','Halwa','Imli','Jaadu','Kaju','Ladoo','Momo','Nimbu','Oreo','Piku','Quack','Rascal','Samosa','Toffee','Ullu','Vada','Waffle','Xylo','Yoyo','Zuzu'];
 function addBot(room,automatic=false){
@@ -128,12 +172,11 @@ function fillBots(room){
 const openSeating=room=>room.lobby&&!room.seatingLocked;
 const autoFill=room=>room.autoFill!==false;
 const person=(id,name)=>({id,name,seen:Date.now(),pick:randomUUID()});
-const names=room=>room.seats.map(seatName);
 const current=room=>room.matches[room.game];
 const pokerDealDelay=5000;
 function syncDeal(room,g=current(room),now=Date.now()){
-  const ready=room.game==='poker'&&!room.lobby&&g?.phase==='result'&&!completed(g)&&
-    !room.pokerPaused&&!room.nextGame&&access('poker').enabled&&people(room).some(p=>!actingBot(p,now));
+  const ready=(!room.ranked||room.ranked.status==='playing')&&room.game==='poker'&&!room.lobby&&g?.phase==='result'&&!completed(g)&&
+    !room.pokerPaused&&!room.nextGame&&people(room).some(p=>!actingBot(p,now));
   return room.dealAt=ready?(room.dealAt??now+pokerDealDelay):null;
 }
 function checkGame(game,size){
@@ -145,6 +188,20 @@ function makeRoom(game,size,seats,mode){
   do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
   const room={code,game,size,seats,mode,matches:{},waiting:[],owner:seats[0]?.id,lobby:true,updated:Date.now(),nextBot:0};
   rooms.set(code,room);
+  return room;
+}
+function makeRankedTable(game,track,entries,level){
+  const seats=entries.map(({uid,name})=>({...person('rank:'+uid,name),uid}));
+  const room=makeRoom(game,formats[game].size,seats,'ranked');
+  room.ranked={id:randomUUID(),status:'playing',track,level,seedRatings:Object.fromEntries(entries.map(row=>[row.uid,row.rating]))};
+  if(track==='bot'){
+    fillBots(room);
+    room.seats.sort((a,b)=>a.bot===b.bot?0:a.bot?1:-1);
+    const offset=randomInt(room.size);
+    room.seats.push(...room.seats.splice(0,offset));
+  }
+  start(room);
+  save();
   return room;
 }
 function actingBot(seat,now=Date.now()){
@@ -165,6 +222,7 @@ function previousPokerReveal(room,hand,now){
 }
 function roomGameState(room,hand,seat,now){
   const state={...gameView(hand,seat),cardSerial:hand.cardSerial??0};
+  if(room.ranked&&room.ranked.status!=='playing')state.options={};
   const previous=previousPokerReveal(room,hand,now);
   if(!previous)return state;
   state.previousRevealed=shownPokerCards(previous,now);
@@ -185,8 +243,12 @@ function view(room,id){
   syncDeal(room,hand);
   const lobby=room.lobby||seat<0;
   return {code:room.code,game:room.game,size:room.size,mode:room.mode,lobby,roomLobby:room.lobby,handFinished:hand?.phase==='result',seat,
-    isHost:member===owner,hostName:owner?.name,adminSeat:room.seats.indexOf(owner),
-    pokerSettings:{...rulesFor('poker'),...room.pokerSettings},dealAt:room.dealAt,pokerPaused:Boolean(room.pokerPaused),
+    isHost:!room.ranked&&member===owner,hostName:owner?.name,adminSeat:room.seats.indexOf(owner),
+    ...(room.ranked?{ranked:{status:room.ranked.status,track:room.ranked.track,level:room.ranked.level,
+      nextAt:room.ranked.nextAt??null,turnUntil:room.ranked.turnUntil??null,
+      forfeited:room.ranked.forfeit??false,
+      result:room.ranked.changes?.filter(row=>row.uid===member.uid).map(({before,change,after,place,result})=>({before,change,after,place,result}))[0]??null}}:{}),
+    pokerSettings:{...(room.ranked?rankedRules('poker'):rulesFor('poker')),...room.pokerSettings},dealAt:room.dealAt,pokerPaused:Boolean(room.pokerPaused),
     autoFill:autoFill(room),seatingLocked:Boolean(room.seatingLocked),multi:Boolean(room.multi),
     nextGame:room.nextGame&&{game:room.nextGame.game,size:room.nextGame.size},
     handInProgress:!room.lobby&&hand?.phase!=='result',seats:room.seats.map((p,i)=>({name:seatName(p,i),bot:Boolean(p.bot),botNumber:p.botNumber??(p.bot?room.seats.slice(0,i+1).filter(s=>s.bot).length:undefined),
@@ -245,7 +307,8 @@ function start(room){
   const sameVariant=room.game!=='zhabbu'||Boolean(last?.config?.multi)===Boolean(room.multi);
   const updatedRules=room.game!=='mendhi'||Boolean(last?.maxTricks);
   const previous=last?.phase==='result'&&sameSeats&&sameVariant&&updatedRules?last:undefined;
-  const config=previous&&!previous.matchWinners.length?{...defaults(room.game),...previous.config}:rulesFor(room.game);
+  if(!access(room.game).enabled&&(!previous||previous.matchWinners.length))fail('New matches for this game are temporarily paused.',503);
+  const config=room.ranked?rankedRules(room.game):previous&&!previous.matchWinners.length?{...defaults(room.game),...previous.config}:rulesFor(room.game);
   room.previousRound=previous&&!previous.matchWinners.length?previous:null;
   room.pokerShowUntil=room.game==='poker'&&room.previousRound?Date.now()+8000:null;
   room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:
@@ -257,6 +320,7 @@ function start(room){
   }
   if(completed(current(room)))finishSessionMatch(room,current(room));
   room.lobby=false;room.dealAt=null;room.nextBot=Date.now()+650;room.checkedClaim=null;
+  if(room.ranked){room.ranked.nextAt=null;room.ranked.turn=null;}
 }
 function matchQueue(id){
   const entry=queues.get(id);
@@ -264,6 +328,7 @@ function matchQueue(id){
     const room=[...rooms.values()].find(r=>r.mode==='public'&&r.seats.some(p=>p.id===id)&&Date.now()-r.updated<90000);
     return room?view(room,id):{};
   }
+  if(!publicEnabled(entry.game)){queues.delete(id);return {};}
   const now=Date.now();
   entry.seen=now;
   const group=[...queues.entries()].filter(([,q])=>q.game===entry.game&&q.size===entry.size&&now-q.seen<15000).slice(0,entry.size);
@@ -278,8 +343,18 @@ function matchQueue(id){
   }
   return {queued:true,count:group.length,size:entry.size,allowBots:entry.allowBots};
 }
-function gameAPI(body){
-  const {id,action,game,size,code}=body;
+function gameAPI(body,req){
+  const {action,game,size,code}=body;
+  const rankedRoom=rooms.get(code)?.ranked;
+  const signed=rankedRoom?ranked.user(req):null;
+  const id=rankedRoom?'rank:'+signed?.uid:body.id;
+  if(rankedRoom){
+    if(!signed)fail('Sign in to resume your ranked table.',401);
+    if(!['join','get','move','pokerShow','pokerSession','leave','report'].includes(action))
+      fail('Ranked table settings are fixed.',403);
+    if(rankedRoom.status!=='playing'&&action==='move')
+      fail('This ranked match has ended.',409);
+  }
   if(action==='guest'){
     const name=typeof body.name==='string'?body.name.trim().slice(0,24):'';
     if(!name) fail('Enter a nickname.');
@@ -287,18 +362,19 @@ function gameAPI(body){
     guests.set(key,{name,seen:Date.now()});save();
     return {id:key,name};
   }
-  const guest=guests.get(id);
+  const guest=rankedRoom?signed:guests.get(id);
   if(!guest) fail('Enter your nickname first.',401);
   guest.seen=Date.now();
   if(action==='queue'){
     checkGame(game,size);
-    if(!access(game).public) fail('Public matching for this game is paused.',503);
+    if(!publicEnabled(game)) fail('Public matching for this game is paused.',503);
     queues.set(id,{game,size,allowBots:body.allowBots===true,since:Date.now(),seen:Date.now()});
     return matchQueue(id);
   }
   if(action==='status') return matchQueue(id);
   if(action==='cancel'){queues.delete(id);return {};}
   if(action==='create'||action==='solo'){
+    if(!controls.allowed(action==='solo'?'soloRooms':'privateRooms'))fail('New rooms of this type are temporarily paused.',503);
     const pending=action==='create'&&game==null&&size==null;
     if(!pending) checkGame(game,size);
     queues.delete(id);
@@ -313,6 +389,7 @@ function gameAPI(body){
   let member=room.seats[seat]||room.waiting?.find(p=>p.id===id);
   if(action==='join'){
     if(!member||member.left){
+      if(room.joinsLocked&&!member)fail('This table is closed to new guests.',403);
       if(room.mode!=='private'&&!member)fail('This table is private to its players.');
       queues.delete(id);
       if(member)delete member.left;
@@ -331,6 +408,7 @@ function gameAPI(body){
   if(action==='get') return view(room,id);
   if(action==='pokerSession') return {poker:pokerSessionView(room,member)};
   if(action==='chat'){
+    if(room.chatMuted||(room.mode==='public'&&!controls.allowed('publicReactions')))fail('Chat is paused at this table.',403);
     const message=typeof body.text==='string'?body.text.trim():'';
     if(room.mode!=='private'&&(room.mode!=='public'||!['Nice hand','One sec','Well played'].includes(message)))
       fail('Only quick reactions are available at public tables.',403);
@@ -357,6 +435,11 @@ function gameAPI(body){
   member.seen=Date.now();
   room.updated=Date.now();
   if(action==='leave'){
+    if(room.ranked){
+      if(room.ranked.status==='playing'){member.abandon=true;ranked.finish(room,current(room),seat);}
+      save();
+      return {};
+    }
     if(room.mode==='solo') rooms.delete(code);
     else if(seat<0) room.waiting=room.waiting.filter(p=>p!==member);
     else if(openSeating(room)) {
@@ -377,6 +460,7 @@ function gameAPI(body){
     pokerShow(hand,seat,body.choice);
   }else if(action==='move'){
     if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
+    if(room.ranked&&ranked.tick(room,g,Date.now())){save();fail('This ranked match has ended.',409);}
     if(trackResult(room,g,()=>tick(g))) {syncDeal(room,g);save();fail('The turn expired. Please use the current controls.');}
     const delay=applyMove(room,g,seat,body.move,body.value);
     if(body.move!=='checkFold')room.nextBot=Date.now()+delay;
@@ -458,63 +542,95 @@ function gameAPI(body){
   syncDeal(room);
   save();return view(room,id);
 }
-const digest=text=>createHash('sha256').update(text).digest();
-const adminCookie=req=>req.headers.cookie?.match(/(?:^|;\s*)patte_admin=([a-f0-9]{64})(?:;|$)/)?.[1];
-function adminAPI(req,res,body){
-  if(body.action==='login'){
-    if(!adminPassword) fail('Set PATTE_ADMIN_PASSWORD on the server to enable admin.',503);
-    const ip=req.socket.remoteAddress, now=Date.now();
-    const recent=(attempts.get(ip)||[]).filter(at=>now-at<60000);
-    if(recent.length>=8) fail('Too many attempts. Wait one minute.',429);
-    attempts.set(ip,[...recent,now]);
-    if(typeof body.password!=='string'||!timingSafeEqual(digest(body.password),digest(adminPassword))) fail('Incorrect password.',401);
-    const token=randomBytes(32).toString('hex');
-    admins.set(token,now+8*3600000);
-    const secure=process.env.NODE_ENV==='production'?'; Secure':'';
-    res.setHeader('Set-Cookie','patte_admin='+token+'; HttpOnly; SameSite=Strict; Path=/api/admin'+secure);
-    attempts.delete(ip);
-    return {ok:true};
-  }
-  const token=adminCookie(req);
-  if((admins.get(token)||0)<Date.now()) fail('Sign in as admin.',401);
-  if(body.action==='logout'){admins.delete(token);return {};}
-  if(body.action==='close'){
-    if(!rooms.delete(body.code)) fail('Table not found.',404);
-    save();return {};
-  }
-  if(body.action==='get') return {rules:Object.fromEntries(Object.keys(catalog).map(k=>[k,rulesFor(k)])),
+function adminSnapshot(){
+  const now=Date.now();
+  const listings=[...rooms.values()].map(room=>({code:room.code,game:room.game,players:room.seats.length,size:room.size,
+    humans:room.seats.filter(seat=>!seat.bot&&!seat.left&&!actingBot(seat,now)).length,
+    mode:room.mode,lobby:room.lobby,updated:room.updated,rankedStatus:room.ranked?.status??null,
+    joinsLocked:Boolean(room.joinsLocked),chatMuted:Boolean(room.chatMuted),messages:room.chat?.length??0}));
+  return {version,settings:controls.current.settings,announcement:controls.announcement(now),
+    setup:{storage:controls.storage,google:admin.google,ranked:Boolean(firebase),adConfigured:Boolean(commerceConfig.ads),
+      adServing:commerce.adsEnabled,billing:commerceConfig.billing?.mode??'off',salesConfigured:Boolean(commerceConfig.billing?.sales),salesOpen:commerce.salesEnabled},
+    counters:{...stats.snapshot(),rooms:listings.length,connected:listings.reduce((sum,row)=>sum+row.humans,0),
+      publicQueue:queues.size,rankedQueue:ranked.queued},
+    rules:Object.fromEntries(Object.keys(catalog).map(k=>[k,rulesFor(k)])),
+    games:Object.fromEntries(Object.entries(catalog).map(([key,{name,fields}])=>[key,{name,fields}])),
     availability:Object.fromEntries(Object.keys(catalog).map(k=>[k,access(k)])),
-    reports:reports.map(({key,code,reason})=>({key,code,reason})).reverse(),
-    history:Object.fromEntries(Object.entries(ruleHistory).map(([k,v])=>[k,v.length])),
-    rooms:[...rooms.values()].map(r=>({code:r.code,game:r.game,players:names(r).length,mode:r.mode,lobby:r.lobby}))};
-  const game=body.game;
-  if(body.action==='dismiss'){
-    const index=reports.findIndex(report=>report.key===body.key);
-    if(index>=0) reports.splice(index,1);
-    save();return {};
+    reports:reports.map(({key,code,reason,at,outcome})=>({key,code,reason,at,outcome:outcome??'open'})).reverse(),
+    history:Object.fromEntries(Object.entries(controls.current.ruleHistory).map(([k,v])=>[k,v.length])),
+    rooms:listings.sort((a,b)=>b.updated-a.updated).slice(0,200),audit:[...controls.current.audit].reverse()};
+}
+async function adminAPI(req,res,body){
+  admin.csrf(req);
+  const action=body.action;
+  if(action==='login')return admin.login(req,res,body);
+  const session=admin.user(req);
+  if(!session)fail('Sign in as admin.',401);
+  if(action==='logout')return admin.logout(req,res,session);
+  if(action==='get')return adminSnapshot();
+  const update=(label,detail,change)=>controls.update(session.actor,label,detail,change);
+  if(action==='setting'){
+    if(!Object.hasOwn(switches,body.key)||typeof body.enabled!=='boolean')fail('Choose a valid site setting.');
+    await update('Site setting',body.key+' '+(body.enabled?'enabled':'paused'),next=>{next.settings[body.key]=body.enabled;});
+  }else if(action==='announcement'){
+    const title=typeof body.title==='string'?body.title.trim():'', text=typeof body.text==='string'?body.text.trim():'';
+    if(title.length>80||text.length>280||(!title&&text)||![0,60,240,1440,10080].includes(body.minutes))fail('Choose a title, a short message and a valid duration.');
+    await update(title?'Published announcement':'Removed announcement',title,next=>{
+      next.announcement=title?{title,text,until:expiresOf(Date.now(),body.minutes)}:null;
+    });
+  }else if(['close','roomLock','roomMute','clearChat'].includes(action)){
+    const room=rooms.get(body.code);
+    if(!room)fail('Table not found.',404);
+    if(action==='close'&&room.ranked?.status==='pending')fail('This table is saving a ranked result. Try again after it settles.',409);
+    if(action==='roomLock'&&room.mode!=='private')fail('Only friend rooms accept new guests.');
+    if(['roomLock','roomMute'].includes(action)&&typeof body.enabled!=='boolean')fail('Choose a room setting.');
+    await update({close:'Closed table',roomLock:'Changed invite access',roomMute:'Changed chat access',clearChat:'Cleared table chat'}[action],
+      room.code+(['roomLock','roomMute'].includes(action)?body.enabled?' · restricted':' · open':''));
+    if(action==='close'){
+      if(room.ranked?.status==='playing')ranked.noContest(room);
+      else if(room.ranked?.status!=='pending')rooms.delete(room.code);
+    }else if(action==='roomLock')room.joinsLocked=body.enabled;
+    else if(action==='roomMute')room.chatMuted=body.enabled;
+    else room.chat=[];
+    save();
+  }else if(action==='reportStatus'||action==='dismiss'){
+    const report=reports.find(row=>row.key===body.key);
+    const outcome=action==='dismiss'?'dismissed':body.outcome;
+    if(!report)fail('Report not found.',404);
+    if(!['open','reviewed','dismissed'].includes(outcome))fail('Choose a report status.');
+    await update('Report '+outcome,report.code);
+    report.outcome=outcome;save();
+  }else{
+    const game=body.game;
+    if(!Object.hasOwn(catalog,game))fail('Choose a game.');
+    const name=catalog[game].name;
+    if(action==='availability'){
+      const {enabled,public:open,ranked:competitive=open}=body;
+      if([enabled,open,competitive].some(value=>typeof value!=='boolean'))fail('Choose valid settings.');
+      await update('Game availability',name,next=>{next.availability[game]={enabled,public:open,ranked:competitive};});
+    }else if(action==='restore'){
+      await update('Restored previous rules',name,next=>{next.ruleHistory[game]?.pop();});
+    }else if(action==='save'||action==='resetRules'){
+      const rules=action==='resetRules'?defaults(game):validatedRules(game,body.rules);
+      await update(action==='save'?'Saved rules':'Reset rules to defaults',name,next=>{
+        next.ruleHistory[game]=[...(next.ruleHistory[game]??[]).slice(1-ruleLimit),{rules,at:Date.now()}];
+      });
+    }else fail('Unknown admin action.');
+    return {rules:rulesFor(game)};
   }
-  if(!Object.hasOwn(catalog,game)) fail('Choose a game.');
-  if(body.action==='availability'){
-    if(typeof body.enabled!=='boolean'||typeof body.public!=='boolean') fail('Choose valid settings.');
-    availability[game]={enabled:body.enabled,public:body.public};
-    if(!body.enabled||!body.public) for(const [id,entry] of queues) if(entry.game===game) queues.delete(id);
-    save();return {};
-  }
-  if(body.action==='restore'){
-    ruleHistory[game]?.pop();save();return {rules:rulesFor(game)};
-  }
-  if(body.action!=='save') fail('Unknown admin action.');
-  const help=typeof body.rules?.help==='string'?body.rules.help.trim():'';
-  if(!help||help.length>2500) fail('Rulebook text must be 1 to 2,500 characters.');
-  const next={help};
+  return {};
+}
+function validatedRules(game,input){
+  const help=typeof input?.help==='string'?input.help.trim():'';
+  if(!help||help.length>2500)fail('Rulebook text must be 1 to 2,500 characters.');
+  const rules={help};
   for(const [key,field] of Object.entries(catalog[game].fields)){
-    const value=body.rules[key];
-    if(typeof field.value==='boolean'?typeof value!=='boolean':!Number.isInteger(value)||value<field.min||value>field.max) fail('Check '+field.label+'.');
-    next[key]=value;
+    const value=input[key];
+    if(typeof field.value==='boolean'?typeof value!=='boolean':!Number.isInteger(value)||value<field.min||value>field.max)fail('Check '+field.label+'.');
+    rules[key]=value;
   }
-  if(game==='poker')pokerConfig(next);
-  (ruleHistory[game]??=[]).push({rules:next,at:Date.now()});
-  save();return {rules:next};
+  if(game==='poker')pokerConfig(rules);
+  return rules;
 }
 setInterval(()=>{
   const now=Date.now();
@@ -524,6 +640,19 @@ setInterval(()=>{
     if(room.lobby)continue;
     const g=current(room);
     if(!g)continue;
+    if(room.ranked){
+      if(ranked.tick(room,g,now)){changed=true;continue;}
+      if(room.ranked.status!=='playing')continue;
+      if(g.phase==='result'){
+        room.ranked.nextAt??=now+5000;
+        if(now>=room.ranked.nextAt){start(room);changed=true;}
+        continue;
+      }
+      if(g.phase!=='challenge'&&!room.seats[g.turn].bot&&now-room.seats[g.turn].seen>=awayAfter){
+        if(g.key==='poker')g.deadline=Math.max(g.deadline,now+1000);
+        continue;
+      }
+    }
     if(g.key==='poker'&&g.phase==='result'){
       const before=room.dealAt;
       const nextDeal=syncDeal(room,g,now);
@@ -541,10 +670,10 @@ setInterval(()=>{
       if(g.phase==='challenge'){
         if(room.checkedClaim===g.moves) continue;
         room.checkedClaim=g.moves;
-        seat=room.seats.findIndex((p,i)=>i!==g.lastClaim.seat&&actingBot(p,now)&&botMove(g,i));
+        seat=room.seats.findIndex((p,i)=>i!==g.lastClaim.seat&&(room.ranked?p.bot&&rankedBotMove(g,i,room.ranked.level):actingBot(p,now)&&botMove(g,i)));
         if(seat>=0){applyMove(room,g,seat,'challenge');changed=true;room.nextBot=now+600;}
-      }else if(actingBot(room.seats[seat],now)){
-        const bot=botMove(g,seat);
+      }else if(room.ranked?room.seats[seat].bot:actingBot(room.seats[seat],now)){
+        const bot=room.ranked?rankedBotMove(g,seat,room.ranked.level):botMove(g,seat);
         if(bot){room.nextBot=now+applyMove(room,g,seat,...bot);syncDeal(room,g,now);changed=true;}
       }
     }catch(error){
@@ -552,30 +681,79 @@ setInterval(()=>{
       room.nextBot=now+5000;
     }
   }
+  ranked.sweep(now);
   for(const [id,q] of queues) if(now-q.seen>15000) queues.delete(id);
-  for(const [token,expiry] of admins) if(expiry<now) admins.delete(token);
+  admin.sweep(now);
   if(changed) save();
 },250).unref();
 const security={
   'Content-Security-Policy':"default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'
 };
-function send(res,status,body,type='application/json; charset=utf-8',cache='no-store'){
-  res.writeHead(status,{...security,'Content-Type':type,'Cache-Control':cache});
+const htmlText=value=>String(value).replace(/[&<>"']/g,character=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+function publicNotice(params){
+  if(params.has('room')||params.has('ranked'))return '';
+  const notice=controls.announcement(Date.now());
+  if(!notice)return '';
+  return '<aside class="site-announcement shell" id="site-announcement" aria-label="Patte announcement"'+
+    (notice.until?' data-expire="'+notice.until+'"':'')+'><strong>'+htmlText(notice.title)+'</strong>'+
+    (notice.text?'<p>'+htmlText(notice.text)+'</p>':'')+'</aside>';
+}
+function send(res,status,body,type='application/json; charset=utf-8',cache='no-store',page=''){
+  const headers={...security,'Content-Type':type,'Cache-Control':cache};
+  if(res.hasHeader('X-Robots-Tag'))headers['Referrer-Policy']='no-referrer';
+  if((page==='/ranked'||page===admin.routes?.page&&admin.google)&&firebase){
+    const firebaseOrigin='https://'+firebase.config.authDomain;
+    headers['Content-Security-Policy']+="; script-src 'self' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com "+firebaseOrigin+"; frame-src "+firebaseOrigin+" https://accounts.google.com https://apis.google.com";
+    headers['Cross-Origin-Opener-Policy']='same-origin-allow-popups';
+  }
+  if(page==='/learn'&&commerce.adsEnabled){
+    const google=" https://fundingchoicesmessages.google.com https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.googletagservices.com";
+    headers['Content-Security-Policy']+="; script-src 'self'"+google+" https://www.gstatic.com; connect-src 'self'"+google+
+      "; frame-src 'self'"+google+"; img-src 'self' data:"+google+"; style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'";
+    headers['Referrer-Policy']='strict-origin-when-cross-origin';
+  }
+  res.writeHead(status,headers);
   res.end(type.startsWith('application/json')?JSON.stringify(body):body);
 }
 const server=http.createServer(async(req,res)=>{
   try{
-    const path=new URL(req.url,'http://localhost').pathname;
+    const url=new URL(req.url,'http://localhost');
+    const path=url.pathname;
+    const adminAsset=adminAssets?.get(path), adminPost=path===admin.routes?.api;
+    if(adminAsset||adminPost){
+      if(!admin.hostMatches(req))fail('Not found.',404);
+      res.setHeader('X-Robots-Tag','noindex, nofollow');
+    }
     if(req.method==='GET'){
+      if(adminAsset){
+        const data=path===admin.routes.page?adminAsset.data.replaceAll('{{ASSET_BASE}}',admin.routes.page)
+          .replace('{{API}}',admin.routes.api).replace('{{GOOGLE}}',htmlText(JSON.stringify(admin.google?firebase.config:null))):adminAsset.data;
+        send(res,200,data,adminAsset.type,undefined,path);return;
+      }
       if(path==='/api/stats'){send(res,200,stats.snapshot());return;}
+      if(path==='/ads.txt'&&commerce.adsText){send(res,200,commerce.adsText,'text/plain; charset=utf-8');return;}
       if(path==='/'&&req.headers.accept?.includes('text/html')&&
         !/prefetch|prerender/i.test(req.headers['sec-purpose']||req.headers.purpose||''))stats.hit();
-      const asset=assets.get(path==='/admin'?'/':path);
+      const asset=assets.get(path);
       if(!asset) fail('Not found.',404);
-      send(res,200,asset.data,asset.type,asset.type==='image/webp'?'public, max-age=31536000, immutable':undefined);return;
+      let page=asset.data;
+      if(path==='/'||path==='/veranda')page=page.toString().replace('<!--site-announcement-->',()=>publicNotice(url.searchParams));
+      if(path==='/learn'||path==='/privacy'){
+        page=page.toString().replace('<!--support-->',commerceConfig.support?
+          '<a href="mailto:'+commerceConfig.support+'">'+commerceConfig.support+'</a>':'');
+      }
+      if(path==='/learn'&&!commerce.adsEnabled)page=page.replace('  <script type="module" src="/learn-ads.mjs"></script>\n','');
+      send(res,200,page,asset.type,asset.type==='image/webp'?'public, max-age=31536000, immutable':undefined,path);return;
     }
-    if(req.method!=='POST'||!['/api','/api/catalog','/api/admin'].includes(path)) fail('Not found.',404);
+    if(req.method==='POST'&&path==='/api/razorpay/webhook'){
+      if(!commerce.billingEnabled)fail('Not found.',404);
+      const chunks=[];
+      let size=0;
+      for await(const chunk of req){size+=chunk.length;if(size>65536)fail('Request too large.',413);chunks.push(chunk);}
+      send(res,200,await commerce.webhook(Buffer.concat(chunks),req.headers));return;
+    }
+    if(req.method!=='POST'||(!adminPost&&!['/api','/api/catalog','/api/ranked','/api/premium'].includes(path))) fail('Not found.',404);
     if(!req.headers['content-type']?.startsWith('application/json')) fail('Use JSON.',415);
     if(req.headers['sec-fetch-site']==='cross-site') fail('Cross-site request denied.',403);
     let data='';
@@ -584,7 +762,10 @@ const server=http.createServer(async(req,res)=>{
     try{body=JSON.parse(data);}catch{fail('Invalid JSON.');}
     if(!body||typeof body!=='object'||Array.isArray(body)) fail('Invalid request.');
     const result=path==='/api/catalog'?Object.fromEntries(Object.entries(catalog).map(([key,g])=>[key,{...g,rules:rulesFor(key).help,available:access(key).enabled}])):
-      path==='/api/admin'?adminAPI(req,res,body):gameAPI(body);
+      adminPost?await adminAPI(req,res,body):path==='/api/ranked'?await ranked.api(req,res,body):
+      path==='/api/premium'?await commerce.api(req,res,body):gameAPI(body,req);
+    if(path==='/api/ranked'&&(commerce.billingEnabled||commerceConfig.ads)&&['login','logout'].includes(body.action))
+      rememberBillingAccount(req,res,body.action==='login');
     send(res,200,result);
   }catch(error){
     if(!error.status) console.error(error.message);

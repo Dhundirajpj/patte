@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17372e">
+  <title>Patte Premium | Patte.in</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/membership.css">
+  <script type="module" src="/premium-client.mjs"></script>
+</head>
+<body class="club-page">
+  <header class="header"><div class="shell"><a class="wordmark" href="/">Patte<span>.in</span></a><a href="/">Back to games</a></div></header>
+  <main class="shell club-content">
+    <section class="club-hero">
+      <h1>Patte Premium</h1>
+      <p>Browse Patte’s card guides ad-free wherever you sign in.</p>
+    </section>
+    <section class="membership-panel" aria-labelledby="membership-title">
+      <h2 id="membership-title">Your membership</h2>
+      <p id="membership-sandbox" class="club-tag" hidden>Razorpay test mode</p>
+      <p id="membership-status" role="status" aria-live="polite">Checking membership availability…</p>
+      <div id="membership-details" hidden>
+        <p class="membership-price" id="membership-price"></p>
+        <p id="membership-renewal"></p>
+        <p id="membership-period"></p>
+      </div>
+      <div class="membership-actions">
+        <a class="button primary" id="membership-signin" href="/ranked?account=premium" hidden>Sign in to Patte</a>
+        <button class="button primary" type="button" id="membership-start" hidden>Continue to Razorpay</button>
+        <a class="button primary" id="membership-checkout" rel="noreferrer" hidden>Resume Razorpay checkout</a>
+        <button class="button" type="button" id="membership-refresh" hidden>Refresh billing status</button>
+        <a class="button" id="membership-receipt" target="_blank" rel="noopener noreferrer" hidden>View latest receipt</a>
+        <button class="button" type="button" id="membership-cancel" hidden>Cancel renewal</button>
+      </div>
+      <p id="membership-feedback" role="status" aria-live="polite"></p>
+      <p class="membership-note">Friend rooms are open to guests. All games, tables, and rankings are available without Premium.</p>
+    </section>
+    <dialog class="membership-dialog" id="cancel-renewal" aria-labelledby="cancel-title">
+      <h2 id="cancel-title">Cancel Premium renewal?</h2>
+      <p id="cancel-description">Your paid ad-free access continues through the end of its billing period.</p>
+      <form method="dialog" class="membership-actions">
+        <button class="button" value="keep" autofocus>Keep subscription</button>
+        <button class="button primary" value="cancel">Confirm cancellation</button>
+      </form>
+    </dialog>
+  </main>
+  <footer class="shell club-footer"><a href="/learn">Card guides</a><a href="/privacy">Privacy and billing</a><a id="membership-support" hidden>Billing support</a></footer>
+</body>
+</html>

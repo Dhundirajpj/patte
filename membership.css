@@ -1,0 +1,27 @@
+.club-page { background: #f3ebda; color: #20382d; }
+.club-page [hidden] { display: none !important; }
+.club-page .header a:not(.wordmark), .club-footer a { color: #234f3e; }
+.club-content { padding-block: 22px 42px; }
+.club-hero { padding: clamp(24px, 6vw, 64px); margin-bottom: 20px; border-radius: 12px; border: 1px solid #b79b61; background: #19392d; color: #fff5db; box-shadow: inset 0 0 0 7px #ead9b320; }
+.club-hero h1 { margin: 0; font: 500 clamp(2.4rem, 7vw, 4.5rem)/1.03 var(--serif); }
+.club-hero p { margin: 12px 0 0; color: #f0e4ca; }
+.card-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; }
+.card-guide article, .membership-panel, .membership-dialog { padding: clamp(16px, 3vw, 28px); border: 1px solid #cab98e; border-radius: 10px; background: #fff9eb; color: #20382d; }
+.card-guide h2, .membership-panel h2, .membership-dialog h2 { margin: 0; font: 600 1.55rem/1.2 var(--serif); }
+.card-guide p, .privacy-copy p { line-height: 1.55; }
+.guide-type, .club-tag { color: #62491f; font-size: .83rem; font-weight: 700; margin: 0 0 5px; }
+.membership-panel { max-width: 780px; }
+.membership-panel p { margin-block: 10px; }
+.membership-actions, .club-footer { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
+.membership-actions { margin-block: 16px; }
+.membership-price { color: #183f30; font: 650 clamp(1.65rem, 5vw, 2.45rem)/1.1 var(--serif); }
+.membership-note { color: #465b4e; font-size: .92rem; }
+#membership-feedback[data-error=true] { color: #902c26; }
+.membership-dialog { width: min(calc(100% - 28px), 500px); }
+.membership-dialog::backdrop { background: #112b22b5; }
+.privacy-copy h2:not(:first-child) { margin-top: 24px; }
+.club-footer { padding-bottom: 24px; }
+.club-footer button { font: inherit; background: none; border: 0; color: #234f3e; padding: 0; text-decoration: underline; cursor: pointer; }
+.guide-ad { margin: 38px auto 0; text-align: center; }
+.guide-ad p { margin: 0 0 6px; color: #485a50; font-size: .78rem; }
+#catalog-ad-slot .adsbygoogle { display: inline-block; width: 300px; height: 250px; }
