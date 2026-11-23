@@ -2052,3 +2052,44 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
   .table-fullscreen .game-poker .poker-pocket-stack .chip-group { --chip-size: 18px; }
   .table-fullscreen .game-poker > .poker-player-cards { padding-block: 1px 4px; }
 }
+
+.preview-slot { display: inline-grid; align-items: start; justify-items: center; }
+.preview-slot > * { grid-area: 1 / 1; }
+.preview-face { z-index: 1; display: inline-grid; }
+.hukum-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 5px 8px 7px;
+  border: 1px solid #c7a97680;
+  border-radius: 7px;
+  text-align: center;
+}
+.hukum-picker legend { margin-inline: auto; padding-inline: 6px; color: #fff1cc; font-size: .86rem; font-weight: 650; }
+.play-rail .hukum-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #233b30;
+  background: #fff6df;
+  border-color: #ceaf71;
+}
+.play-rail .hukum-choice:hover { background: #f0dbad; }
+.hukum-choice > [aria-hidden] { font: 1.38rem/1 Georgia, serif; }
+.hukum-choice:is(.suit-hearts,.suit-diamonds) > [aria-hidden] { color: #9a2735; }
+.four-color-deck .hukum-choice.suit-diamonds > [aria-hidden] { color: #1e5892; }
+.four-color-deck .hukum-choice.suit-clubs > [aria-hidden] { color: #216044; }
+.hukum-tip { margin: 0; color: #f7e4b0; font-size: .86rem; text-align: center; }
+
+.table-stage.game-saat[data-size="2"] .table-arena { min-height: clamp(288px, 37dvh, 340px); }
+.table-fullscreen .table-stage.game-saat[data-size="2"] .table-arena { min-height: 0; }
+.table-stage.game-saat:not(.mk-table) {
+  --hand-card: clamp(50px, min(6.8vw, 9.4dvh), 82px);
+}
+.table-stage.game-saat .saat-opponent { gap: 5px; }
+.table-stage.game-saat .saat-opponent .table-seat.opponent { padding-block: 5px; }
+.table-stage.game-saat .felt-hand { row-gap: 8px; }
+@media (max-width: 599px) {
+  .table-stage.game-saat:not(.mk-table) { --hand-card: clamp(42px, min(15vw, 8.8dvh), 64px); }
+  .table-stage.game-saat .felt-hand .cards { column-gap: 4px; }
+}

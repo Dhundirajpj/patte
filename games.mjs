@@ -418,7 +418,8 @@ export function options(g,seat) {
   if(g.phase==='draw') return {draw:g.discard.length?['stock','open']:['stock'],drop:true};
   return {discard:hand.filter(c=>c!==g.taken),show:hand.filter(c=>c!==g.taken)};
 }
-export function move(g,seat,action,value) {
+const badaamPassDelay=3000;
+export function move(g,seat,action,value,now=Date.now()) {
   if(g.key==='poker')return pokerMove(g,seat,action,value);
   if(g.key==='sixSafe')return sixMove(g,seat,action,value);
   const available=options(g,seat), allowed=available[action];
@@ -444,12 +445,14 @@ export function move(g,seat,action,value) {
     playTrick(g,give[0],give.slice(1));
   }else if(tricks.has(g.key)) playTrick(g,value);
   else if(g.key==='badaam'){
+    delete g.passAt;
     g.recentPlays=[...(g.recentPlays??[]),{seat,card:action==='play'?value:null}].slice(-6);
     if(action==='play'){
       g.hands[seat].splice(g.hands[seat].indexOf(value),1);g.layout.push(value);
       if(!g.hands[seat].length){finish(g,[seat],null,'Hand emptied',g.hands.map(h=>total(h.map(rank))));return;}
     }
     g.turn=step(g,seat);
+    if(options(g,g.turn).pass)g.passAt=now+badaamPassDelay;
   }else if(g.key==='bluff'){
     if(action==='challenge') bluffResolve(g,seat);
     else if(action==='pass'){
@@ -472,6 +475,10 @@ export function move(g,seat,action,value) {
 const availableSeats = available;
 export function tick(g,now=Date.now()){
   if(g?.key==='poker')return pokerTick(g,now);
+  if(g?.key==='badaam'&&options(g,g.turn).pass){
+    g.passAt??=now+badaamPassDelay;
+    if(now>=g.passAt){move(g,g.turn,'pass',undefined,now);return true;}
+  }
   if(g?.phase==='challenge'&&now>=g.deadline){bluffResolve(g);return true;}
   return false;
 }
@@ -482,7 +489,7 @@ export function gameView(g,seat){
   const history=key==='badaam'?g.history.map(({leftoverRanks,...entry})=>
     leftoverRanks?{...entry,yourRanks:leftoverRanks[seat]}:entry):g.history;
   return {key,phase,turn,dealer,points,matchWinners,handWinners,history,loser,notice,help:config.help,tableDeal:g.tableDeal,
-    ...(key==='badaam'?{recentPlays:g.recentPlays??[]}:{}),
+    ...(key==='badaam'?{recentPlays:g.recentPlays??[],passAt:g.passAt}:{}),
     ...(key==='mendhi'?{maxTricks:g.maxTricks??13}:{}),
     hand:key==='bhikar'?[]:g.hands[seat],counts:g.hands.map(h=>h.length),layout:g.layout,
     options:options(g,seat),center:key==='bluff'?[]:g.center.slice(-13),pileCount:g.center.length,

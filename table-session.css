@@ -219,3 +219,26 @@
   .match-sparks { display: none; }
   .mk-result-board { animation: none; }
 }
+
+.recap-jumps { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #d6c399; }
+.recap-jumps button {
+  padding: 6px 10px;
+  border: 1px solid #c8b68e;
+  border-radius: 6px;
+  background: #fff9eb;
+  color: #244539;
+  font-size: .82rem;
+  font-weight: 650;
+}
+.recap-jumps button:hover, .recap-jumps button:focus-visible { background: #e2eadb; }
+.recap-body :is(#recap-overview,#recap-by-game,#recap-poker) { scroll-margin-block: 4px; }
+.recap-games > li { display: block; }
+.recap-game { width: 100%; }
+.recap-game summary { padding: 4px 0; cursor: pointer; }
+.recap-game summary > span { margin-inline-start: 8px; color: #526156; font-size: .84rem; }
+.recap-game table th[scope="row"] { text-align: start; }
+.recap-game table :is(th,td) { white-space: nowrap; }
+.recap-total { grid-template-columns: repeat(4,minmax(0,1fr)); }
+@media (max-width: 420px) {
+  .recap-total { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

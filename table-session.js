@@ -7,9 +7,9 @@ const recapMatchCount=n=>tr(n===1?'{0} match':'{0} matches',recapNumber(n));
 
 function sessionButton(compact=false){
   const score=room?.sessionScore;
-  if(!score?.matches&&score?.pokerHands===undefined)return '';
+  if(!score?.matches&&!score?.hands&&score?.pokerHands===undefined)return '';
   const yours=score.players.find(player=>player.you)?.wins??0;
-  const summary=score.matches?recapWinCount(yours):recapPokerHands(score.pokerHands);
+  const summary=score.matches?recapWinCount(yours):score.hands?tr('{0} hands',recapNumber(score.hands)):recapPokerHands(score.pokerHands);
   return compact?
     '<button type="button" class="mk-session-link" data-action="sessionRecap">'+ui('Session')+
       ' <b>'+h(summary)+'</b></button>':
@@ -28,9 +28,20 @@ function recapGameWinners(score,key){
     .map(person=>person.name+' × '+recapNumber(person.games[key].wins)).join(' · ');
 }
 function recapGames(score){
-  return score.games.map(game=>'<li><span><strong>'+ui(catalog[game.key]?.name??game.key)+'</strong><small>'+
-      h(recapGameWinners(score,game.key)||say('No outright winner'))+
-      '</small></span><span>'+h(recapMatchCount(game.matches))+'</span></li>').join('');
+  return score.games.map(game=>{
+    const played=recapMatchCount(game.matches)+(game.hands?' · '+tr('{0} hands',recapNumber(game.hands)):'');
+    const rows=score.players.filter(person=>person.games[game.key]).map(person=>{
+      const stats=person.games[game.key];
+      return '<tr><th scope="row">'+h(person.name)+(person.you?' <small>'+t('you')+'</small>':'')+
+        (person.bot?' <small>'+t('Bot')+'</small>':'')+'</th><td>'+recapNumber(stats.played)+'</td><td>'+recapNumber(stats.wins)+'</td>'+
+        (game.hands?'<td>'+(stats.hands===undefined?'–':recapNumber(stats.hands))+'</td><td>'+
+          (stats.handsWon===undefined?'–':recapNumber(stats.handsWon))+'</td>':'')+'</tr>';
+    }).join('');
+    const headings=['Player','Matches','Wins',...(game.hands?['Hands','Hands won']:[])];
+    return '<li><details class="recap-game"><summary><strong>'+ui(catalog[game.key]?.name??game.key)+'</strong><span>'+h(played)+'</span></summary>'+
+      '<div class="recap-poker-scroll" tabindex="0" role="region" aria-label="'+h(recapGame(game.key))+'"><table><thead><tr>'+
+      headings.map(label=>'<th scope="col">'+t(label)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div></details></li>';
+  }).join('');
 }
 const recapPokerHands=n=>tr(n===1?'{0} poker hand':'{0} poker hands',recapNumber(n));
 const pokerNumber=(n,decimals=1,signed=false)=>new Intl.NumberFormat(language,{
@@ -125,22 +136,30 @@ function showSessionRecap(leave=false){
     '<h2 id="recap-title">'+ui('Table session')+'</h2></div>'+
     '<button type="button" data-recap="close" class="recap-close" aria-label="'+t('Close')+'" autofocus>×</button></header>';
   const stats='<div class="recap-total"><span><b>'+recapNumber(score.matches)+'</b>'+ui('Matches completed')+'</span><span><b>'+
+    recapNumber(score.hands||score.pokerHands||0)+'</b>'+ui('Hands played')+'</span><span><b>'+
     recapNumber(yours)+'</b>'+ui('Your wins')+'</span><span><b>'+recapNumber(score.draws)+'</b>'+ui('Tied matches')+'</span></div>';
-  const standings=score.matches?'<div class="recap-scores"><h3>'+ui('Standings')+'</h3><div class="recap-columns"><span>'+
-    ui('Player')+'</span><span>'+ui('Played')+'</span><span>'+ui('Wins')+'</span></div><ol>'+recapPlayers(score.players)+
-    '</ol><h3>'+ui('By game')+'</h3><ul class="recap-games">'+recapGames(score)+'</ul></div>':
-    '<p class="recap-empty">'+t('No matches finished at this table yet.')+'</p>';
+  const standings=score.players.length?'<section class="recap-scores" aria-labelledby="recap-standing"><h3 id="recap-standing">'+
+    ui('Session standings')+'</h3><div class="recap-columns"><span>'+ui('Player')+'</span><span>'+ui('Played')+'</span><span>'+ui('Wins')+
+    '</span></div><ol>'+recapPlayers(score.players)+'</ol></section>':
+    '<p class="recap-empty">'+t('No completed hands at this table yet.')+'</p>';
+  const games=score.games.length?'<section id="recap-by-game" class="recap-scores" tabindex="-1"><h3>'+ui('By game')+
+    '</h3><ul class="recap-games">'+recapGames(score)+'</ul></section>':'';
+  const navigation=games||hasPoker?'<nav class="recap-jumps" aria-label="'+t('Session sections')+'">'+
+    '<button type="button" data-recap="jump" data-section="recap-overview">'+ui('Overview')+'</button>'+
+    (games?'<button type="button" data-recap="jump" data-section="recap-by-game">'+ui('By game')+'</button>':'')+
+    (hasPoker?'<button type="button" data-recap="jump" data-section="recap-poker">'+ui('Poker stats')+'</button>':'')+'</nav>':'';
   const leader=leaders.length?'<div class="recap-leader"><span aria-hidden="true">✧</span><div><small>'+leaderText+'</small><strong>'+
     leaders.map(person=>h(person.name)).join(' · ')+'</strong></div></div>':'';
-  const exportActions=score.matches||score.pokerHands?'<div class="recap-exports">'+
+  const exportActions=score.matches||score.hands||score.pokerHands?'<div class="recap-exports">'+
     (navigator.clipboard?.write&&window.ClipboardItem?'<button data-recap="copy" type="button">'+ui('Copy image')+'</button>':'')+
     (navigator.share?'<button data-recap="share" type="button">'+ui('Share image')+'</button>':'')+
     '<button data-recap="download" type="button">'+ui('Download PNG')+'</button></div>':'';
-  const poker=hasPoker?'<section class="recap-poker" aria-labelledby="recap-poker-title"><h3 id="recap-poker-title">'+ui('Poker session stats')+
+  const poker=hasPoker?'<section class="recap-poker" id="recap-poker" tabindex="-1" aria-labelledby="recap-poker-title"><h3 id="recap-poker-title">'+ui('Poker session stats')+
     '</h3><div class="recap-poker-report" aria-busy="true"><p class="recap-poker-note" role="status">'+t('Loading poker stats…')+'</p></div></section>':'';
   const forfeiting=leave&&room.ranked?.status==='playing';
   const notice=forfeiting?'<p class="recap-empty">'+t('Leaving now forfeits this ranked match.')+'</p>':'';
-  recapDialog.innerHTML=header+'<div class="recap-body">'+stats+leader+poker+standings+'</div><footer class="recap-footer">'+exportActions+
+  recapDialog.innerHTML=header+navigation+'<div class="recap-body"><div id="recap-overview" tabindex="-1">'+stats+leader+standings+
+    '</div>'+games+poker+'</div><footer class="recap-footer">'+exportActions+
     notice+'<p class="recap-feedback" role="status" hidden></p><div class="recap-nav">'+
     (leave?'<button data-recap="close" type="button">'+ui('Keep playing')+'</button>'+
       '<button data-recap="leave" type="button" class="recap-primary">'+ui(forfeiting?'Forfeit & leave':'Leave & browse games')+'</button>':
@@ -153,7 +172,7 @@ function showSessionRecap(leave=false){
     reportNode.innerHTML='<p class="recap-poker-note" role="status">'+t('Couldn’t load poker stats. Reopen the recap to try again.')+'</p>';
     return null;
   }).finally(()=>reportNode.removeAttribute('aria-busy')):Promise.resolve(null);
-  recapImage=score.matches||score.pokerHands?pokerReport.then(poker=>score.matches||poker?.hands?drawSessionImage(score,leaders,poker):null):null;
+  recapImage=score.matches||score.hands||score.pokerHands?pokerReport.then(poker=>score.matches||score.hands||poker?.hands?drawSessionImage(score,leaders,poker):null):null;
   recapDialog.showModal();
 }
 function drawSessionImage(score,leaders,poker){
@@ -246,6 +265,11 @@ async function handleRecap(event){
   if(!button||button.disabled)return;
   const action=button.dataset.recap;
   if(action==='close'){recapDialog.close();return;}
+  if(action==='jump'){
+    const target=recapDialog.querySelector('#'+button.dataset.section);
+    if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'start'});}
+    return;
+  }
   if(action==='leave'&&recapLeave){await leaveSession();return;}
   const status=recapDialog.querySelector('.recap-feedback');
   const message=text=>{status.hidden=false;status.textContent=say(text);};

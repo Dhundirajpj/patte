@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#17372e">
+  <title>Patte.in | Your account</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/account.css">
+  <script type="module" src="/profile-client.mjs"></script>
+</head>
+<body class="account-page">
+  <header class="header"><div class="shell">
+    <a class="wordmark" href="/">Patte<span>.in</span></a>
+    <nav class="header-tools" aria-label="Main navigation"><a href="/">Play lobby</a><a href="/ranked">Rankings</a></nav>
+  </div></header>
+  <main class="shell account-main">
+    <header class="account-intro"><h1 id="account-title">Your Patte account</h1><p id="account-intro">Loading your account…</p></header>
+    <p id="account-message" class="account-message" role="status" hidden></p>
+    <section class="account-panel account-signin" id="signin" hidden aria-labelledby="signin-title">
+      <h2 id="signin-title">Sign in</h2>
+      <button class="button primary" id="google" type="button">Continue with Google</button>
+      <form id="credentials">
+        <label>Email address<input type="email" name="email" autocomplete="email" required></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+        <div class="account-actions">
+          <button class="button" name="mode" value="login">Sign in with email</button>
+          <button class="button" name="mode" value="register">Create account</button>
+        </div>
+        <button class="account-text-button" type="button" id="reset">Forgot password?</button>
+      </form>
+      <div id="verification" hidden>
+        <p>Check your inbox for your verification link.</p>
+        <div class="account-actions">
+          <button class="button primary" id="verify-again" type="button">I verified my email</button>
+          <button class="button" id="resend" type="button">Resend link</button>
+          <button class="account-text-button" id="switch-account" type="button">Use another account</button>
+        </div>
+      </div>
+      <p class="account-muted">Friends can still play in private rooms as guests.</p>
+    </section>
+    <div class="account-grid" id="account-settings" hidden>
+      <section class="account-panel" aria-labelledby="public-profile">
+        <h2 id="public-profile">Public profile</h2>
+        <form id="profile-form">
+          <label>Public name<input name="name" autocomplete="nickname" minlength="2" maxlength="24" required></label>
+          <div class="account-fields">
+            <label>Country<select class="countries" name="country"></select></label>
+            <label>State or region<input name="state" maxlength="40" autocomplete="address-level1"></label>
+          </div>
+          <label class="account-checkbox"><input type="checkbox" name="listed"> Show my region on leaderboards</label>
+          <div class="account-actions"><button class="button primary">Save profile</button><a class="button" id="return-to-play" href="/">Back to play</a></div>
+        </form>
+      </section>
+      <section class="account-panel account-plan" aria-labelledby="membership-title">
+        <h2 id="membership-title">Membership</h2>
+        <p class="account-plan-name" id="plan-name">Checking plan…</p>
+        <dl><div><dt>Status</dt><dd id="plan-status">–</dd></div><div><dt>Valid through</dt><dd id="plan-validity">–</dd></div></dl>
+        <button class="button" id="upgrade" type="button">Upgrade plan</button>
+        <p id="upgrade-info" class="account-muted" role="status" hidden>Plan upgrades are coming later.</p>
+      </section>
+      <section class="account-panel account-security" aria-labelledby="login-title">
+        <h2 id="login-title">Sign-in details</h2>
+        <dl><div><dt>Email address</dt><dd id="login-email">–</dd></div><div><dt>Sign-in method</dt><dd id="login-method">–</dd></div></dl>
+        <div id="password-account" hidden>
+          <details><summary>Change email address</summary>
+            <form id="change-email">
+              <label>New email address<input type="email" name="newEmail" autocomplete="email" required></label>
+              <label>Current password<input type="password" name="password" autocomplete="current-password" required></label>
+              <button class="button" type="submit">Send verification link</button>
+            </form>
+          </details>
+          <button class="account-text-button" id="change-password" type="button">Email me a password reset link</button>
+        </div>
+        <p class="account-muted" id="google-account" hidden>Manage your Google email and password in your Google Account.</p>
+        <p id="account-action-feedback" role="status" hidden></p>
+        <button class="button account-signout" id="signout" type="button">Sign out</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

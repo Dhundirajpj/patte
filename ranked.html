@@ -10,7 +10,7 @@
   <script type="module" src="/ranked-client.mjs"></script>
 </head>
 <body class="rankings">
-  <header class="header"><div class="shell"><a class="wordmark" href="/">Patte<span>.in</span></a><a class="rank-back" href="/">Back to games</a></div></header>
+  <header class="header"><div class="shell"><a class="wordmark" href="/">Patte<span>.in</span></a><div class="header-tools"><a class="rank-back" href="/">Play lobby</a><!--site-account--></div></div></header>
   <main class="shell rank-main">
     <section class="rank-hero" aria-labelledby="rank-title">
       <div><h1 id="rank-title">Patte Rankings</h1><p>Find your next opponent. See how your game is changing.</p></div>
@@ -20,35 +20,8 @@
     <div class="rank-layout">
       <aside class="rank-side" id="account" aria-label="Ranked account">
         <section class="rank-panel" id="signin" hidden>
-          <h2>Sign in to play ranked</h2>
-          <button class="button primary" type="button" id="google">Continue with Google</button>
-          <form id="credentials">
-            <label>Email <input type="email" name="email" autocomplete="email" required></label>
-            <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-            <div class="rank-actions">
-              <button class="button" name="mode" value="login">Sign in</button>
-              <button class="button" name="mode" value="register">Create account</button>
-              <button type="button" class="rank-link" id="reset">Reset password</button>
-            </div>
-          </form>
-          <div class="rank-actions" id="verification" hidden>
-            <button class="button" id="verify-again" type="button">I verified my email</button>
-            <button class="rank-link" id="resend" type="button">Resend verification</button>
-            <button class="rank-link" id="switch-account" type="button">Use another account</button>
-          </div>
-          <p class="rank-help">Friend rooms are open to guests.</p>
+          <a class="button primary" id="signin-link" href="/profile?next=ranked">Sign in to play ranked</a>
         </section>
-        <details class="rank-panel" id="profile" hidden>
-          <summary id="profile-label">Your ranked profile</summary>
-          <form id="profile-form">
-            <label>Public name <input name="name" autocomplete="nickname" minlength="2" maxlength="24" required></label>
-            <label>Country <select name="country" class="countries"></select></label>
-            <label>State or region <input name="state" maxlength="40" autocomplete="address-level1" list="states"></label>
-            <datalist id="states"><option>Maharashtra</option><option>Karnataka</option><option>Delhi</option><option>Tamil Nadu</option><option>Gujarat</option><option>Kerala</option><option>Telangana</option><option>West Bengal</option><option>Rajasthan</option><option>Uttar Pradesh</option></datalist>
-            <label class="rank-checkbox"><input type="checkbox" name="listed"> Show my selected region on leaderboards</label>
-            <div class="rank-actions"><button class="button primary">Save profile</button><button class="rank-link" id="signout" type="button">Sign out</button></div>
-          </form>
-        </details>
         <section class="rank-panel rank-play">
           <h2>Find a ranked table</h2>
           <label>Game <select id="rank-game"></select></label>
@@ -94,6 +67,7 @@
         </section>
       </div>
     </div>
+      <datalist id="states"><option>Maharashtra</option><option>Karnataka</option><option>Delhi</option><option>Tamil Nadu</option><option>Gujarat</option><option>Kerala</option><option>Telangana</option><option>West Bengal</option><option>Rajasthan</option><option>Uttar Pradesh</option></datalist>
   </main>
 </body>
 </html>

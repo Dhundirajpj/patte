@@ -1,0 +1,79 @@
+.account-page { background: #f1ebdc; }
+.account-main { padding-block: 25px 42px; max-width: 1040px; }
+.account-intro { margin-bottom: 18px; border-bottom: 1px solid #cbb78d; padding: 3px 0 18px; }
+.account-intro h1 { margin: 0; font: 400 clamp(40px, 6vw, 66px)/1.06 var(--serif); overflow-wrap: anywhere; }
+.account-intro p { margin: 7px 0 0; color: #4a5d51; }
+.account-page .header-tools a { color: #244739; font-weight: 650; text-underline-offset: 3px; }
+.account-grid { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); gap: 14px; }
+.account-grid[hidden] { display: none; }
+.account-panel { padding: clamp(15px, 2.4vw, 23px); background: #fff9ec; border: 1px solid #d6c6a0; border-radius: 11px; min-width: 0; }
+.account-panel h2 { margin: 0 0 14px; font: 400 1.9rem/1.1 var(--serif); }
+.account-panel form, .account-panel form label { display: grid; gap: 6px; }
+.account-panel form { gap: 12px; }
+.account-panel form label { min-width: 0; font-weight: 650; }
+.account-panel form label :is(input,select):not([type="checkbox"]) { width: 100%; min-width: 0; font-size: 1rem; }
+.account-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.account-panel form .account-checkbox { display: flex; align-items: start; font-size: .87rem; font-weight: 550; }
+.account-checkbox input { min-height: auto; accent-color: #214d3c; }
+.account-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.account-text-button { justify-self: start; background: none; border: 0; padding: 6px 0; color: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+.account-plan { background: radial-gradient(ellipse at 10% 5%, #315a46, #15382d 72%); color: #fff5dc; border-color: #bfa36b; }
+.account-plan-name { font: 400 2.5rem/1.04 var(--serif); color: #f2d497; margin: 0 0 10px; }
+.account-panel dl { margin: 8px 0 15px; }
+.account-panel dl > div { display: flex; justify-content: space-between; gap: 9px; padding-block: 7px; border-bottom: 1px solid #b69e6970; }
+.account-panel dd { margin: 0; text-align: end; font-weight: 650; overflow-wrap: anywhere; min-width: 0; }
+.account-plan .button { color: #21392f; background: #eccd91; border-color: #d4b371; }
+.account-security { grid-column: 1/-1; }
+.account-security details { margin-bottom: 7px; }
+.account-security details form { max-width: 430px; margin-block: 8px; }
+.account-security details form .button { justify-self: start; }
+.account-signout { margin-top: 10px; }
+.account-signin { max-width: 560px; }
+.account-signin #google { margin-bottom: 14px; }
+.account-muted { font-size: .875rem; line-height: 1.4; }
+.account-message { padding: 10px 13px; background: #e3ebdb; color: #1e4837; border-radius: 7px; margin: 0 0 12px; }
+.account-message[data-error="true"], #account-action-feedback[data-error="true"] { color: #8d3429; }
+@media (max-width: 650px) {
+  .account-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.player-lobby { padding-block: clamp(10px, 3vw, 34px) 12px; }
+.player-welcome { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 9px 20px; padding-bottom: 15px; margin-bottom: 14px; border-bottom: 1px solid #ceb991; }
+.player-welcome h1 { margin: 0; font: 400 clamp(36px, 5.9vw, 70px)/1.04 var(--serif); overflow-wrap: anywhere; }
+.player-welcome p { margin: 9px 0 0; color: #4f6559; }
+.player-lanes { display: grid; grid-template-columns: minmax(0, 1.26fr) minmax(0, .88fr) minmax(0, 1.12fr); gap: 12px; }
+.player-lane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 10px;
+  padding: clamp(15px, 2.25vw, 26px);
+  border-radius: 11px;
+  border: 1px solid #d6c5a0;
+  background: #fff9ed;
+}
+.player-lane h2 { margin: 0; font: 400 clamp(27px, 3.35vw, 39px)/1.04 var(--serif); }
+.player-lane p { margin: 0 0 1px; }
+.player-lane .field { width: 100%; }
+.player-lane :is(select,input) { width: 100%; min-width: 0; }
+.player-ranked {
+  border-color: #a98e58;
+  color: #fff2d7;
+  background: radial-gradient(ellipse at 12% 4%, #345a48, transparent 73%),
+    repeating-linear-gradient(132deg,#f3eac507 0 1px,transparent 1px 5px), #173b2f;
+}
+.player-ranked :is(p,.field) { color: #f1e2c1; }
+.player-ranked .player-gold { color: #213b30; background: #efd297; border-color: #d1b071; }
+.player-friends form { display: flex; align-items: end; flex-wrap: wrap; gap: 6px; width: 100%; }
+.player-friends form .field { flex: 1 1 8rem; width: auto; }
+.player-friends form .button { flex: 0 0 auto; }
+.player-lobby + .card-cabinet { margin-top: 18px; }
+@media (max-width: 740px) {
+  .player-lanes { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .player-friends { grid-column: 1 / -1; }
+}
+@media (max-width: 470px) {
+  .player-lanes { grid-template-columns: minmax(0,1fr); }
+}
+.player-solo-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(56px,.38fr); gap: 6px; width: 100%; }

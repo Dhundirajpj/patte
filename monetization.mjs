@@ -195,6 +195,14 @@ export function createMonetization({config,store,user,provider=config.billing?ra
 
   async function api(req,res,body){
     if(body.action==='ads')return adConfig(req);
+    if(body.action==='membership'){
+      const session=user(req);
+      if(!session)throw billingError('Sign in to view your current plan.',401);
+      const account=ratingId(session.uid);
+      throttle(account);
+      const row=(await store.get(liveAccount(account)))?.data;
+      return {premium:paid(row,now()),paidUntil:row?.paidUntil??0,cancelAt:row?.cancelAt??0};
+    }
     if(!billing)return {available:false,support};
     const session=user(req);
     if(!session){
