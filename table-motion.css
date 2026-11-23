@@ -100,3 +100,14 @@
 @media (prefers-reduced-motion: reduce) {
   .table-stage *, .table-stage *::before, .table-stage *::after { animation: none !important; transition: none !important; }
 }
+
+/* Settlement faces and their empty slots share the same footprint. */
+.table-stage.game-sixSafe .board-reset .preview-face .flip-card {
+  width: var(--number-card);
+  height: auto;
+  aspect-ratio: 5 / 7;
+}
+.table-stage.game-sixSafe .table-center .board-reset .preview-slot .card-slot,
+.table-stage.game-sixSafe .table-center .board-reset .board-slot-row > .card-slot {
+  width: var(--number-card);
+}

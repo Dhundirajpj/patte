@@ -368,7 +368,7 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
       sessions.set(token,{uid:identity.uid,name:profile.name,until:now()+ttl,token});
       if(session)sessions.delete(session.token);
       cookie(req,res,token,ttl/1000);
-      return {profile,...status(identity.uid)};
+      return {profile,accountId:identity.uid,...status(identity.uid)};
     }
     if(body.action==='leaderboard')return scoreboard(body,uid);
     if(!uid)fail('Sign in to play ranked.',401);
@@ -379,7 +379,7 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
       return {};
     }
     switch(body.action){
-      case 'me':useStorage();return {profile:publicProfile((await store.get(profilePath(uid)))?.data),...status(uid)};
+      case 'me':useStorage();return {accountId:uid,profile:publicProfile((await store.get(profilePath(uid)))?.data),...status(uid)};
       case 'profile':{
         const profile=await profileUpdate(uid,body);
         for(const account of sessions.values())if(account.uid===uid)account.name=profile.name;
@@ -401,5 +401,9 @@ export function createRanked({config,store,verify,rooms,makeTable,isEnabled,now=
   function clearPaused(){
     for(const [uid,row] of queue)if(!isEnabled(row.game))clearSearch(uid);
   }
-  return {api,user,finish,noContest,tick:tickRanked,sweep,clearPaused,get queued(){return queue.size;}};
+  function resumeCode(uid){
+    const room=activeTable(uid);
+    return room?.seats.some(seat=>seat.uid===uid&&!seat.abandon)?room.code:null;
+  }
+  return {api,user,finish,noContest,tick:tickRanked,sweep,clearPaused,resumeCode,get queued(){return queue.size;}};
 }

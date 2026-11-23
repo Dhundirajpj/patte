@@ -1,5 +1,7 @@
 const app=document.querySelector('#app'), feedback=document.querySelector('#feedback');
 const verandaPrototype=location.pathname==='/veranda';
+const signedPlayer=document.getElementById('site-player');
+const publicName=signedPlayer?.dataset.name??'';
 const tableSession=verandaPrototype?'patteVerandaTable':'patteTable';
 const invite=new URLSearchParams(location.search).get('room')?.toUpperCase();
 const rankedCode=new URLSearchParams(location.search).get('ranked')?.toUpperCase();
@@ -62,8 +64,8 @@ languagePicker?.addEventListener('change',()=>{
   if(Object.keys(catalog).length)render();
 });
 updateLanguageHeader();
-let id=localStorage.patteId, name=localStorage.patteName||'', catalog={}, room=null, queue=null;
-let game='saat',size=2,catalogSeats=0,allowBots=false,locked=false,version=0,selected=[],claimRank=null;
+let id=localStorage.patteId, name=publicName||localStorage.patteName||'', catalog={}, room=null, queue=null;
+let soloChoice, game='saat',size=2,catalogSeats=0,allowBots=false,locked=false,version=0,selected=[],claimRank=null;
 let stacksInBB=localStorage.pattePokerUnits==='bb';
 let tablePicks=null, multiZhabbu=null, zhabbuKeep=null;
 let rummyGroups=[], groupPicked=[], arranging=false, classifyRummyGroup;
@@ -350,7 +352,7 @@ function home(){
   const invited=invite&&!suppressInvite;
   const gameShortcuts=['saat','badaam','sixSafe'].filter(key=>catalog[key]&&catalog[key].available!==false).map(key=>
     '<button type="button" class="veranda-mini" data-action="game" data-game="'+key+'"><span aria-hidden="true">'+coverSuits[key]+'</span>'+ui(catalog[key].name)+'</button>').join('');
-  app.innerHTML='<section class="hero veranda-hero" aria-labelledby="veranda-title">'+
+  const guestHome='<section class="hero veranda-hero" aria-labelledby="veranda-title">'+
     '<picture class="veranda-picture"><source media="(max-width: 640px)" srcset="/veranda-small-v2.10.0.webp"><img src="/veranda-v2.10.0.webp" alt="" width="1440" height="960" fetchpriority="high" decoding="async"></picture>'+
     '<div class="veranda-entry"><h1 id="veranda-title">'+ui('Cards on the veranda.')+'</h1><p>'+t('Play Indian card games and more with friends.')+'</p>'+
     '<div class="veranda-entry-fields"><label class="field" for="nickname">'+ui('Your nickname')+
@@ -361,7 +363,8 @@ function home(){
       '<input id="join-code" maxlength="8" autocapitalize="characters" spellcheck="false" value="'+(invited?h(invite):'')+'" placeholder="'+t('8-character code')+'"></label>'+
       '<button class="button">'+ui('Join room')+'</button></form></div></div>'+
     '<details class="veranda-deck" id="veranda-deck"><summary class="button"><span aria-hidden="true">♠</span>'+ui('Browse games')+'</summary>'+
-    '<div class="veranda-fan">'+gameShortcuts+'<a href="#games">'+ui('View all games')+' <span aria-hidden="true">↓</span></a></div></details></section>'+
+    '<div class="veranda-fan">'+gameShortcuts+'<a href="#games">'+ui('View all games')+' <span aria-hidden="true">↓</span></a></div></details></section>';
+  app.innerHTML=(signedPlayer?playerLobby(active,invited):guestHome)+
     '<section id="games" class="card-cabinet"><div class="catalog-heading"><h2 class="section-title">'+ui('Choose your game.')+'</h2></div>'+
     playerFilters(games.length)+'<div class="catalog">'+tiles+'</div></section>'+
     '<section id="selection" class="panel selection cabinet-selection" tabindex="-1"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+
@@ -369,6 +372,40 @@ function home(){
     button('Find public table','queue')+'<a class="button" href="/ranked?game='+game+'">Ranked play</a><a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div><label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>'+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
     '</section>'+rulebook();
+}
+function playerLobby(active,invited){
+  const accessible=Object.entries(catalog).filter(([,entry])=>entry.available!==false);
+  const chosen=active.available!==false?game:accessible[0]?.[0];
+  const rankedGames=accessible.filter(([,entry])=>entry.rankedAvailable!==false);
+  const preferred=localStorage.getItem('patte-ranked-game')||chosen;
+  const rankedChoice=rankedGames.some(([key])=>key===preferred)?preferred:rankedGames[0]?.[0];
+  const optionsFor=(current,entries=accessible)=>entries.map(([key,entry])=>'<option value="'+key+'"'+(key===current?' selected':'')+'>'+h(entry.name)+'</option>').join('');
+  const soloGame=accessible.some(([key])=>key===soloChoice)?soloChoice:chosen;
+  const soloSizes=(catalog[soloGame]?.sizes??[]).map(count=>'<option value="'+count+'">'+count+'</option>').join('');
+  const rankedLink=publicName?'/ranked'+(rankedChoice?'?game='+rankedChoice+'&amp;play=1':''):'/profile';
+  const rankedResume=/^[0-9A-F]{8}$/.test(signedPlayer.dataset.ranked??'')?
+    '<a class="button player-gold" href="/?ranked='+signedPlayer.dataset.ranked+'">'+ui('Resume ranked match')+'</a>':'';
+  const nameField=publicName?'':'<label class="field">'+ui('Your nickname')+
+    '<input id="nickname" maxlength="24" autocomplete="nickname" value="'+h(name)+'"></label>';
+  return '<section class="player-lobby" aria-labelledby="player-lobby-title"><header class="player-welcome"><div>'+
+    '<h1 id="player-lobby-title">'+(publicName?h(say('Welcome back'))+', '+h(publicName):ui('Play lobby'))+'</h1>'+
+    '<p>'+ui('Choose a game and how you want to play.')+'</p></div></header>'+
+    '<div class="player-lanes"><section class="player-lane player-ranked"><h2>'+ui('Ranked play')+'</h2>'+
+    '<p>'+ui('Find an opponent and play for rating.')+'</p><label class="field">'+ui('Game')+
+    '<select id="ranked-choice"'+(rankedChoice?'':' disabled')+'>'+optionsFor(rankedChoice,rankedGames)+'</select></label>'+
+    '<a class="button player-gold" id="lobby-ranked" href="'+rankedLink+'">'+
+    ui(publicName?(rankedChoice?'Find ranked table':'View rankings'):'Complete your profile')+'</a>'+
+    rankedResume+'</section>'+
+    '<section class="player-lane"><h2>'+ui('Play solo')+'</h2><p>'+ui('Practise with bots at your own pace.')+'</p>'+
+    '<div class="player-solo-fields"><label class="field">'+ui('Game')+'<select id="solo-choice"'+(soloGame?'':' disabled')+'>'+
+    optionsFor(soloGame)+'</select></label><label class="field">'+ui('Seats')+'<select id="solo-size"'+(soloGame?'':' disabled')+'>'+
+    soloSizes+'</select></label></div>'+button('Play with bots','quickSolo','',soloGame?'':'disabled')+'</section>'+
+    '<section class="player-lane player-friends"><h2>'+ui('Play with friends')+'</h2><p>'+ui('Create a private room or join with an invite code.')+'</p>'+
+    nameField+(invited?button('Join invited table','invite','primary'):resume?button('Resume table','resume','primary'):'')+
+    button('Create private room','create')+
+    '<form id="join-form"><label class="field" for="join-code">'+ui('Room code')+
+    '<input id="join-code" required maxlength="8" autocapitalize="characters" spellcheck="false" value="'+(invited?h(invite):'')+'" placeholder="'+t('8-character code')+'"></label>'+
+    '<button class="button">'+ui('Join room')+'</button></form></section></div></section>';
 }
 function inviteCard(){
   return '<details id="room-invite" class="room-invite"><summary class="button">'+ui('Invite friends')+'</summary>'+
@@ -566,9 +603,22 @@ const emptyCardSlot=()=>'<span class="card-slot empty-card-slot" aria-hidden="tr
 function tableStatus(status){
   return '<p class="table-board-status" aria-hidden="true">'+status+'</p>';
 }
-function clearedBoard(status){
-  return '<div class="board-reset" data-board-cleared><div class="board-slot-row">'+
-    emptyCardSlot().repeat(2)+'</div>'+tableStatus(status)+'</div>';
+function previewSlot(visible,until){
+  return '<span class="preview-slot" data-preview-until="'+until+'">'+emptyCardSlot()+
+    '<span class="preview-face">'+visible+'</span></span>';
+}
+function settledCards(game){
+  if(game.key==='sixSafe')return game.lastDraw?[numberCard(game.lastDraw.card)]:[];
+  if(game.key==='badaam')return (game.recentPlays??[]).filter(play=>play.card).slice(-2).map(play=>card(play.card));
+  if(game.key==='rummy')return game.discard?[card(game.discard)]:[];
+  if(game.key==='bhikar')return (game.last?.cards??[]).slice(0,2).map(value=>card(value));
+  if(game.key==='bluff')return (game.challengeResult?.cards??[]).slice(0,2).map(value=>card(value));
+  return [];
+}
+function clearedBoard(status,game){
+  const preview=game?.recapUntil>Date.now()?settledCards(game):[];
+  const slots=Array.from({length:2},(_,index)=>preview[index]?previewSlot(preview[index],game.recapUntil):emptyCardSlot());
+  return '<div class="board-reset" data-board-cleared><div class="board-slot-row">'+slots.join('')+'</div>'+tableStatus(status)+'</div>';
 }
 function tableau(slots, label, action = () => null, guide = false) {
   if (!slots?.length) return '';
@@ -591,11 +641,13 @@ function lastTrickDetail(g) {
 }
 function trickSlots(g,mendhi=false){
   const live=g.phase==='result'?[]:g.center;
+  const trick=!live.length&&g.lastTrick?.previewUntil>Date.now()?g.lastTrick:null;
   const slots=Array.from({length:room.size},(_,relative)=>{
     const seat=(room.seat+relative)%room.size;
     const play=live.find(entry=>entry.seat===seat);
+    const last=trick?.plays.find(entry=>entry.seat===seat);
     return '<div class="trick-play'+(mendhi?' mk-trick-slot':'')+'" data-trick-seat="'+seat+'" data-relative="'+relative+'">'+
-      (play?card(play.card):emptyCardSlot())+'<small title="'+player(seat)+'">'+player(seat)+'</small></div>';
+      (play?card(play.card):last?previewSlot(card(last.card),trick.previewUntil):emptyCardSlot())+'<small title="'+player(seat)+'">'+player(seat)+'</small></div>';
   });
   return '<div class="board-slot-row '+(mendhi?'mk-trick':'trick-cards')+'" data-count="'+room.size+'"'+
     (g.phase==='result'?' data-board-cleared':'')+' aria-label="'+t('Current trick')+'">'+slots.join('')+'</div>';
@@ -671,7 +723,7 @@ function visibleTable(g,status){
     return '<section class="trick-display"><span class="eyebrow">'+t('Current trick')+'</span>'+trickSlots(g)+
       tableStatus(status)+'</section>'+debt;
   }
-  if(g.phase==='result')return clearedBoard(status);
+  if(g.phase==='result')return clearedBoard(status,g);
   const board={badaam:sequenceBoard,rummy:rummyTable,bluff:bluffTable,gulam:gulamTable,bhikar:bhikarTable,sixSafe:numberTable};
   return board[g.key](g)+tableStatus(status);
 }
@@ -721,7 +773,10 @@ function playControls(g){
   }
   if(o.hit)html+=control(g.key==='sixSafe'?'Hit':'Draw a card','hit',undefined,'primary');
   if(o.stay)html+=control('Stay','stay');
-  if(o.hukum) html+=o.hukum.map(s=>control('Hukum '+s,'hukum',s,'primary')).join('');
+  if(o.hukum)return '<fieldset class="hukum-picker"><legend>'+ui('Choose the trump suit')+'</legend><div class="actions">'+
+    o.hukum.map(suit=>'<button type="button" class="button hukum-choice suit-'+suitClass[suit]+
+      '" data-action="move" data-move="hukum" data-value="'+h(JSON.stringify(suit))+'"><span aria-hidden="true">'+suit+
+      '</span>'+ui(suitNames[suit])+'</button>').join('')+'</div></fieldset>';
   if(o.pass&&g.key!=='badaam') html+=control('Pass','pass');
   if(o.challenge) html+=control('Challenge!','challenge',undefined,'primary');
   if(o.raise) html+=o.raise.map(n=>control('Vakkhai · '+n,'raise',n)).join('');
@@ -785,7 +840,9 @@ function pokerBoard(game,status) {
   const settled = game.phase === 'result';
   const total = settled ? game.pots.filter(pot=>!pot.refund).reduce((sum,pot)=>sum+pot.amount,0) : game.pot;
   const board = Array.from({length:5}, (_,index) =>
-    '<span class="community-slot">'+(!settled&&game.board[index]?card(game.board[index]):emptyCardSlot())+'</span>').join('');
+    '<span class="community-slot">'+(game.board[index]?
+      !settled?card(game.board[index]):game.recapUntil>Date.now()?previewSlot(card(game.board[index]),game.recapUntil):emptyCardSlot():
+      emptyCardSlot())+'</span>').join('');
   const street = ['Pre-flop','Flop','Turn','River'][game.street];
   return '<div class="poker-pot '+(settled?'settled':'')+'" aria-label="'+t(settled?'Pot awarded':'Total pot')+
     '"><span class="eyebrow">'+ui(settled?'Pot awarded':'Total pot')+'</span><div class="pot-value">'+
@@ -1167,7 +1224,8 @@ function mendhiTable(g) {
     '<span class="mk-emblem" aria-hidden="true">♣</span><div><h1>'+ui('Mendhikot')+'</h1><small>'+t('Hand')+' '+round+' · '+label+'</small></div></div>'+
     '<div class="mk-scorecard">'+mendhiScores(g)+sessionButton(true)+rankedStatus()+'</div><div class="mk-tools">'+lastDetail+mendhiMenu(g)+fullscreenButton()+'</div></header>'+
     '<div class="mk-felt">'+opponentSeats(seats,room.seat)+mendhiBoard(g,finished,status)+
-    '<div class="mk-bottom">'+(finished?'':('<div class="mk-hand" data-cards="'+hand.length+'" aria-label="'+t('Your hand')+'">'+
+    '<div class="mk-bottom">'+(g.options.hide?'<p class="hukum-tip">'+ui('Select one card to set Hukum. Its suit stays hidden.')+'</p>':'')+
+    (finished?'':('<div class="mk-hand" data-cards="'+hand.length+'" aria-label="'+t('Your hand')+'">'+
       hand.map(value=>'<div class="mk-hand-card"'+(mine&&!allowed.includes(value)?' data-unavailable':'')+'>'+
         card(value,allowed.includes(value)?action:null)+'</div>').join('')+'</div>'))+
     '<div class="mk-own'+(mine?' mk-active':'')+(ownWinner?' match-winner':'')+'" data-player-index="'+room.seat+'"><div class="mk-own-name"><b>'+player(room.seat)+
@@ -1265,7 +1323,8 @@ function table(){
     g.key==='rummy'&&!result&&hand.length?rummyHand(g,hand,clickCard,guide):
     !poker&&!result&&hand.length?'<div class="your-cards"><span class="eyebrow">'+ui('Your hand')+' · '+hand.length+
     '</span><div class="cards">'+hand.map(value=>card(value,clickCard(value),null,o.keep?.includes(value)?tr('Keep {0} and give the other cards of this suit',caption(value)):null,guide&&!clickCard(value))).join('')+'</div>'+
-    (g.key==='badaam'&&o.pass?'<div class="pass-cue"><span>'+t('No legal card')+'</span>'+
+    (g.key==='badaam'&&o.pass?'<div class="pass-cue"><span>'+t('No legal card')+
+      (g.passAt?' · '+t('Auto-pass in')+' <span data-deadline="'+g.passAt+'">3s</span>':'')+'</span>'+
       control('Pass turn','pass',undefined,'primary pass-turn')+'</div>':'')+
     (g.key==='zhabbu'?zhabbuPreview(g,hand):'')+'</div>':'';
   const own=g.key==='saat'&&g.phase!=='result'?tableau(g.covered[room.seat],t('Your table cards'),clickCard,guide):'';
@@ -1372,6 +1431,13 @@ function replaceTablePanels(current,next,before){
   for(const panel of current.slice(next.length))panel.remove();
 }
 function updateClock(){
+  const now=Date.now();
+  document.querySelectorAll('[data-preview-until]').forEach(slot=>{
+    if(Number(slot.dataset.previewUntil)<=now){
+      slot.querySelector('.preview-face')?.remove();
+      slot.removeAttribute('data-preview-until');
+    }
+  });
   document.querySelectorAll('[data-expire]').forEach(el=>{if(Number(el.dataset.expire)<=Date.now())el.remove();});
   document.querySelectorAll('[data-deadline]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Number(el.dataset.deadline)-Date.now())/1000));el.textContent=seconds+'s';el.classList.toggle('urgent',seconds<=5);});
 }
@@ -1391,7 +1457,7 @@ function render(){
   const drafts=Object.fromEntries([...document.querySelectorAll('#poker-form input, #bet-amount, #join-code, #chat-input')].map(el=>[el.id,el.value]));
   const notice=document.getElementById('site-announcement');
   if(notice)notice.hidden=Boolean(room);
-  if(!room) verandaPrototype?verandaHome():home();
+  if(!room) verandaPrototype&&!signedPlayer?verandaHome():home();
   else if(room.lobby) verandaPrototype&&room.roomLobby&&(!room.game||room.game==='badaam')?verandaLobby():lobby();
   else table();
   renderGameLinks();
@@ -1648,6 +1714,16 @@ app.addEventListener('change',event=>{
     languagePicker.dispatchEvent(new Event('change'));
     return;
   }
+  if(el.id==='solo-choice'&&catalog[el.value]){
+    soloChoice=el.value;
+    const seats=document.getElementById('solo-size');
+    if(seats)seats.replaceChildren(...catalog[soloChoice].sizes.map(count=>new Option(count,count)));
+  }
+  if(el.id==='ranked-choice'){
+    try{localStorage.setItem('patte-ranked-game',el.value);}catch{}
+    const link=document.getElementById('lobby-ranked');
+    if(publicName&&link)link.href='/ranked?game='+encodeURIComponent(el.value)+'&play=1';
+  }
   if(el.id==='size'){size=Number(el.value);if(room)render();}
   if(el.id==='zhabbu-variant')multiZhabbu=el.value==='multi';
   if(el.id==='auto-fill'){
@@ -1817,11 +1893,18 @@ app.addEventListener('click',event=>{
     }
     if(action==='resetPoker'&&!confirm('Start a new poker match? This resets every player’s chips and the poker scorecard.'))return;
     let out;
-    if(['solo','create','queue','invite'].includes(action)){
+    if(action==='quickSolo'){
+      const selectedGame=document.getElementById('solo-choice').value;
+      const seats=Number(document.getElementById('solo-size').value);
+      await signGuest();out=await api('solo',{game:selectedGame,size:seats});
+    }else if(['solo','create','queue','invite'].includes(action)){
       await signGuest();
       out=action==='invite'?await api('join',{code:invite}):action==='create'?await api('create'):await api(action,{game,size,allowBots});
     }else if(action==='resume'){
       out=await api('get',{code:sessionStorage.getItem(tableSession)});
+    }else if(action==='start'&&room.gameState?.recapUntil>Date.now()){
+      toast('The last hand is still on the table. Try again in a moment.');
+      return;
     }else if(action==='move'){
       const value=el.dataset.value===undefined?undefined:JSON.parse(el.dataset.value);
       if(el.dataset.move==='show'&&!confirm(say('Declare this hand? An invalid declaration costs 80 lost lives.'))) return;
@@ -1879,6 +1962,10 @@ async function boot(){
   try{
     const [definitions, groups]=await Promise.all([request('/api/catalog','get'),import('/rummy-group.mjs')]);
     catalog=definitions;
+    if(signedPlayer){
+      const last=localStorage.getItem('patte-ranked-game');
+      if(Object.hasOwn(catalog,last)&&catalog[last].available!==false){game=last;size=catalog[last].sizes[0];}
+    }
     classifyRummyGroup=groups.classifyRummyGroup;
     if(rankedCode&&/^[0-9A-F]{8}$/.test(rankedCode)){
       try{update(await api('get',{code:rankedCode}));}

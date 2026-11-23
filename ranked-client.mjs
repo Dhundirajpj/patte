@@ -1,16 +1,9 @@
+import {names} from './regions.mjs';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const number=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
 const signed=new Intl.NumberFormat(undefined,{maximumFractionDigits:2,signDisplay:'exceptZero'});
-const names=new Intl.DisplayNames([navigator.language],{type:'region',fallback:'none'});
-const preferredCountries=['IN','GB','US','CA','AU','AE','SG','DE','NZ','IE'];
-const regionCodes=('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW').split(' ');
-const countries=[...preferredCountries,...regionCodes.filter(code=>!preferredCountries.includes(code))
-  .sort((a,b)=>names.of(a).localeCompare(names.of(b)))];
-const options='<option value="">Select country</option>'+countries.map(code=>'<option value="'+code+'">'+esc(names.of(code))+'</option>').join('');
-document.querySelectorAll('select.countries').forEach(select=>{select.innerHTML=options;});
 const initial=new URLSearchParams(location.search);
-const profilePage=initial.get('account')==='profile';
 let jumpToResults=location.hash==='#personal';
 let rememberedGame,rememberedTrack;
 try{
@@ -19,7 +12,7 @@ try{
 }catch{}
 const preferredTrack=initial.get('results')??(initial.has('game')?null:rememberedTrack);
 let historyTrack=preferredTrack==='bot'?'bot':'human';
-let firebase,auth,authSDK,settings,profile=null,scope='global',searching=false,pollTimer,polling=false,queueBusy=false,queueRevision=0,requestNo=0,next=null,personal=null;
+let firebase,settings,profile=null,scope='global',searching=false,pollTimer,polling=false,queueBusy=false,queueRevision=0,requestNo=0,next=null,personal=null;
 function message(text='',error=false){$('rank-message').textContent=text;$('rank-message').dataset.error=String(error);}
 async function api(action,data={}){
   const response=await fetch('/api/ranked',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})});
@@ -27,14 +20,7 @@ async function api(action,data={}){
   if(!response.ok)throw Object.assign(new Error(body.error||'Ranked play is temporarily unavailable.'),{status:response.status});
   return body;
 }
-const authErrors={'auth/invalid-credential':'Check your email and password and try again.',
-  'auth/weak-password':'Choose a password with at least six characters.',
-  'auth/popup-blocked':'Allow the Google sign-in pop-up, or use email and password.',
-  'auth/popup-closed-by-user':'The Google sign-in window closed. Try again when ready.',
-  'auth/too-many-requests':'Too many attempts. Try again later.',
-  'auth/email-already-in-use':'This email has an account. Sign in or reset the password.',
-  'auth/account-exists-with-different-credential':'Sign in using the method you originally used for this email.'};
-function report(error){message(authErrors[error.code]??(error.code?'Sign-in could not be completed. Try again.':error.message),true);}
+function report(error){message(error.message,true);}
 function bind(id,callback,event='click'){
   $(id).addEventListener(event,async e=>{
     if(event==='submit')e.preventDefault();
@@ -58,24 +44,20 @@ function rememberSelection(){
 }
 function details(){
   const format=settings?.formats[gameId()];
+  $('signin-link').href='/profile?next=ranked'+(format?'&game='+encodeURIComponent(gameId()):'');
   $('standing-title').textContent=format?'Your standing · '+format.name:'Your standing';
   $('format').textContent=format?format.seats+' seats · '+(gameId()==='poker'?'20 hands or last player standing · play chips':gameId()==='bhikar'?'luck-based results':'standard ranked rules'):'';
   updateFind();
 }
 function showProfile(row){
   profile=row;
-  $('signin').hidden=Boolean(row);
-  $('profile').hidden=!row;
+  $('signin').hidden=Boolean(row?.name);
+  $('signin-link').textContent=row?'Complete your profile':'Sign in to play ranked';
   $('personal').hidden=!row?.name;
   if(row){
-    const form=$('profile-form');
-    for(const field of ['name','country','state'])form.elements[field].value=row[field]??'';
-    form.elements.listed.checked=row.listed;
-    $('profile-label').textContent=row.name?'Profile · '+row.name:'Choose your public name';
-    $('profile').open=profilePage||!row.name;
     const region=$('region-filter').elements;
-    if(!region.country.value)region.country.value=row.country??'';
-    if(!region.state.value)region.state.value=row.state??'';
+    region.country.value=row.country??'';
+    region.state.value=row.state??'';
   }
   updateFind();
 }
@@ -201,54 +183,6 @@ async function loadBoard(cursor=null){
     }
   }
 }
-async function openSession(user,refresh=false){
-  if(!user)return;
-  if(refresh)await user.reload();
-  if(!user.emailVerified){$('verification').hidden=false;message('Verify your email, then return to Patte.');return;}
-  $('verification').hidden=true;
-  const latest=await api('login',{token:await user.getIdToken(true)});
-  if(initial.get('account')==='premium'){location.replace('/premium');return;}
-  showProfile(latest.profile);
-  if(!profilePage)showQueue(latest);
-  if(initial.get('resume')==='1')message('Sign-in restored. If a table was interrupted, search again.');
-  await loadBoard();
-}
-function setupAuth(){
-  bind('google',async()=>{message();await authSDK.signInWithPopup(auth,new authSDK.GoogleAuthProvider());});
-  bind('credentials',async e=>{
-    message();
-    const {email,password}=inputs($('credentials'));
-    if(e.submitter?.value==='register'){
-      const result=await authSDK.createUserWithEmailAndPassword(auth,email,password);
-      await authSDK.sendEmailVerification(result.user);
-      message('Verification email sent. Tap the link, then return here.');
-    }else await authSDK.signInWithEmailAndPassword(auth,email,password);
-    $('credentials').elements.password.value='';
-  },'submit');
-  bind('reset',async()=>{
-    const input=$('credentials').elements.email;
-    if(!input.reportValidity())return;
-    await authSDK.sendPasswordResetEmail(auth,input.value);
-    message('If this email has an account, check your inbox for a reset link.');
-  });
-  bind('verify-again',()=>openSession(auth.currentUser,true));
-  bind('resend',async()=>{if(auth.currentUser){await authSDK.sendEmailVerification(auth.currentUser);message('Verification email sent.');}});
-  const logout=async()=>{
-    try{await api('logout');}catch(error){if(error.status!==401)throw error;}
-    await authSDK.signOut(auth);
-    queueRevision++;showQueue({});showProfile(null);$('verification').hidden=true;message('Signed out.');
-    await loadBoard();
-  };
-  bind('switch-account',logout);
-  bind('signout',logout);
-}
-bind('profile-form',async()=>{
-  const form=$('profile-form'),data=inputs(form);
-  data.listed=form.elements.listed.checked;
-  const res=await api('profile',data);
-  queueRevision++;showProfile(res.profile);showQueue({});$('profile').open=false;message('Profile saved.');
-  await loadBoard();
-},'submit');
 for(const [id,action] of [['find','enqueue'],['ready','ready'],['bots','bots'],['cancel','cancel']])bind(id,()=>queueAction(action));
 bind('rank-game',()=>{
   rememberSelection();
@@ -284,15 +218,16 @@ try{
     message('Ranked play is awaiting setup. You can still play with friends or bots.');
     $('board-note').textContent='The ranked leaderboard will appear here once the service is configured.';
   }else{
-    const sdk='https://www.gstatic.com/firebasejs/13.4.0/';
-    const [firebaseApp, sdkAuth]=await Promise.all([import(sdk+'firebase-app.js'),import(sdk+'firebase-auth.js')]);
-    authSDK=sdkAuth;
-    auth=sdkAuth.getAuth(firebaseApp.initializeApp(firebase));
-    $('signin').hidden=false;
-    setupAuth();
-    authSDK.onAuthStateChanged(auth,user=>{
-      if(user)void openSession(user).catch(report);
-      else void loadBoard().catch(report);
-    });
+    const latest=await api('me').catch(error=>{if(error.status!==401)throw error;return null;});
+    showProfile(latest?.profile);
+    if(!jumpToResults&&latest)showQueue(latest);
+    if(initial.get('play')==='1'){
+      const current=new URL(location.href);
+      current.searchParams.delete('play');
+      history.replaceState(null,'',current);
+      if(latest?.profile.name&&!latest.queued&&!latest.room&&!latest.pending&&settings.formats[gameId()]?.available)
+        await queueAction('enqueue');
+    }
+    await loadBoard();
   }
 }catch(error){report(error);}

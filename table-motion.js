@@ -176,7 +176,7 @@ function animateTable(previous,out,geometry,fresh){
       g.lastTrick.plays.forEach(({seat:i,card:value},index)=>{
         const at=geometry?.tricks.get(i)??tablePoint(slot(i))??origin;
         if(!previous.center.some(p=>p.seat===i&&p.card===value))fly(value,playFrom(i,value),at,{duration:145});
-        fly(value,at,target,{duration:265,delay:148+index*14,collect:true});
+        if(!g.lastTrick.previewUntil)fly(value,at,target,{duration:265,delay:148+index*14,collect:true});
       });
       seat(g.lastTrick.winner)?.classList.add('award-arrival');
     }else{
