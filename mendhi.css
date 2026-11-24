@@ -510,3 +510,40 @@ body:has(.mk-table) > :is(.header, footer) { display: none; }
     gap: 4px;
   }
 }
+
+.mk-achievements {
+  grid-column: 1 / -1;
+  font-size: .72rem;
+  color: #dfccab;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mk-achievements b { color: #f9dfa1; }
+.mk-hukum-public {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #c19d5d93;
+  background: #faefd5;
+  color: #1b3a31 !important;
+}
+.mk-hukum-public .mk-hukum-revealed { font: 700 1.25rem/1 Georgia, serif; border: 0; padding: 0; }
+.mk-hukum-revealed:is(.suit-hearts,.suit-diamonds) { color: #9f2b39; }
+.four-color-deck .mk-hukum-revealed.suit-diamonds { color: #1b548a; }
+.four-color-deck .mk-hukum-revealed.suit-clubs { color: #1b654b; }
+.mk-reveal-button.button.primary { min-height: 40px; color: #20382c; background: #edce91; border-color: #ccaa69; }
+.mk-award-result {
+  margin: 0;
+  padding: 5px 11px;
+  border: 1px solid #cbab68;
+  border-radius: 6px;
+  background: #18372c;
+  color: #ffe2a1;
+  font-weight: 700;
+}
+#feedback[data-mendhi-award] {
+  background: #f2d396;
+  color: #21382b;
+  border: 2px solid #a98546;
+  font-weight: 700;
+  pointer-events: none;
+}

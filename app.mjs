@@ -10,7 +10,7 @@ import {settlePokerSession} from './poker-session.mjs';
 import {createRanked} from './ranked.mjs';
 import {firebaseConfiguration,firestore,verifyFirebaseToken} from './ranked-store.mjs';
 import {formats,rankedRules} from './ranked-rating.mjs';
-import {rankedBotMove} from './ranked-bots.mjs';
+import {casualBotLevels,rankedBotMove} from './ranked-bots.mjs';
 import {createMonetization,monetizationConfig,rememberBillingAccount} from './monetization.mjs';
 import {adminAuth} from './admin-auth.mjs';
 import {adminControls,expiresOf,ruleLimit,switches} from './admin-controls.mjs';
@@ -183,15 +183,26 @@ const access=game=>{
 const publicEnabled=game=>controls.allowed('publicMatching')&&access(game).enabled&&access(game).public;
 const seatName=(seat,i=0)=>seat?.name||'Seat '+(i+1);
 const botNames=['Aloo','Bunty','Chikki','Doodle','Elaichi','Fizz','Gappu','Halwa','Imli','Jaadu','Kaju','Ladoo','Momo','Nimbu','Oreo','Piku','Quack','Rascal','Samosa','Toffee','Ullu','Vada','Waffle','Xylo','Yoyo','Zuzu'];
-function addBot(room,automatic=false){
+const selectableBots=room=>room.mode==='private'||room.mode==='solo';
+function botDifficulty(value='medium'){
+  if(typeof value!=='string'||!Object.hasOwn(casualBotLevels,value))fail('Choose Easy, Medium or Pro.');
+  return value;
+}
+function addBot(room,automatic=false,difficulty=room.botDifficulty??room.mendhiDifficulty??'medium'){
   room.botStart??=randomInt(botNames.length-7);
   room.botCount??=room.seats.filter(seat=>seat.bot).length;
   const number=++room.botCount;
   const name=botNames[(room.botStart+number-1)%botNames.length];
-  room.seats.push({bot:true,name,botNumber:number,automatic,pick:randomUUID()});
+  room.seats.push({bot:true,name,botNumber:number,automatic,pick:randomUUID(),
+    ...(selectableBots(room)?{difficulty}:{})});
 }
 function fillBots(room){
   while(room.seats.length<room.size)addBot(room,true);
+}
+function tableBotMove(room,game,seat){
+  const player=room.seats[seat];
+  const level=room.ranked?.level??(selectableBots(room)&&player.bot?casualBotLevels[player.difficulty??'medium']:null);
+  return level?rankedBotMove(game,seat,level):botMove(game,seat);
 }
 const openSeating=room=>room.lobby&&!room.seatingLocked;
 const autoFill=room=>room.autoFill!==false;
@@ -276,6 +287,7 @@ function view(room,id){
     autoFill:autoFill(room),seatingLocked:Boolean(room.seatingLocked),multi:Boolean(room.multi),
     nextGame:room.nextGame&&{game:room.nextGame.game,size:room.nextGame.size},
     handInProgress:!room.lobby&&hand?.phase!=='result',seats:room.seats.map((p,i)=>({name:seatName(p,i),bot:Boolean(p.bot),botNumber:p.botNumber??(p.bot?room.seats.slice(0,i+1).filter(s=>s.bot).length:undefined),
+      ...(selectableBots(room)&&p.bot?{difficulty:p.difficulty??'medium'}:{}),
       away:!p.bot&&actingBot(p)})),
     roster:people(room).map(p=>({pick:selectionId(p),name:p.name,you:p===member,host:p===owner,
       seated:room.seats.includes(p),away:actingBot(p)})),
@@ -402,8 +414,10 @@ function gameAPI(body,req){
     if(!controls.allowed(action==='solo'?'soloRooms':'privateRooms'))fail('New rooms of this type are temporarily paused.',503);
     const pending=action==='create'&&game==null&&size==null;
     if(!pending) checkGame(game,size);
+    const difficulty=action==='solo'?botDifficulty(body.difficulty):null;
     queues.delete(id);
     const room=makeRoom(pending?null:game,pending?8:size,[person(id,guest.name)],action==='solo'?'solo':'private');
+    if(difficulty)room.botDifficulty=difficulty;
     if(!pending)fillBots(room);
     if(action==='solo')start(room);
     save();return view(room,id);
@@ -556,7 +570,11 @@ function gameAPI(body,req){
       }else if(action==='addBot'){
         if(!room.game) fail('Choose a game before adding bots.');
         if(room.seats.length===room.size) fail('The table is full.');
-        addBot(room);
+        addBot(room,false,botDifficulty(body.difficulty));
+      }else if(action==='botDifficulty'){
+        const bot=room.seats[body.index];
+        if(!Number.isInteger(body.index)||!bot?.bot)fail('Choose a bot.');
+        bot.difficulty=botDifficulty(body.difficulty);
       }else if(action==='removeBot'){
         if(!room.seats[body.index]?.bot) fail('Choose a bot.');
         room.seats.splice(body.index,1);
@@ -699,10 +717,10 @@ setInterval(()=>{
       if(g.phase==='challenge'){
         if(room.checkedClaim===g.moves) continue;
         room.checkedClaim=g.moves;
-        seat=room.seats.findIndex((p,i)=>i!==g.lastClaim.seat&&(room.ranked?p.bot&&rankedBotMove(g,i,room.ranked.level):actingBot(p,now)&&botMove(g,i)));
+        seat=room.seats.findIndex((p,i)=>i!==g.lastClaim.seat&&(room.ranked?p.bot:actingBot(p,now))&&tableBotMove(room,g,i));
         if(seat>=0){applyMove(room,g,seat,'challenge');changed=true;room.nextBot=now+600;}
       }else if(room.ranked?room.seats[seat].bot:actingBot(room.seats[seat],now)){
-        const bot=room.ranked?rankedBotMove(g,seat,room.ranked.level):botMove(g,seat);
+        const bot=tableBotMove(room,g,seat);
         if(bot){room.nextBot=now+applyMove(room,g,seat,...bot);syncDeal(room,g,now);changed=true;}
       }
     }catch(error){

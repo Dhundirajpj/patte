@@ -18,7 +18,7 @@ export const catalog = {
   pach: {name:'Pach-Teen-Do',native:'पाच-तीन-दोन',sizes:[3],type:'Trick taking',rules:'Choose Hukum after the first five cards. Follow suit. Your quotas rotate between five, three, and two. Earn one point per trick above your quota. The next hand starts without any card exchange.',fields:{goal:field('Points to win',10,1,50),topSeven:toggle('Make 7♥ and 7♠ permanent trumps',false)}},
   badaam: {name:'Badaam Saat',native:'बदाम सात',sizes:[3,4,5,6],type:'Sequences',rules:'Open with 7♥, then open other suits with their seven or extend a suit by one rank. Pass only when blocked. When anyone reaches the penalty limit, the lowest total wins.',fields:{goal:field('Penalty limit',100,20,500)}},
   rummy: {name:'Indian Rummy',native:'१३ पत्ती रमी',sizes:[2,3,4,5,6],type:'Sequences',rules:'Draw and discard. Declare with one pure sequence and at least one other sequence, with all thirteen cards in valid groups. Pick a finish card and use Declare. Patte checks your groups automatically.',fields:{hands:field('Hands in a match',1,1,20),firstDrop:field('First drop penalty',20,0,80),middleDrop:field('Middle drop penalty',40,0,80)}},
-  mendhi: {name:'Mendhikot',native:'मेंढीकोट',sizes:[4,6,8],type:'Partnership',rules:'Alternate seats form two teams. Four players use 32 cards (7 through Ace), eight per player. Six and eight players use 48 cards (all ranks except 2), eight per player with six seats and six with eight. The Hukum setter hides one card from their first five and leads. Follow suit if possible. Teams score one point per ten captured, or five for capturing every ten and every trick. Most tens, then most tricks, decides which team sets Hukum next. An exact tie keeps Hukum with the same team. Teammates rotate the setter. The first team to reach 16 points and lead wins by default.',fields:{goal:field('Team points to win',16,1,100)}},
+  mendhi: {name:'Mendhikot',native:'मेंढीकोट',sizes:[4,6,8],type:'Partnership',rules:'Alternate seats form two teams. Four players use 32 cards (7 through Ace), eight per player. Six and eight players use 48 cards (all ranks except 2), eight per player with six seats and six with eight. The Hukum setter hides one card from their first five and leads. Follow suit if possible. If you cannot follow suit, you may reveal the Hukum suit and play any legal card. The chosen card stays private and returns to its owner’s hand. Hukum applies to plays from the reveal onward. Each ten is worth one point, with Kot worth five total for all four tens and Bavani worth six total for all four tens and every trick. Most tens, then most tricks, decides which team sets Hukum next. An exact tie keeps Hukum with the same team. Teammates rotate the setter. The first team to reach 16 points and lead wins by default.',fields:{goal:field('Team points to win',16,1,100)}},
   bluff: {name:'Challenge',native:'चॅलेंज',sizes:[3,4,5,6,7,8],type:'Bluffing',rules:'Claim one to four cards of the active rank or pass. Other seats can challenge before the next play. On a challenge, the loser takes the pile. Empty your hand and survive any final challenge.',fields:{seconds:field('Challenge window in seconds',5,2,15),goal:field('Hand wins to win',1,1,20)}},
   bhikar: {name:'Bhikar-Savkar',native:'भिकार-सावकार',sizes:[2,3,4,5,6],type:'Luck',rules:'Flip the top card of your blind packet. Jack, Queen, King, and Ace demand one, two, three, and four cards. A new court card transfers the penalty. Collect all cards to win. If the configured move limit is reached, the largest packet wins.',fields:{goal:field('Hand wins to win',1,1,20),cap:field('Move limit per hand',1500,100,10000)}},
   zhabbu: {name:'Zhabbu',native:'झब्बू',sizes:[3,4,5,6,7,8],type:'Shedding',rules:'Open each round with A♠. Follow suit when you can. With Single Zhabbu, play any one off-suit card when you cannot follow. With Multi Zhabbu, choose an off-suit card to keep and give away all other cards of that suit. If you have only one card of a suit, you can give that card. The highest card of the led suit takes the whole table and the cards you give. The giver leads next, or the next player still holding cards if the giver went out. Play until one player has cards. With eight players, finishing order scores 7, 6, 5, 4, 3, 2, 1, 0. If several players go out on the same trick, their play order determines their places. If the last two players cannot finish because no suits match, fewer cards ranks first. If tied, the next leader ranks first.',fields:{hands:field('Hands in a match',1,1,20)}},
@@ -167,18 +167,20 @@ function advancePull(g) {
   g.pulled=hand.splice(randomInt(hand.length),1)[0];
   g.hands[winner].push(g.pulled);
 }
-function reveal(g,forced=false){
-  if(!g.hiddenTrump) return;
+function revealHukum(g){
   g.trump=suit(g.hiddenTrump);
   g.hands[g.trumpOwner].push(g.hiddenTrump);
-  g.revealedCard=g.hiddenTrump;
-  g.hiddenTrump=null; g.hukumRevealed=true;
-  if(forced) g.requireTrump=g.turn;
+  g.hiddenTrump=null;
+  g.trumpFrom=g.center.length;
 }
-function prepareTurn(g) {
-  if(g.key==='mendhi' && g.hiddenTrump && g.turn!==g.trumpOwner && g.center.length &&
-      !g.hands[g.turn].some(c=>suit(c)===suit(g.center[0].card))) reveal(g,true);
-  if(g.key==='mendhi' && g.hiddenTrump && g.turn===g.trumpOwner && !g.hands[g.turn].length) reveal(g,true);
+function mendhiAchievements(history){
+  const counts=Array.from({length:2},()=>({kot:0,bavani:0}));
+  for(const entry of history){
+    const award=entry.award??({'Sweep · all tens and tricks':'bavani','Mendhikot · all four tens':'kot'})[entry.notice];
+    const team=entry.winners[0]%2;
+    if(award&&counts[team])counts[team][award]++;
+  }
+  return counts;
 }
 function scoreTricks(g){
   if(g.key==='saat'||g.key==='pach'){
@@ -190,13 +192,16 @@ function scoreTricks(g){
     const edge=(g.tens[0]-g.tens[1])||(teamTricks[0]-teamTricks[1]);
     const team=edge===0?g.caller%2:edge>0?0:1;
     const delta=[...g.tens];
-    if(delta[team]===4&&teamTricks[1-team]===0)delta[team]=5;
+    const award=delta[team]===4?(teamTricks[1-team]===0?'bavani':'kot'):null;
+    if(award)delta[team]=award==='bavani'?6:5;
     g.setters??=[g.caller%2===0?g.caller:null,g.caller%2===1?g.caller:null];
     g.nextSetter=g.setters[team]===null?step(g,g.caller):step(g,g.setters[team],2);
     g.nextDealer=step(g,g.nextSetter,g.n-1);
     g.hukumNext={seat:g.nextSetter,team,teamTricks,reason:g.tens[0]!==g.tens[1]?'tens':edge?'tricks':'tie'};
-    const notice=delta[team]===5?'Sweep · all tens and tricks':g.tens[team]===4?'Mendhikot · all four tens':'Tens captured: '+g.tens.join('–');
+    const notice=award==='bavani'?'Bavani · all four tens and every trick':
+      award==='kot'?'Kot · all four tens':'Tens captured: '+g.tens.join('–');
     finish(g,teamSeats(g,team),null,notice,delta);
+    if(award)g.history.at(-1).award=award;
   } else {
     const team=g.dealer%2, count=g.won[team]+g.won[team+2];
     const blocked=g.counter && count===4 && !g.config.tieClears;
@@ -212,16 +217,17 @@ function scoreTricks(g){
 function permanentSevens(game) {
   return ['saat', 'pach'].includes(game.key) && game.config.topSeven === true;
 }
-function trickStrength(game, card, led) {
+export function trickStrength(game, card, led, index=game.center.length) {
   if (permanentSevens(game)) {
     if (card === '7♥') return 100;
     if (card === '7♠') return 99;
   }
-  return (game.trump && suit(card) === game.trump ? 60 : suit(card) === led ? 30 : 0) + high(card);
+  const trump=index>=(game.trumpFrom??0)&&suit(card)===game.trump;
+  return (trump ? 60 : suit(card) === led ? 30 : 0) + high(card);
 }
-function trickReason(game, card, led, plays) {
+function trickReason(game, card, led, plays, index) {
   if (permanentSevens(game) && ['7♥', '7♠'].includes(card)) return 'Permanent top trump';
-  if (suit(card) === game.trump) return 'Highest Hukum played';
+  if (suit(card) === game.trump && index>=(game.trumpFrom??0)) return 'Highest Hukum played';
   return plays.length > 1 ? 'Highest card of the led suit' : 'Led suit';
 }
 function playTrick(g,card,extra=[]){
@@ -236,18 +242,17 @@ function playTrick(g,card,extra=[]){
   const broken=g.key==='zhabbu'&&suit(card)!==led;
   if(!broken&&g.center.length<(g.key==='zhabbu'?g.trickSize:g.n)){
     g.turn=g.key==='zhabbu'?nextActive(g,seat):step(g,seat);
-    prepareTurn(g);
     return;
   }
-  const winningPlay = g.center.reduce((best, item) =>
-    trickStrength(g, item.card, led) > trickStrength(g, best.card, led) ? item : best
-  );
+  const winningIndex=g.center.reduce((best,item,index)=>
+    trickStrength(g,item.card,led,index)>trickStrength(g,g.center[best].card,led,best)?index:best,0);
+  const winningPlay=g.center[winningIndex];
   const winner = winningPlay.seat;
   g.last = { cards: g.center.map(item => item.card), seat: winner };
   g.lastTrick = {
     plays: g.center.map(({ seat, card }) => ({ seat, card })),
     winner,
-    reason: trickReason(g, winningPlay.card, led, g.center),
+    reason: trickReason(g, winningPlay.card, led, g.center,winningIndex),
     pickedUp: broken
   };
   g.won[winner]++;
@@ -265,7 +270,8 @@ function playTrick(g,card,extra=[]){
     g.hands[winner].push(...g.center.map(item=>item.card));
     g.notice='Zhabbu: seat '+(winner+1)+' picks up the trick.';
   } else g.notice='';
-  g.center=[]; g.requireTrump=null;
+  g.center=[];
+  if(g.key==='mendhi')delete g.trumpFrom;
   if(g.key==='zhabbu'){
     const live=available(g);
     g.exitOrder??=[];
@@ -283,7 +289,7 @@ function playTrick(g,card,extra=[]){
       finishZhabbu(g,ranked[1],'No matching suits · finished by cards remaining');
     } else if(live.length<=1)finishZhabbu(g,live[0]??null,'Zhabbu · final places');
   } else if(total(g.won)===(g.key==='saat'?15:g.key==='pach'?10:g.key==='mendhi'?(g.maxTricks??13):8)) scoreTricks(g);
-  else {g.turn=winner;prepareTurn(g);}
+  else g.turn=winner;
 }
 function finishZhabbu(g,last,notice){
   const delta=withZeros(g.n);
@@ -396,14 +402,14 @@ export function options(g,seat) {
     if(g.key==='zhabbu'&&!g.last&&!g.center.length) return {play:['1♠']};
     if(g.center.length){
       const same=cards.filter(c=>suit(c)===suit(g.center[0].card));
-      const trumps=cards.filter(c=>suit(c)===g.trump);
       if(same.length) cards=same;
       else if(g.key==='zhabbu'&&g.config.multi){
         const singleton=card=>cards.filter(c=>suit(c)===suit(card)).length===1;
         return {play:cards.filter(singleton),keep:cards.filter(card=>!singleton(card))};
-      } else if(g.requireTrump===seat&&trumps.length) cards=trumps;
+      }else if(g.key==='mendhi'&&g.hiddenTrump)return {play:cards,revealHukum:true};
     }
-    return {play:cards};
+    return g.key==='mendhi'&&g.hiddenTrump&&seat===g.trumpOwner&&!cards.length?
+      {play:cards,revealHukum:true}:{play:cards};
   }
   if(g.key==='badaam'){
     const cards=g.layout.length?hand.filter(c=>rank(c)===7||g.layout.some(old=>suit(old)===suit(c)&&Math.abs(rank(old)-rank(c))===1)):['7♥'];
@@ -428,6 +434,7 @@ export function move(g,seat,action,value,now=Date.now()) {
       new Set(value.cards).size!==value.cards.length||!value.cards.every(c=>g.hands[seat].includes(c))) throw Error('Select one to four cards and a valid claim.');
   }else if(allowed!==true && (!Array.isArray(allowed)||!allowed.includes(value))) throw Error('That move is unavailable.');
   if(action==='hukum'||action==='hide') chooseHukum(g,value);
+  else if(action==='revealHukum')revealHukum(g);
   else if(action==='return'){
     g.hands[seat].splice(g.hands[seat].indexOf(value),1);
     g.hands[g.pullFrom].push(value);g.pullBalance[seat]--;g.pullBalance[g.pullFrom]++;
@@ -490,11 +497,11 @@ export function gameView(g,seat){
     leftoverRanks?{...entry,yourRanks:leftoverRanks[seat]}:entry):g.history;
   return {key,phase,turn,dealer,points,matchWinners,handWinners,history,loser,notice,help:config.help,tableDeal:g.tableDeal,
     ...(key==='badaam'?{recentPlays:g.recentPlays??[],passAt:g.passAt}:{}),
-    ...(key==='mendhi'?{maxTricks:g.maxTricks??13}:{}),
+    ...(key==='mendhi'?{maxTricks:g.maxTricks??13,achievements:mendhiAchievements(history)}:{}),
     hand:key==='bhikar'?[]:g.hands[seat],counts:g.hands.map(h=>h.length),layout:g.layout,
     options:options(g,seat),center:key==='bluff'?[]:g.center.slice(-13),pileCount:g.center.length,
     covered:g.piles.map(list=>list.map(p=>({card:p[0]??null,back:p.length>0,under:p.length>1}))),
-    trump:g.trump,trumpCard:g.trumpOwner===seat?g.hiddenTrump:g.revealedCard,last:g.last,lastTrick:g.lastTrick,topSeven:permanentSevens(g),
+    trump:g.trump,trumpCard:g.trumpOwner===seat?g.hiddenTrump:null,last:g.last,lastTrick:g.lastTrick,topSeven:permanentSevens(g),
     won:g.won,quotas:g.quotas,exitOrder:g.exitOrder,multi:g.config.multi,tens:g.tens,capturedTens:g.capturedTens,hukumNext:g.hukumNext,debts:g.debts,stake:g.stake??g.config.base,penalty:g.penalty,
     challengeResult:g.challengeResult,claim:g.lastClaim?{seat:g.lastClaim.seat,rank:g.lastClaim.rank,count:g.lastClaim.cards.length}:null,
     deadline:g.deadline,pulled:g.phase==='pull'&&g.turn===seat?g.pulled:null,
@@ -521,10 +528,11 @@ export function botMove(g,seat){
     }
     return ['play',o.play[randomInt(o.play.length)]];
   }
+  if(o.revealHukum)return ['revealHukum'];
   if(o.play){
     const sorted=[...o.play].sort((a,b)=>high(a)-high(b));
     if(g.key==='badaam') return ['play',sorted.at(-1)];
-    const led=g.center[0]?.card, current=Math.max(-1,...g.center.map(item=>trickStrength(g,item.card,suit(led))));
+    const led=g.center[0]?.card, current=Math.max(-1,...g.center.map((item,index)=>trickStrength(g,item.card,suit(led),index)));
     const winner=led?sorted.find(c=>trickStrength(g,c,suit(led))>current):null;
     return ['play',winner??(led?sorted[0]:sorted.at(-1))];
   }
