@@ -251,9 +251,9 @@ const gameGuides = {
   ],
   mendhi: [
     'Two teams sit in alternating seats. With four players, deal eight cards each using all cards from 7 to Ace. With six or eight players, use 48 cards by removing all the 2s. Deal eight to each of six players or six to each of eight players.',
-    'The Hukum setter hides one of their first five cards and leads the first trick. The Hukum card is revealed when another player cannot follow suit or when the setter has no other cards left.',
-    'Follow the first suit if you can. The highest Hukum wins the trick. If no Hukum is played, the highest card of the first suit wins. The winner leads the next trick. Ace is high.',
-    'Each team gets one point for each ten it takes. A 3–1 split pays three and one. Take all four tens for four points, or take all four tens and every trick for five points.',
+    'The setter hides one of their first five cards and leads. If you cannot follow suit while Hukum is hidden, reveal the suit before playing. This applies to the setter too. The chosen card returns to the setter’s hand and its rank stays private until played. After the reveal, choose any legal card.',
+    'Follow the first suit if you can. The highest Hukum played after the reveal wins the trick. If none is played, the highest card of the first suit wins. The winner leads the next trick. Ace is high.',
+    'Each team gets one point for each ten it takes. A 3–1 split pays three and one. Take all four tens for a Kot worth five points, or take all four tens and every trick for a Bavani worth six points.',
     'The team with more tens gets Hukum next. If tens split 2–2, use the trick count. An exact tie leaves Hukum with the same team. The setter rotates through teammates. Reach 16 points and lead to win, unless the target was changed.'
   ],
   bluff: [
@@ -1001,6 +1001,7 @@ function turnCue(g,words=say){
   if(g.turn!==room.seat)return line('{0}’s turn',seatName(g.turn));
   let cue='';
   if(o.hukum||o.hide)cue=words(o.hide?'Choose your secret Hukum card':'Choose Hukum');
+  else if(o.revealHukum)cue=words('Reveal Hukum');
   else if(o.return)cue=words('Return a different card');
   else if(o.continue)cue=words('Set the stake or continue');
   else if(o.draw)cue=words('Draw a card');
@@ -1203,7 +1204,8 @@ function mendhiBoard(g,finished,status) {
     t(finished?'Final trick':'Trick')+' '+Math.min(trick+(finished?0:1),g.maxTricks)+' <span> / '+(g.maxTricks??'–')+'</span>';
   const hukum=g.trump?'<span class="mk-hukum-public" role="status"><b aria-hidden="true" class="mk-hukum-revealed suit-'+
     suitClass[g.trump]+'">'+h(g.trump)+'</b>'+t('Hukum')+' · '+t(suitNames[g.trump])+'</span>':
-    '<span class="mk-hukum">'+t(g.phase==='hukum'?'Choosing Hukum':'Hukum hidden')+'</span>';
+    g.options.revealHukum?control('Reveal Hukum','revealHukum',undefined,'primary mk-reveal-button'):
+      '<span class="mk-hukum">'+t(g.phase==='hukum'?'Choosing Hukum':'Hukum hidden')+'</span>';
   return '<div class="mk-board"><div class="mk-board-head"><span>'+trickNumber+'</span>'+
     hukum+'</div>'+
     (g.phase==='hukum'?'<div class="mk-stock-frame"><div class="mk-stock">'+card(null)+'</div>'+
@@ -1263,7 +1265,7 @@ function mendhiTable(g) {
     '<span class="mk-emblem" aria-hidden="true">♣</span><div><h1>'+ui('Mendhikot')+'</h1><small>'+t('Hand')+' '+round+' · '+label+'</small></div></div>'+
     '<div class="mk-scorecard">'+mendhiScores(g)+sessionButton(true)+rankedStatus()+'</div><div class="mk-tools">'+lastDetail+mendhiMenu(g)+fullscreenButton()+'</div></header>'+
     '<div class="mk-felt">'+opponentSeats(seats,room.seat)+mendhiBoard(g,finished,status)+
-    '<div class="mk-bottom">'+(g.options.revealHukum?control('Reveal Hukum','revealHukum',undefined,'primary mk-reveal-button'):'')+
+    '<div class="mk-bottom">'+
     (g.options.hide?'<p class="hukum-tip">'+ui('Select one card to set Hukum. Its suit stays hidden.')+'</p>':'')+
     (finished?'':('<div class="mk-hand" data-cards="'+hand.length+'" aria-label="'+t('Your hand')+'">'+
       hand.map(value=>'<div class="mk-hand-card"'+(mine&&!allowed.includes(value)?' data-unavailable':'')+'>'+
@@ -1627,8 +1629,6 @@ function update(out,{newSolo=false}={}){
     if(previous.phase!=='result'&&current.phase==='result'){
       const entry=current.history.at(-1);
       if(entry?.award)toast(say(entry.award==='bavani'?'Bavani!':'Kot!')+' '+tr('Congratulations, Team {0}!',entry.winners[0]%2+1),true);
-    }else if(!previous.trump&&current.trump){
-      toast(say('Hukum revealed')+' · '+say(suitNames[current.trump])+' '+current.trump);
     }
   }
 }

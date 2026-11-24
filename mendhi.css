@@ -193,7 +193,7 @@ body:has(.mk-table) > :is(.header, footer) { display: none; }
 .mk-mini-fan .mk-card { width: 21px; margin-left: -8px; box-shadow: none; }
 .mk-mini-fan .mk-card span { font-size: 11px; }
 .mk-board { grid-area: board; position: relative; min-width: 0; text-align: center; }
-.mk-board-head { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; }
+.mk-board-head { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; min-height: 40px; }
 .mk-board-head > span {
   display: inline-flex;
   align-items: center;
