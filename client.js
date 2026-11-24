@@ -268,9 +268,9 @@ const gameGuides = {
   ],
   zhabbu: [
     'The A♠ holder always opens with A♠. Follow the first suit if you can. When everyone follows suit, discard the trick and the highest card leads next. Ace is high.',
-    'Single Zhabbu. When you cannot follow, give any one card of another suit. Multi Zhabbu. Choose one card of another suit to keep and give all the other cards of that suit. You can give your sole card of a suit.',
+    'Single Zhabbu. When you cannot follow, give any one card of another suit. Gadderi Zhabbu (Group). Choose one card of another suit to keep and give all the other cards of that suit. You can give your sole card of a suit.',
     'The highest card of the first suit takes all cards in that trick, including the cards given. The giver leads the next trick. If the giver has no cards, the next player still holding cards leads.',
-    'Go out when you have no cards at the end of a trick. If several players go out together, their order in the trick breaks the tie. With eight players, award 7 points to first out, 6 to second and so on down to 0 for the last player holding cards. If the last two players get stuck with no matching suits and cannot finish, the player with fewer cards finishes ahead. On equal counts, the next leader finishes ahead. Highest total wins the match.'
+    'Go out when you have no cards at the end of a trick. If several players go out together, their order in the trick breaks the tie. With eight players, award 7 points to first out, 6 to second and so on down to 0 for the last player holding cards. If the last two players get stuck with no matching suits and cannot finish, the player with fewer cards finishes ahead. On equal counts, the next leader finishes ahead. After five rounds, the highest total wins the match.'
   ],
   gulam: [
     'One Jack remains unpaired. The standard Patte pack keeps J♠ and removes the other three Jacks. The optional 51-card pack removes only one Jack.',
@@ -354,6 +354,11 @@ function botLevelField(id){
   return '<label class="field">'+ui('Bot level')+
     botLevelSelect(preferredBotLevel,'id="'+id+'"')+'</label>';
 }
+function zhabbuVariant(id,multi=false){
+  return '<label class="field">'+ui('Zhabbu variant')+'<select id="'+id+'">'+
+    '<option value="single">'+t('Single')+'</option><option value="multi"'+(multi?' selected':'')+'>'+
+    t('Gadderi Zhabbu (Group)')+'</option></select></label>';
+}
 function home(){
   const active=catalog[game];
   const games=matchingGames(catalogSeats);
@@ -380,7 +385,8 @@ function home(){
     '<section id="games" class="card-cabinet"><div class="catalog-heading"><h2 class="section-title">'+ui('Choose your game.')+'</h2></div>'+
     playerFilters(games.length)+'<div class="catalog">'+tiles+'</div></section>'+
     '<section id="selection" class="panel selection cabinet-selection" tabindex="-1"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+
-    '<p>'+(language==='en'?h(active.rules):h(patteGuides[game][languageIndex()][0]))+'</p><div class="actions">'+sizes(game,size)+'</div><div class="actions">'+botLevelField('solo-bot-level')+button('Play with bots','solo','primary')+
+    '<p>'+(language==='en'?h(active.rules):h(patteGuides[game][languageIndex()][0]))+'</p><div class="actions">'+sizes(game,size)+
+    (game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??queue?.multi):'')+'</div><div class="actions">'+botLevelField('solo-bot-level')+button('Play with bots','solo','primary')+
     button('Find public table','queue')+'<a class="button" href="/ranked?game='+game+'">Ranked play</a><a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div><label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>'+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
     '</section>'+rulebook();
@@ -411,7 +417,8 @@ function playerLobby(active,invited){
     '<section class="player-lane"><h2>'+ui('Play solo')+'</h2><p>'+ui('Practise with bots at your own pace.')+'</p>'+
     '<div class="player-solo-fields"><label class="field">'+ui('Game')+'<select id="solo-choice"'+(soloGame?'':' disabled')+'>'+
     optionsFor(soloGame)+'</select></label><label class="field">'+ui('Seats')+'<select id="solo-size"'+(soloGame?'':' disabled')+'>'+
-    soloSizes+'</select></label></div>'+botLevelField('quick-bot-level')+button('Play with bots','quickSolo','',soloGame?'':'disabled')+'</section>'+
+    soloSizes+'</select></label></div><div id="quick-zhabbu-variant"'+(soloGame==='zhabbu'?'':' hidden')+'>'+
+    zhabbuVariant('quick-zhabbu-choice',multiZhabbu)+'</div>'+botLevelField('quick-bot-level')+button('Play with bots','quickSolo','',soloGame?'':'disabled')+'</section>'+
     '<section class="player-lane player-friends"><h2>'+ui('Play with friends')+'</h2><p>'+ui('Create a private room or join with an invite code.')+'</p>'+
     nameField+(invited?button('Join invited table','invite','primary'):resume?button('Resume table','resume','primary'):'')+
     button('Create private room','create')+
@@ -503,6 +510,9 @@ function roomHead(){
   return '<div class="room-head"><div class="room-identity"><h1 class="room-title">'+ui(catalog[room.game]?.name||'Private room')+'</h1><p class="subtle">'+
     (room.mode==='private'?(room.game?t('Private room')+' ':t('Room code')+' ')+room.code:room.mode==='solo'?t('Playing with bots'):room.ranked?'Ranked table':t('Public table'))+
     ' · '+room.seats.length+(room.game?'/'+room.size+' '+t('players'):' '+t(room.seats.length===1?'player joined':'players joined'))+
+    (room.game==='zhabbu'?' · '+t(room.multi?'Gadderi Zhabbu (Group)':'Single Zhabbu'):'')+
+    (room.gameState?.roundLimit?' · '+h(tr('Round {0} of {1}',room.gameState.history.length+
+      (room.gameState.phase==='result'?0:1),room.gameState.roundLimit)):'')+
     '</p>'+rankedStatus()+'</div><div class="actions room-actions">'+invite+sessionButton()+tableTools()+(!room.lobby?fullscreenButton():'')+button('Leave table','leave','table-leave')+'</div></div>';
 }
 
@@ -531,8 +541,7 @@ function gamePicker(showCards=false){
   const members=chosen?'<fieldset class="lineup-picker"><legend>'+ui('Who’s playing?')+'</legend>'+waiting+
     '<div class="lineup-options">'+room.roster.map(member=>'<label><input type="checkbox" name="lineup" value="'+h(member.pick)+'"'+
       (picks.includes(member.pick)?' checked':'')+'><span>'+h(member.name)+'</span></label>').join('')+'</div></fieldset>':'';
-  const variant=game==='zhabbu'?'<label class="field">'+ui('Zhabbu variant')+'<select id="zhabbu-variant">'+
-    '<option value="single">'+ui('Single')+'</option><option value="multi"'+((multiZhabbu??room.multi)?' selected':'')+'>'+ui('Multi')+'</option></select></label>':'';
+  const variant=game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??room.multi):'';
   const cards=showCards?'<details id="lobby-game-cards" class="lobby-game-cards"><summary>'+ui('Browse games')+'</summary>'+
     '<div class="lobby-card-options">'+eligible.map(([key,entry])=>'<button type="button" class="lobby-game-card" data-action="chooseLobbyGame" data-game="'+key+'" id="lobby-choice-'+key+
     '" aria-pressed="'+(key===game)+'"><strong>'+t(entry.name)+'</strong><small>'+sizeText(entry.sizes)+'</small></button>').join('')+'</div></details>':'';
@@ -655,7 +664,8 @@ function lastTrickDetail(g) {
 }
 function trickSlots(g,mendhi=false){
   const live=g.phase==='result'?[]:g.center;
-  const trick=!live.length&&g.lastTrick?.previewUntil>Date.now()?g.lastTrick:null;
+  const pickup=g.key==='zhabbu'&&g.lastTrick?.pickedUp&&tableMotionEnabled();
+  const trick=!pickup&&!live.length&&g.lastTrick?.previewUntil>Date.now()?g.lastTrick:null;
   const slots=Array.from({length:room.size},(_,relative)=>{
     const seat=(room.seat+relative)%room.size;
     const play=live.find(entry=>entry.seat===seat);
@@ -920,9 +930,17 @@ function pokerDealControls(g){
   const toggle=room.isHost?button(room.pokerPaused?'Resume auto-deal':'Pause auto-deal','pokerAuto','quiet','aria-pressed="'+Boolean(room.pokerPaused)+'"'):'';
   return status||toggle?'<div class="deal-controls">'+status+toggle+'</div>':'';
 }
+function fastForwardControl(g){
+  if(!room.fastForward)return '';
+  const running=room.fastForward==='running';
+  const label=running?'Stop fast forward':g.key==='poker'?'Fast forward match':'Fast forward round';
+  return '<div class="actions">'+button(label,'fastForward',running?'quiet':'primary',
+    'id="fast-forward" data-enabled="'+!running+'" data-deal="'+h(g.tableDeal.id)+'"')+'</div>';
+}
 function pokerActionSlots(g,next){
-  return '<div class="poker-action-slot">'+pokerControls(g)+next+'</div>'+
-    '<div class="poker-deal-slot">'+pokerDealControls(g)+'</div>'+
+  const running=room.fastForward==='running';
+  return '<div class="poker-action-slot">'+fastForwardControl(g)+(running?'':pokerControls(g)+next)+'</div>'+
+    '<div class="poker-deal-slot">'+(running?'':pokerDealControls(g))+'</div>'+
     '<div class="poker-reveal-slot">'+pokerRevealControls(g)+previousPokerShows(g)+pokerSidePots(g)+'</div>';
 }
 function pokerBreakdown(g, entry, isLatest){
@@ -1100,7 +1118,8 @@ function showTotals(){
   footer.textContent=tr('{0} site hits · {1} games completed',chipAmount(totals.hits),chipAmount(totals.games));
 }
 function zhabbuPreview(g, hand){
-  if(!zhabbuKeep)return '';
+  if(!zhabbuKeep)return g.options.keep?.length?'<small class="zhabbu-keep-tip">'+
+    t('Choose the card to keep. Give the rest of that suit.')+'</small>':'';
   const kept=face(zhabbuKeep), sameSuit=hand.filter(value=>face(value).endsWith(kept.slice(-1)));
   const keep=g.options.keep?.includes(zhabbuKeep);
   const give=keep?sameSuit.filter(value=>value!==zhabbuKeep):[zhabbuKeep];
@@ -1271,7 +1290,8 @@ function table(){
   const veranda=verandaPrototype&&g.key==='badaam';
   const scoreUnit=poker?'chips':penalty?'Lost lives':'pts';
   const winners=g.handWinners||[];
-  const describe=result?roundResult:turnCue;
+  const fastForwarding=room.fastForward==='running';
+  const describe=fastForwarding?(_game,translate=say)=>translate(poker?'Fast-forwarding match…':'Fast-forwarding round…'):result?roundResult:turnCue;
   const primaryStatus=describe(g);
   const status=bilingual(primaryStatus,language==='en'?primaryStatus:describe(g,text=>text));
   const score=i=>{
@@ -1353,10 +1373,10 @@ function table(){
     pile(card(null,o.flip?'flip':null,null,say('Flip top card')),t('Your packet')+' · '+g.counts[room.seat],g.counts[room.seat]>1):'';
   const manualDeal=poker&&!g.matchWinners.length;
   const next=room.ranked?'':result&&room.isHost?'<div class="actions">'+(room.nextGame?button('Open next game','openNext','primary'):
-    manualDeal&&room.dealAt?'':button(g.matchWinners.length?'New match':flip?'Next round':poker?'Deal next hand':'Next hand','start','primary'))+
+    manualDeal&&room.dealAt?'':button(g.matchWinners.length?'New match':(flip||g.key==='zhabbu')?'Next round':poker?'Deal next hand':'Next hand','start','primary'))+
     (room.mode==='private'?button('Back to lobby','lobby'):'')+
     (manualDeal?button('Reset match chips','resetPoker','quiet'):'')+'</div>':result&&!room.dealAt?
-    '<p class="subtle">'+h(tr(flip?'Waiting for {0} to start the next round':'Waiting for {0} to start the next hand',room.hostName))+'</p>':'';
+    '<p class="subtle">'+h(tr((flip||g.key==='zhabbu')?'Waiting for {0} to start the next round':'Waiting for {0} to start the next hand',room.hostName))+'</p>':'';
   const trump=g.trump?'<span class="trump-badge">'+t('Hukum')+' '+g.trump+(g.topSeven?' · '+t('Top sevens'):'')+'</span>':'';
   const clock=g.deadline&&g.key!=='bluff'?'<span class="turn-clock" data-deadline="'+g.deadline+'"></span>':'';
   const turn='<div role="status" class="turn-status '+(result?'hand-result':mine?'your-turn':'')+'"><span class="turn-dot"></span><strong>'+status+'</strong><span class="reconnect-label">'+t('Reconnecting…')+'</span>'+trump+clock+'</div>';
@@ -1388,7 +1408,7 @@ function table(){
     entry.delta.map((amount,i)=>'<li'+(amount>0?' class="positive"':'')+'><span>'+player(i)+'</span><b>'+signed(amount)+'</b></li>').join('')+'</ul>':'';
   const rail='<div class="play-rail"><div class="rail-ident">'+seatViews[room.seat]+turn+units+detail+played+(poker?lastPokerHand(g):'')+'</div>'+
     (veranda?verandaTableTools(g):'')+
-    (poker?pokerActionSlots(g,next):playControls(g)+(result?'':note)+banked+bonus+exchange+settledChallenge+next)+'</div>';
+    (poker?pokerActionSlots(g,next):fastForwardControl(g)+playControls(g)+(result?'':note)+banked+bonus+exchange+settledChallenge+next)+'</div>';
   const feltHand=own+cards+packet+declared;
   const handArea=feltHand?'<div class="felt-hand" aria-label="'+t('Your cards on the table')+'">'+feltHand+'</div>':'';
   const html=roomHead()+(veranda?'':roomControls())+(flip?scoreboard:'')+'<section data-size="'+room.size+'" data-layout="'+h(room.code+':'+g.key+':'+language)+'" class="table-stage game-'+g.key+
@@ -1430,7 +1450,7 @@ function mountTable(html,layout){
     const existing=[...app.children], active=existing.indexOf(current);
     replaceTablePanels(existing.slice(0,active),panels.slice(0,index),current);
     replaceTablePanels(existing.slice(active+1),panels.slice(index+1),null);
-    const oldParts=[...current.children].filter(child=>child!==chat&&child!==motion&&!child.classList.contains('match-sparks'));
+    const oldParts=[...current.children].filter(child=>child!==chat&&child!==motion&&!child.matches('.match-sparks,.zhabbu-finish-announcements'));
     if(chat)next.querySelector('#table-chat')?.remove();
     if(motion)next.querySelector('.table-motion')?.remove();
     current.prepend(...next.children);
@@ -1533,6 +1553,7 @@ function celebrateMatch(previous,g){
 
 function update(out,{newSolo=false}={}){
   const priorRoom=room;
+  const skipping=priorRoom?.code===out.code&&(out.fastForward==='running'||priorRoom?.fastForward==='running');
   const freshTable=newSolo||Boolean(queue)||Boolean(priorRoom?.code===out.code&&priorRoom.lobby);
   const sceneChanging=verandaPrototype&&out.code&&(!priorRoom||priorRoom.lobby!==out.lobby);
   const beforeScene=sceneChanging?verandaSceneBounds():null;
@@ -1548,7 +1569,7 @@ function update(out,{newSolo=false}={}){
       }
       return;
     }
-    if(out.gameState?.phase!==room?.gameState?.phase||out.gameState?.turn!==room?.gameState?.turn){selected=[];zhabbuKeep=null;}
+    if(skipping||out.gameState?.phase!==room?.gameState?.phase||out.gameState?.turn!==room?.gameState?.turn){selected=[];zhabbuKeep=null;}
     if(out.gameState?.key==='rummy'){
       const hand=out.gameState.hand;
       if(!previous||previous.key!=='rummy'||out.gameState.phase==='result'){
@@ -1571,7 +1592,7 @@ function update(out,{newSolo=false}={}){
     if(verandaPrototype)resetVerandaPanels();
     if(!catalog[game]){game='saat';size=catalog.saat?.sizes[0]||2;}
   }
-  const oldCards=previous&&out.gameState?captureTableMotion():null;
+  const oldCards=!skipping&&previous&&out.gameState?captureTableMotion():null;
   render();
   if(out.gameState?.key==='mendhi'&&!previous){
     window.scrollTo(0,0);
@@ -1595,9 +1616,12 @@ function update(out,{newSolo=false}={}){
       verandaReactions(priorRoom.chat);
     }
   }
-  animateTable(previous,out,oldCards,freshTable);
-  if(soundOn)for(const [kind,time] of tableSoundCues(previous,out.gameState,freshTable,out.seat))playSound(kind,time);
-  celebrateMatch(previous,out.gameState);
+  if(!skipping){
+    animateTable(previous,out,oldCards,freshTable);
+    showZhabbuFinishes(previous,out.gameState);
+    if(soundOn)for(const [kind,time] of tableSoundCues(previous,out.gameState,freshTable,out.seat))playSound(kind,time);
+    celebrateMatch(previous,out.gameState);
+  }
   const current=out.gameState;
   if(current?.key==='mendhi'&&previous?.tableDeal?.id===current.tableDeal?.id&&previous?.key===current.key){
     if(previous.phase!=='result'&&current.phase==='result'){
@@ -1653,8 +1677,7 @@ function renderChangeGame(focus='switch-game'){
   changeDialog.innerHTML=title+'<div class="change-game-body"><div class="actions switch-fields">'+
     '<label class="field">'+ui('Game')+'<select id="switch-game">'+options(games.map(k=>[k,say(catalog[k].name)]),key)+'</select></label>'+
     '<label class="field">'+ui('Seats')+'<select id="switch-size">'+options(catalog[key].sizes.map(n=>[n,n]),size)+'</select></label>'+
-    (key==='zhabbu'?'<label class="field">'+ui('Zhabbu variant')+'<select id="switch-variant">'+
-      options([['single',say('Single')],['multi',say('Multi')]],multi?'multi':'single')+'</select></label>':'')+
+    (key==='zhabbu'?zhabbuVariant('switch-variant',multi):'')+
     '</div>'+lineup+(queued?'<p>'+t('Keep playing and queue the next game, or switch now.')+'</p>':'')+
     '<p class="change-error" role="alert"></p><div class="actions">'+
     (queued?changeButton('Queue for after this hand','queue','primary'):'')+
@@ -1760,6 +1783,7 @@ app.addEventListener('change',event=>{
     soloChoice=el.value;
     const seats=document.getElementById('solo-size');
     if(seats)seats.replaceChildren(...catalog[soloChoice].sizes.map(count=>new Option(count,count)));
+    document.getElementById('quick-zhabbu-variant').hidden=soloChoice!=='zhabbu';
   }
   if(el.id==='ranked-choice'){
     try{localStorage.setItem('patte-ranked-game',el.value);}catch{}
@@ -1767,7 +1791,10 @@ app.addEventListener('change',event=>{
     if(publicName&&link)link.href='/ranked?game='+encodeURIComponent(el.value)+'&play=1';
   }
   if(el.id==='size'){size=Number(el.value);if(room)render();}
-  if(el.id==='zhabbu-variant')multiZhabbu=el.value==='multi';
+  if(el.id==='zhabbu-variant'||el.id==='quick-zhabbu-choice'){
+    multiZhabbu=el.value==='multi';
+    for(const field of app.querySelectorAll('#zhabbu-variant, #quick-zhabbu-choice'))field.value=el.value;
+  }
   if(el.id==='auto-fill'){
     void operate(async()=>{
       try{update(await api('autoFill',{enabled:el.checked}));}
@@ -1938,10 +1965,11 @@ app.addEventListener('click',event=>{
     if(action==='quickSolo'){
       const selectedGame=document.getElementById('solo-choice').value;
       const seats=Number(document.getElementById('solo-size').value);
-      await signGuest();out=await api('solo',{game:selectedGame,size:seats,difficulty:preferredBotLevel});
+      const multi=selectedGame==='zhabbu'&&document.getElementById('quick-zhabbu-choice').value==='multi';
+      await signGuest();out=await api('solo',{game:selectedGame,size:seats,difficulty:preferredBotLevel,multi});
     }else if(['solo','create','queue','invite'].includes(action)){
       await signGuest();
-      out=action==='invite'?await api('join',{code:invite}):action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel});
+      out=action==='invite'?await api('join',{code:invite}):action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true});
     }else if(action==='addBot'){
       out=await api('addBot',{difficulty:preferredBotLevel});
     }else if(action==='resume'){
@@ -1969,6 +1997,8 @@ app.addEventListener('click',event=>{
       if(action!=='queueGame')tablePicks=null;
     }else if(action==='pokerAuto'){
       out=await api('pokerAuto',{paused:!room.pokerPaused});
+    }else if(action==='fastForward'){
+      out=await api('fastForward',{enabled:el.dataset.enabled==='true',deal:el.dataset.deal});
     }else if(action==='pokerShow'){
       const cardIndex=el.dataset.choice;
       const choice=cardIndex==='0'||cardIndex==='1'?Number(cardIndex):cardIndex;

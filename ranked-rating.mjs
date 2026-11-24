@@ -14,7 +14,7 @@ export const formats = Object.freeze({
   rummy:{size:4,rules:{hands:2}},
   bluff:{size:4,rules:{}},
   bhikar:{size:2,rules:{}},
-  zhabbu:{size:4,rules:{hands:2,multi:false}},
+  zhabbu:{size:4,rules:{multi:false}},
   gulam:{size:4,rules:{hands:3}}
 });
 export const rankedRules=key=>({...defaults(key),...formats[key].rules});

@@ -41,7 +41,7 @@ function captureTableMotion(){
   const piles=[...stage.querySelectorAll('.table-center .card-pile')].map(tablePoint);
   return {hand,tricks,piles};
 }
-function travelCard(layer,markup,from,to,{duration=235,delay=0,collect=false,packet=false}={}){
+function travelCard(layer,markup,from,to,{duration=235,delay=0,collect=false,packet=false,visibleArrival=false}={}){
   if(!from||!to||Math.max(from.y,to.y)<0||Math.min(from.y,to.y)>window.innerHeight)return;
   const token=document.createElement('div');
   token.className='table-flight'+(packet?' table-flight-packet':'');
@@ -53,6 +53,7 @@ function travelCard(layer,markup,from,to,{duration=235,delay=0,collect=false,pac
   const flight=token.animate([
     {transform:'translate(-50%, -50%) scale('+(collect?'1':'.78')+')',opacity:collect?1:0},
     {transform:'translate(calc(-50% + '+dx*.33+'px), calc(-50% + '+(dy*.33-7)+'px))',opacity:1,offset:.33},
+    ...(visibleArrival?[{transform:'translate(calc(-50% + '+dx*.92+'px), calc(-50% + '+dy*.92+'px)) scale(.86)',opacity:1,offset:.86}]:[]),
     {transform:'translate(calc(-50% + '+dx+'px), calc(-50% + '+dy+'px)) scale(.68)',opacity:0}
   ],{duration,delay,fill:'both',easing:'cubic-bezier(.2,.65,.36,1)'});
   flight.finished.then(()=>token.remove(),()=>token.remove());
@@ -148,6 +149,32 @@ function animatePokerChips(previous,g,stage,layer,newDeal){
     if(!refund)player?.classList.add('award-arrival');
   }
 }
+function showZhabbuFinishes(previous,current){
+  if(current?.key!=='zhabbu'||previous?.key!==current.key||previous.tableDeal?.id!==current.tableDeal?.id)return;
+  const places=current.exitOrder?.slice(previous.exitOrder?.length??0)??[];
+  if(!places.length)return;
+  const stage=app.querySelector('.game-zhabbu');
+  if(!stage)return;
+  const announcements=document.createElement('div');
+  announcements.className='zhabbu-finish-announcements';
+  announcements.setAttribute('role','status');
+  for(const seat of places){
+    const rect=stage.querySelector('[data-player-index="'+seat+'"]')?.getBoundingClientRect();
+    const place=current.exitOrder.indexOf(seat)+1;
+    const mark=document.createElement('div');
+    if(rect?.height&&rect.bottom>0&&rect.top<window.innerHeight){
+      mark.className='zhabbu-finish-halo';
+      for(const [name,value] of Object.entries({left:rect.left,top:rect.top,width:rect.width,height:rect.height}))
+        mark.style[name]=value+'px';
+    }else mark.className='zhabbu-finish-message';
+    const label=document.createElement('span');
+    label.textContent=tr('{0} finished · Place {1}',seatName(seat),place);
+    mark.append(label);
+    announcements.append(mark);
+  }
+  stage.append(announcements);
+  setTimeout(()=>announcements.remove(),1450);
+}
 function animateTable(previous,out,geometry,fresh){
   const g=out.gameState;
   if(!g||!tableMotionEnabled())return;
@@ -172,7 +199,19 @@ function animateTable(previous,out,geometry,fresh){
     const slot=i=>stage.querySelector('[data-trick-seat="'+i+'"]')?.firstElementChild;
     const won=g.lastTrick&&g.won.some((count,i)=>count>(previous.won?.[i]??0));
     if(won){
-      const target=tablePoint(seat(g.lastTrick.winner));
+      const recipient=seat(g.lastTrick.winner);
+      const target=tablePoint(recipient);
+      if(g.key==='zhabbu'&&g.lastTrick.pickedUp){
+        g.lastTrick.plays.forEach(({seat:i,card:value},index)=>{
+          const slotPoint=geometry?.tricks.get(i)??tablePoint(slot(i))??origin;
+          const at=slotPoint?{x:slotPoint.x+(index%3-1)*6,y:slotPoint.y}:null;
+          if(!previous.center.some(play=>play.seat===i&&play.card===value))
+            fly(value,playFrom(i,value),at,{duration:195,delay:index*18});
+          fly(value,at,target,{duration:640,delay:208+index*26,collect:true,visibleArrival:true});
+        });
+        recipient?.classList.add('award-arrival');
+        return;
+      }
       g.lastTrick.plays.forEach(({seat:i,card:value},index)=>{
         const at=geometry?.tricks.get(i)??tablePoint(slot(i))??origin;
         if(!previous.center.some(p=>p.seat===i&&p.card===value))fly(value,playFrom(i,value),at,{duration:145});

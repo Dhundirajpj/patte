@@ -21,7 +21,7 @@ export const catalog = {
   mendhi: {name:'Mendhikot',native:'मेंढीकोट',sizes:[4,6,8],type:'Partnership',rules:'Alternate seats form two teams. Four players use 32 cards (7 through Ace), eight per player. Six and eight players use 48 cards (all ranks except 2), eight per player with six seats and six with eight. The Hukum setter hides one card from their first five and leads. Follow suit if possible. If you cannot follow suit, you may reveal the Hukum suit and play any legal card. The chosen card stays private and returns to its owner’s hand. Hukum applies to plays from the reveal onward. Each ten is worth one point, with Kot worth five total for all four tens and Bavani worth six total for all four tens and every trick. Most tens, then most tricks, decides which team sets Hukum next. An exact tie keeps Hukum with the same team. Teammates rotate the setter. The first team to reach 16 points and lead wins by default.',fields:{goal:field('Team points to win',16,1,100)}},
   bluff: {name:'Challenge',native:'चॅलेंज',sizes:[3,4,5,6,7,8],type:'Bluffing',rules:'Claim one to four cards of the active rank or pass. Other seats can challenge before the next play. On a challenge, the loser takes the pile. Empty your hand and survive any final challenge.',fields:{seconds:field('Challenge window in seconds',5,2,15),goal:field('Hand wins to win',1,1,20)}},
   bhikar: {name:'Bhikar-Savkar',native:'भिकार-सावकार',sizes:[2,3,4,5,6],type:'Luck',rules:'Flip the top card of your blind packet. Jack, Queen, King, and Ace demand one, two, three, and four cards. A new court card transfers the penalty. Collect all cards to win. If the configured move limit is reached, the largest packet wins.',fields:{goal:field('Hand wins to win',1,1,20),cap:field('Move limit per hand',1500,100,10000)}},
-  zhabbu: {name:'Zhabbu',native:'झब्बू',sizes:[3,4,5,6,7,8],type:'Shedding',rules:'Open each round with A♠. Follow suit when you can. With Single Zhabbu, play any one off-suit card when you cannot follow. With Multi Zhabbu, choose an off-suit card to keep and give away all other cards of that suit. If you have only one card of a suit, you can give that card. The highest card of the led suit takes the whole table and the cards you give. The giver leads next, or the next player still holding cards if the giver went out. Play until one player has cards. With eight players, finishing order scores 7, 6, 5, 4, 3, 2, 1, 0. If several players go out on the same trick, their play order determines their places. If the last two players cannot finish because no suits match, fewer cards ranks first. If tied, the next leader ranks first.',fields:{hands:field('Hands in a match',1,1,20)}},
+  zhabbu: {name:'Zhabbu',native:'झब्बू',sizes:[3,4,5,6,7,8],type:'Shedding',rules:'Open each round with A♠. Follow suit when you can. With Single Zhabbu, play any one off-suit card when you cannot follow. With Gadderi Zhabbu (Group), choose an off-suit card to keep and give away all other cards of that suit. If you have only one card of a suit, you can give that card. The highest card of the led suit takes the whole table and the cards you give. The giver leads next, or the next player still holding cards if the giver went out. Play until one player has cards. With eight players, finishing order scores 7, 6, 5, 4, 3, 2, 1, 0. If several players go out on the same trick, their play order determines their places. If the last two players cannot finish because no suits match, fewer cards ranks first. If tied, the next leader ranks first. Each round has a winner. After five rounds, the highest total wins the match. Equal highest totals share first place.',fields:{}},
   gulam: {name:'Gulam Chor',native:'गुलाम चोर',sizes:[3,4,5,6],type:'Pairs',rules:'Matching ranks discard automatically. Draw a face-down card from your neighbour. The last player holding the unmatched Jack loses.',fields:{threeJacks:toggle('Use the 51-card variant',false),hands:field('Hands in a match',1,1,20)}},
   ladis: {name:'Ladis',native:'लडीस',sizes:[4],type:'Partnership',rules:'Choose Hukum after four cards. Both teams can raise the value of the hand with Vakkhai. The dealing team plays to clear its Kalya. Sixteen Kalya make one Ladoo.',fields:{debt:field('Starting Kalya',4,1,32),base:field('Base Kalya per hand',1,1,2),goal:field('Clearances to win',1,1,10),tieClears:toggle('On a counter-call, a 4–4 tie clears Kalya',false)}}
 };
@@ -59,6 +59,7 @@ function openingDeal(game,counts=game.hands.map(hand=>hand.length)){
   game.tableDeal={id:game.dealId??randomUUID(),stage:'opening',counts};
   return game;
 }
+export const zhabbuRounds=5;
 export function newGame(key,n,config,previous) {
   if(key==='poker')return openingDeal(newPoker(n,config,previous,shuffle));
   if(key==='sixSafe')return openingDeal(newSix(n,config,previous,shuffle),Array(n).fill(1));
@@ -128,7 +129,7 @@ function finish(g,winners,loser=null,notice='',delta=null) {
   if(g.quotas)score.tricks=g.won.map((count,i)=>[count,g.quotas[i]]);
   if(g.key==='badaam')score.leftoverRanks=g.hands.map(hand=>hand.map(rank));
   g.history.push(score);
-  const atTarget=g.config.hands ? g.history.length>=g.config.hands : g.points.some(p=>p>=g.config.goal);
+  const atTarget=g.key==='zhabbu'?g.history.length>=zhabbuRounds:g.config.hands ? g.history.length>=g.config.hands : g.points.some(p=>p>=g.config.goal);
   if(atTarget && (g.key!=='mendhi'||g.points[0]!==g.points[1])) {
     const low=['badaam','rummy','gulam'].includes(g.key);
     const best=(low?Math.min:Math.max)(...g.points);
@@ -292,6 +293,7 @@ function playTrick(g,card,extra=[]){
   else g.turn=winner;
 }
 function finishZhabbu(g,last,notice){
+  if(last!==null&&!g.exitOrder.includes(last))g.exitOrder.push(last);
   const delta=withZeros(g.n);
   g.exitOrder.forEach((player,place)=>{delta[player]=g.n-1-place;});
   finish(g,[g.exitOrder[0]],last,notice,delta);
@@ -497,6 +499,7 @@ export function gameView(g,seat){
     leftoverRanks?{...entry,yourRanks:leftoverRanks[seat]}:entry):g.history;
   return {key,phase,turn,dealer,points,matchWinners,handWinners,history,loser,notice,help:config.help,tableDeal:g.tableDeal,
     ...(key==='badaam'?{recentPlays:g.recentPlays??[],passAt:g.passAt}:{}),
+    ...(key==='zhabbu'?{roundLimit:zhabbuRounds}:{}),
     ...(key==='mendhi'?{maxTricks:g.maxTricks??13,achievements:mendhiAchievements(history)}:{}),
     hand:key==='bhikar'?[]:g.hands[seat],counts:g.hands.map(h=>h.length),layout:g.layout,
     options:options(g,seat),center:key==='bluff'?[]:g.center.slice(-13),pileCount:g.center.length,
