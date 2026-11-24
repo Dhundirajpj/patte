@@ -17,6 +17,7 @@ import {adminControls,expiresOf,ruleLimit,switches} from './admin-controls.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
+  ['/favicon.svg','favicon.svg','image/svg+xml'],
   ['/','site.html','text/html; charset=utf-8'],['/style.css','style.css','text/css; charset=utf-8'],
   ['/table-session.js','table-session.js','text/javascript; charset=utf-8'],
   ['/table-session.css','table-session.css','text/css; charset=utf-8'],
@@ -58,6 +59,7 @@ catch(error){if(error.code!=='ENOENT') throw error;}
 const rooms=new Map(saved.rooms||[]), guests=new Map(saved.guests||[]);
 const reports=saved.reports||[];
 const queues=new Map();
+const fastForwardSeats=new WeakMap();
 const version=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version;
 const stats=makeStats({url:process.env.UPSTASH_REDIS_REST_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN});
 let firebase;
@@ -211,7 +213,7 @@ const current=room=>room.matches[room.game];
 const pokerDealDelay=5000;
 function syncDeal(room,g=current(room),now=Date.now()){
   const ready=(!room.ranked||room.ranked.status==='playing')&&room.game==='poker'&&!room.lobby&&g?.phase==='result'&&!completed(g)&&
-    !room.pokerPaused&&!room.nextGame&&people(room).some(p=>!actingBot(p,now));
+    !room.pokerPaused&&!room.nextGame&&!fastForwardSeats.has(room)&&people(room).some(p=>!actingBot(p,now));
   return room.dealAt=ready?(room.dealAt??now+pokerDealDelay):null;
 }
 function checkGame(game,size){
@@ -243,6 +245,16 @@ function actingBot(seat,now=Date.now()){
   return seat.bot||now-(seat.seen||0)>=awayAfter;
 }
 const people=room=>[...room.seats.filter(p=>!p.bot&&!p.left),...(room.waiting||[])];
+function canFastForward(room,game,seat){
+  const player=room.seats[seat];
+  if(!player||player.bot||player.left||room.lobby||!game||
+     (room.ranked&&room.ranked.status!=='playing')||
+     room.seats.some((p,i)=>i!==seat&&!p.bot)||room.waiting?.length)return false;
+  if(game.key==='zhabbu')return game.phase!=='result';
+  if(game.key!=='poker'||room.nextGame||completed(game))return false;
+  // A stack can reach zero while the player still has a live all-in hand.
+  return (game.phase==='result'?game.stacks:game.initial)[seat]===0;
+}
 const selectionId=p=>p.pick??=randomUUID();
 const sessionPlayer=seat=>seat.bot?'bot:'+selectionId(seat):'player:'+seat.id;
 const lineup=room=>room.seats.map(selectionId).join(',');
@@ -257,7 +269,7 @@ function previousPokerReveal(room,hand,now){
 }
 function roomGameState(room,hand,seat,now){
   const state={...gameView(hand,seat),cardSerial:hand.cardSerial??0,recapUntil:hand.recapUntil};
-  if(room.ranked&&room.ranked.status!=='playing')state.options={};
+  if(fastForwardSeats.get(room)===seat||room.ranked&&room.ranked.status!=='playing')state.options={};
   const previous=previousPokerReveal(room,hand,now);
   if(!previous)return state;
   state.previousRevealed=shownPokerCards(previous,now);
@@ -278,6 +290,7 @@ function view(room,id){
   syncDeal(room,hand);
   const lobby=room.lobby||seat<0;
   return {code:room.code,game:room.game,size:room.size,mode:room.mode,lobby,roomLobby:room.lobby,handFinished:hand?.phase==='result',seat,
+    ...(canFastForward(room,hand,seat)?{fastForward:fastForwardSeats.has(room)?'running':'ready'}:{}),
     isHost:!room.ranked&&member===owner,hostName:owner?.name,adminSeat:room.seats.indexOf(owner),
     ...(room.ranked?{ranked:{status:room.ranked.status,track:room.ranked.track,level:room.ranked.level,
       nextAt:room.ranked.nextAt??null,turnUntil:room.ranked.turnUntil??null,
@@ -324,6 +337,7 @@ function seatWaiting(room,replaceBots=false){
   if(autoFill(room)&&room.game)fillBots(room);
 }
 function applySelection(room,selection){
+  fastForwardSeats.delete(room);
   const roster=people(room), previous=[...room.seats,...(room.waiting||[])];
   const players=roster.filter(p=>selection.players.includes(selectionId(p)));
   const bots=room.seats.filter(p=>p.bot&&selection.bots.includes(selectionId(p)));
@@ -333,12 +347,12 @@ function applySelection(room,selection){
   room.nextGame=null;room.lobby=true;room.seatingLocked=false;
   if(autoFill(room))fillBots(room);
 }
-function start(room){
+function start(room,{fastForward=false}={}){
   if(!room.game) fail('Choose a game before starting.');
   if(room.seats.length!==room.size) fail('Fill the empty seats with friends or bots first.');
   const last=current(room), seated=lineup(room);
   if(!room.lobby&&last&&last.phase!=='result') fail('A hand is already in progress.');
-  if(last?.recapUntil>Date.now())fail('The last hand is still on the table. Try again in a moment.',409);
+  if(!fastForward&&last?.recapUntil>Date.now())fail('The last hand is still on the table. Try again in a moment.',409);
   if(room.mode==='private'&&!room.seats.some(p=>!p.bot&&!p.left)) fail('Choose at least one person to play.');
   const sameSeats=last?.lineup===undefined?last?.n===room.size:last.lineup===seated;
   const sameVariant=room.game!=='zhabbu'||Boolean(last?.config?.multi)===Boolean(room.multi);
@@ -359,6 +373,20 @@ function start(room){
   room.lobby=false;room.dealAt=null;room.nextBot=Date.now()+650;room.checkedClaim=null;
   if(room.ranked){room.ranked.nextAt=null;room.ranked.turn=null;}
 }
+function advanceFastForward(room,seat){
+  // Yield between batches so large chip stacks and long Zhabbu rounds cannot block other tables.
+  const until=performance.now()+8;
+  for(let step=0;step<96&&performance.now()<until;step++){
+    const game=current(room);
+    if(!canFastForward(room,game,seat))break;
+    if(game.phase==='result')start(room,{fastForward:true});
+    else{
+      const action=tableBotMove(room,game,game.turn);
+      if(!action)throw Error('No legal move for fast forward.');
+      applyMove(room,game,game.turn,...action);
+    }
+  }
+}
 function matchQueue(id){
   const entry=queues.get(id);
   if(!entry){
@@ -368,17 +396,18 @@ function matchQueue(id){
   if(!publicEnabled(entry.game)){queues.delete(id);return {};}
   const now=Date.now();
   entry.seen=now;
-  const group=[...queues.entries()].filter(([,q])=>q.game===entry.game&&q.size===entry.size&&now-q.seen<15000).slice(0,entry.size);
+  const group=[...queues.entries()].filter(([,q])=>q.game===entry.game&&q.size===entry.size&&Boolean(q.multi)===Boolean(entry.multi)&&now-q.seen<15000).slice(0,entry.size);
   const fill=group.length<entry.size&&group.every(([,q])=>q.allowBots&&now-q.since>=20000);
   if(group.length===entry.size||fill){
     const seats=group.map(([guest])=>person(guest,guests.get(guest).name));
     const room=makeRoom(entry.game,entry.size,seats,'public');
+    room.multi=Boolean(entry.multi);
     fillBots(room);
     group.forEach(([guest])=>queues.delete(guest));
     start(room);save();
     return view(room,id);
   }
-  return {queued:true,count:group.length,size:entry.size,allowBots:entry.allowBots};
+  return {queued:true,count:group.length,size:entry.size,allowBots:entry.allowBots,...(entry.game==='zhabbu'?{multi:Boolean(entry.multi)}:{})};
 }
 function gameAPI(body,req){
   const {action,game,size,code}=body;
@@ -387,7 +416,7 @@ function gameAPI(body,req){
   const id=rankedRoom?'rank:'+signed?.uid:body.id;
   if(rankedRoom){
     if(!signed)fail('Sign in to resume your ranked table.',401);
-    if(!['join','get','move','pokerShow','pokerSession','leave','report'].includes(action))
+    if(!['join','get','move','pokerShow','pokerSession','leave','report','fastForward'].includes(action))
       fail('Ranked table settings are fixed.',403);
     if(rankedRoom.status!=='playing'&&action==='move')
       fail('This ranked match has ended.',409);
@@ -405,7 +434,7 @@ function gameAPI(body,req){
   if(action==='queue'){
     checkGame(game,size);
     if(!publicEnabled(game)) fail('Public matching for this game is paused.',503);
-    queues.set(id,{game,size,allowBots:body.allowBots===true,since:Date.now(),seen:Date.now()});
+    queues.set(id,{game,size,multi:game==='zhabbu'&&body.multi===true,allowBots:body.allowBots===true,since:Date.now(),seen:Date.now()});
     return matchQueue(id);
   }
   if(action==='status') return matchQueue(id);
@@ -418,6 +447,7 @@ function gameAPI(body,req){
     queues.delete(id);
     const room=makeRoom(pending?null:game,pending?8:size,[person(id,guest.name)],action==='solo'?'solo':'private');
     if(difficulty)room.botDifficulty=difficulty;
+    if(game==='zhabbu')room.multi=body.multi===true;
     if(!pending)fillBots(room);
     if(action==='solo')start(room);
     save();return view(room,id);
@@ -439,6 +469,7 @@ function gameAPI(body,req){
         else if(bot>=0)room.seats[bot]=member;
         else (room.waiting??=[]).push(member);
       }
+      fastForwardSeats.delete(room);
       save();
     }
     return view(room,id);
@@ -474,6 +505,7 @@ function gameAPI(body,req){
   member.seen=Date.now();
   room.updated=Date.now();
   if(action==='leave'){
+    if(fastForwardSeats.get(room)===seat)fastForwardSeats.delete(room);
     if(room.ranked){
       if(room.ranked.status==='playing'){member.abandon=true;ranked.finish(room,current(room),seat);}
       save();
@@ -492,6 +524,16 @@ function gameAPI(body,req){
     save();return {};
   }
   const g=current(room);
+  if(action==='fastForward'){
+    if(body.enabled===false&&fastForwardSeats.get(room)===seat)fastForwardSeats.delete(room);
+    else if(body.enabled===true){
+      if(!canFastForward(room,g,seat))fail('Fast forward is unavailable at this table.',403);
+      if(body.deal!==g.tableDeal?.id)fail('The hand has changed. Please use the current controls.',409);
+      if(room.ranked&&ranked.tick(room,g,Date.now())){save();fail('This ranked match has ended.',409);}
+      fastForwardSeats.set(room,seat);
+    }else if(body.enabled!==false||seat<0)fail('Fast forward is unavailable at this table.',403);
+    return view(room,id);
+  }
   if(action==='pokerShow'){
     const hand=g?.dealId===body.dealId?g:previousPokerReveal(room,g,Date.now());
     if(seat<0||member.bot||room.lobby||hand?.key!=='poker'||hand.dealId!==body.dealId)
@@ -499,6 +541,7 @@ function gameAPI(body,req){
     pokerShow(hand,seat,body.choice);
   }else if(action==='move'){
     if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
+    if(fastForwardSeats.has(room))fail('Stop fast forward to play a card.',409);
     if(room.ranked&&ranked.tick(room,g,Date.now())){save();fail('This ranked match has ended.',409);}
     if(trackResult(room,g,()=>tick(g))){
       syncDeal(room,g);save();
@@ -509,6 +552,7 @@ function gameAPI(body,req){
     if(body.move!=='checkFold')room.nextBot=Date.now()+delay;
   }else{
     if(member!==hostPerson(room)) fail('Only the host can do that.',403);
+    if(fastForwardSeats.has(room)&&['start','resetPoker'].includes(action))fail('Stop fast forward first.',409);
     if(action==='pokerAuto'){
       if(room.game!=='poker'||typeof body.paused!=='boolean')fail('Choose a poker dealing preference.');
       if(Boolean(room.pokerPaused)!==body.paused)room.dealAt=null;
@@ -529,6 +573,7 @@ function gameAPI(body,req){
     }
     else if(action==='lobby'){
       if(room.mode!=='private'||(!room.lobby&&g?.phase!=='result')) fail('Finish the current hand first.');
+      fastForwardSeats.delete(room);
       room.lobby=true;
       room.seatingLocked=Boolean(g&&!completed(g));
       if(!room.seatingLocked&&room.game){
@@ -688,8 +733,24 @@ setInterval(()=>{
     const g=current(room);
     if(!g)continue;
     if(room.ranked){
-      if(ranked.tick(room,g,now)){changed=true;continue;}
-      if(room.ranked.status!=='playing')continue;
+      if(ranked.tick(room,g,now))changed=true;
+      if(room.ranked.status!=='playing'){fastForwardSeats.delete(room);continue;}
+    }
+    const fastSeat=fastForwardSeats.get(room);
+    if(fastSeat!==undefined){
+      if(canFastForward(room,g,fastSeat)&&!actingBot(room.seats[fastSeat],now)){
+        try{advanceFastForward(room,fastSeat);}
+        catch(error){fastForwardSeats.delete(room);console.error('Fast forward stopped in room',code,error.message);}
+        const hand=current(room);
+        if(!canFastForward(room,hand,fastSeat))fastForwardSeats.delete(room);
+        room.nextBot=now+650;
+        syncDeal(room,hand,now);
+        changed=true;
+        continue;
+      }
+      fastForwardSeats.delete(room);
+    }
+    if(room.ranked){
       if(g.phase==='result'){
         room.ranked.nextAt??=now+5000;
         if(now>=room.ranked.nextAt){start(room);changed=true;}
