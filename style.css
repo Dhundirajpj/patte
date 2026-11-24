@@ -2093,3 +2093,17 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
   .table-stage.game-saat:not(.mk-table) { --hand-card: clamp(42px, min(15vw, 8.8dvh), 64px); }
   .table-stage.game-saat .felt-hand .cards { column-gap: 4px; }
 }
+
+@media (max-width: 599px) {
+  .site-account { flex: 0 0 auto; }
+  .site-account > span:last-child { max-width: min(12rem, 34vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header .shell { position: relative; }
+  .header .game-nav { position: static; }
+  .header .game-nav nav {
+    top: calc(100% + 3px);
+    inset-inline: 0;
+    width: 100%;
+    max-height: min(55dvh, 26rem);
+    overflow-y: auto;
+  }
+}

@@ -155,10 +155,12 @@ const control=(text,action,value,variant='')=>button(text,'move',variant,'data-m
   (value===undefined?'':' data-value="'+h(JSON.stringify(value))+'"'));
 const teamGame=key=>['mendhi','ladis'].includes(key);
 const player=i=>h(seatName(i));
-const botMark=seat=>seat?.bot?' <small class="bot-mark">('+t('bot')+' '+(seat.botNumber??1)+') <span aria-hidden="true">🤖</span></small>':'';
+const botMark=seat=>seat?.bot?' <small class="bot-mark">('+t('bot')+' '+(seat.botNumber??1)+
+  (seat.difficulty?' · '+t(botLevels[seat.difficulty]):'')+') <span aria-hidden="true">🤖</span></small>':'';
 const sizeText=sizes=>sizes.length===1?sizes[0]+' '+t('players'):(sizes.every((n,i)=>i===0||n===sizes[i-1]+1)?sizes[0]+'–'+sizes.at(-1):sizes.join(' · '))+' '+t('players');
-function toast(message){
+function toast(message,award=false){
   clearTimeout(messageTimer);
+  feedback.toggleAttribute?.('data-mendhi-award',award);
   feedback.textContent=say(message);
   feedback.hidden=!message;
   if(message) messageTimer=setTimeout(()=>{feedback.hidden=true;},5500);
@@ -342,6 +344,16 @@ function playerFilters(count){
     '"><span>'+ui('Players at your table')+'</span><div class="filter-counts">'+choices+'</div></div>'+
     '<span class="catalog-count" role="status">'+h(catalogSeats?tr(count===1?'{0} game':'{0} games',count):say('12 games · friends & bots'))+'</span></div>';
 }
+const botLevels={easy:'Easy',medium:'Medium',pro:'Pro'};
+let preferredBotLevel='medium';
+function botLevelSelect(value,attributes){
+  return '<select '+attributes+'>'+Object.entries(botLevels).map(([key,label])=>
+    '<option value="'+key+'"'+(key===value?' selected':'')+'>'+t(label)+'</option>').join('')+'</select>';
+}
+function botLevelField(id){
+  return '<label class="field">'+ui('Bot level')+
+    botLevelSelect(preferredBotLevel,'id="'+id+'"')+'</label>';
+}
 function home(){
   const active=catalog[game];
   const games=matchingGames(catalogSeats);
@@ -368,7 +380,7 @@ function home(){
     '<section id="games" class="card-cabinet"><div class="catalog-heading"><h2 class="section-title">'+ui('Choose your game.')+'</h2></div>'+
     playerFilters(games.length)+'<div class="catalog">'+tiles+'</div></section>'+
     '<section id="selection" class="panel selection cabinet-selection" tabindex="-1"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+
-    '<p>'+(language==='en'?h(active.rules):h(patteGuides[game][languageIndex()][0]))+'</p><div class="actions">'+sizes(game,size)+'</div><div class="actions">'+button('Play with bots','solo','primary')+
+    '<p>'+(language==='en'?h(active.rules):h(patteGuides[game][languageIndex()][0]))+'</p><div class="actions">'+sizes(game,size)+'</div><div class="actions">'+botLevelField('solo-bot-level')+button('Play with bots','solo','primary')+
     button('Find public table','queue')+'<a class="button" href="/ranked?game='+game+'">Ranked play</a><a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div><label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>'+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
     '</section>'+rulebook();
@@ -399,7 +411,7 @@ function playerLobby(active,invited){
     '<section class="player-lane"><h2>'+ui('Play solo')+'</h2><p>'+ui('Practise with bots at your own pace.')+'</p>'+
     '<div class="player-solo-fields"><label class="field">'+ui('Game')+'<select id="solo-choice"'+(soloGame?'':' disabled')+'>'+
     optionsFor(soloGame)+'</select></label><label class="field">'+ui('Seats')+'<select id="solo-size"'+(soloGame?'':' disabled')+'>'+
-    soloSizes+'</select></label></div>'+button('Play with bots','quickSolo','',soloGame?'':'disabled')+'</section>'+
+    soloSizes+'</select></label></div>'+botLevelField('quick-bot-level')+button('Play with bots','quickSolo','',soloGame?'':'disabled')+'</section>'+
     '<section class="player-lane player-friends"><h2>'+ui('Play with friends')+'</h2><p>'+ui('Create a private room or join with an invite code.')+'</p>'+
     nameField+(invited?button('Join invited table','invite','primary'):resume?button('Resume table','resume','primary'):'')+
     button('Create private room','create')+
@@ -573,13 +585,15 @@ function lobby(){
   const slots=Array.from({length:seatsToShow},(_,i)=>{
     const seat=room.seats[i];
     const changes=host&&room.roomLobby&&!room.seatingLocked&&seat&&room.game?(seat.bot?button('Remove bot','removeBot','','data-index="'+i+'"'):'')+
+      (seat.bot?botLevelSelect(seat.difficulty??'medium',
+        'data-bot-level-seat="'+i+'" aria-label="'+h(tr('Bot level for {0}',seat.name))+'"'):'')+
       (i<room.seats.length-1?button('Swap down','swap','','data-index="'+i+'"'):''):'';
     return '<div class="lobby-seat"><span>'+(seat?h(seat.name):t('Open seat'))+
       botMark(seat)+(i===room.seat?' ('+t('you')+')':'')+(teamGame(room.game)?' · '+t('Team')+' '+(i%2+1):'')+'</span><div class="actions">'+changes+'</div></div>';
   }).join('');
   const ready=room.game&&room.seats.length===room.size;
   const startControls=room.game&&room.roomLobby?'<div class="actions hand">'+(club?'':button('Start hand','start','primary',ready?'':'disabled'))+
-    (!room.seatingLocked?button('Add bot','addBot','',ready?'disabled':'')+
+    (!room.seatingLocked?(!ready?botLevelField('add-bot-level'):'')+button('Add bot','addBot','',ready?'disabled':'')+
       '<label class="auto-fill"><input type="checkbox" id="auto-fill" '+(room.autoFill?'checked':'')+'>'+ui('Fill empty seats with bots')+'</label>':'')+'</div>':'';
   const boards=Object.entries(room.scorecards).map(([k,p])=>h(catalog[k].name)+' · '+p.join(' / ')).join(' | ');
   const instruction=room.seatingLocked&&room.roomLobby?'The current match keeps its seats. Choose a new game to change the lineup.':!room.roomLobby?'You’re in the room. The host can seat you for a later game.':room.game?tr('{0} of {1} seats filled',room.seats.length,room.size):
@@ -1140,7 +1154,7 @@ function mendhiSeat(g,i) {
   const handWinner=g.phase==='result'&&g.hukumNext?.reason!=='tie'&&g.handWinners.includes(i);
   const award=champion?'Won match':handWinner?'Won hand':'';
   const bot=seat.bot||seat.away;
-  const mark=seat.away?' · '+t('Bot covering'):seat.bot?' · '+t('bot')+' '+(seat.botNumber??1):'';
+  const mark=seat.away?' · '+t('Bot covering'):seat.bot?' · '+(seat.difficulty?t(botLevels[seat.difficulty]):t('bot')+' '+(seat.botNumber??1)):'';
   return '<div class="mk-seat'+(active?' mk-active':'')+(award?' match-winner':'')+'" data-mk-seat="'+i+'" data-player-index="'+i+'" data-team="'+i%2+'">'+
     '<div class="mk-seat-label"><span class="mk-avatar" aria-hidden="true">'+(bot?'◇':h(Array.from(seat.name)[0]?.toUpperCase()))+'</span>'+
     '<span><b title="'+player(i)+'">'+player(i)+'</b><small>'+t('Team')+' '+(i%2+1)+mark+'</small></span></div>'+
@@ -1156,6 +1170,8 @@ function mendhiScores(g) {
     return '<div class="mk-team" data-team="'+team+'"><span class="mk-team-name">'+t('Team')+' '+(team+1)+
       (team===room.seat%2?' <small>'+t('you')+'</small>':'')+'</span>'+
       '<span class="mk-match-points" title="'+t('Match points')+'"><b>'+points+'</b> '+t('pts')+'</span>'+
+      '<span class="mk-achievements">'+t('Kot')+' <b>'+(g.achievements?.[team]?.kot??0)+'</b> · '+t('Bavani')+' <b>'+
+      (g.achievements?.[team]?.bavani??0)+'</b></span>'+
       '<span class="mk-hand-count"><b>'+tens+'</b> '+t(tens===1?'ten':'tens')+' <span aria-hidden="true">·</span> <b>'+tricks+'</b> '+t(tricks===1?'trick':'tricks')+'</span>'+
       '<span class="mk-team-tens" aria-label="'+h(tr('{0} tens captured',tens))+'">'+
       faces.map(value=>'<span class="mk-ten suit-'+suitClass[value.at(-1)]+(/[♥♦]/.test(value.at(-1))?' red':'')+'">'+caption(value)+'</span>').join('')+
@@ -1166,9 +1182,11 @@ function mendhiBoard(g,finished,status) {
   const trick=g.won.reduce((sum,value)=>sum+value,0);
   const trickNumber=g.phase==='hukum'?t('Opening deal'):
     t(finished?'Final trick':'Trick')+' '+Math.min(trick+(finished?0:1),g.maxTricks)+' <span> / '+(g.maxTricks??'–')+'</span>';
-  const hukum=g.trump?'<b class="mk-hukum-revealed">'+h(g.trump)+'</b>':g.phase==='hukum'?'':'<span aria-hidden="true">◇</span>';
+  const hukum=g.trump?'<span class="mk-hukum-public" role="status"><b aria-hidden="true" class="mk-hukum-revealed suit-'+
+    suitClass[g.trump]+'">'+h(g.trump)+'</b>'+t('Hukum')+' · '+t(suitNames[g.trump])+'</span>':
+    '<span class="mk-hukum">'+t(g.phase==='hukum'?'Choosing Hukum':'Hukum hidden')+'</span>';
   return '<div class="mk-board"><div class="mk-board-head"><span>'+trickNumber+'</span>'+
-    '<span class="mk-hukum">'+t(g.phase==='hukum'?'Choosing Hukum':g.trump?'Hukum':'Hukum hidden')+hukum+'</span></div>'+
+    hukum+'</div>'+
     (g.phase==='hukum'?'<div class="mk-stock-frame"><div class="mk-stock">'+card(null)+'</div>'+
       '<span>'+t('Five cards each to choose Hukum')+'</span></div>':
       trickSlots(g,true))+tableStatus(status)+
@@ -1196,7 +1214,9 @@ function mendhiResult(g) {
     (room.nextGame?button('Open next game','openNext','primary'):button(g.matchWinners.length?'New match':'Next hand','start','primary'))+
     (room.mode==='private'?button('Back to lobby','lobby'):'')+'</div>':
     '<small>'+h(tr('Waiting for {0} to start the next hand',room.hostName))+'</small>';
-  return '<div class="mk-settlement">'+result+
+  const award=entry?.award?'<p class="mk-award-result">'+ui(entry.award==='bavani'?'Bavani!':'Kot!')+' · '+
+    h(tr('Congratulations, Team {0}!',entry.winners[0]%2+1))+'</p>':'';
+  return '<div class="mk-settlement">'+award+result+
     (entry?'<span>'+g.points.map((_,i)=>t('Team')+' '+(i+1)+' <b>'+signed(entry.delta[i])+'</b>').join(' &nbsp; · &nbsp; ')+'</span>':'')+
     nextHukum(g)+controls+'</div>';
 }
@@ -1224,7 +1244,8 @@ function mendhiTable(g) {
     '<span class="mk-emblem" aria-hidden="true">♣</span><div><h1>'+ui('Mendhikot')+'</h1><small>'+t('Hand')+' '+round+' · '+label+'</small></div></div>'+
     '<div class="mk-scorecard">'+mendhiScores(g)+sessionButton(true)+rankedStatus()+'</div><div class="mk-tools">'+lastDetail+mendhiMenu(g)+fullscreenButton()+'</div></header>'+
     '<div class="mk-felt">'+opponentSeats(seats,room.seat)+mendhiBoard(g,finished,status)+
-    '<div class="mk-bottom">'+(g.options.hide?'<p class="hukum-tip">'+ui('Select one card to set Hukum. Its suit stays hidden.')+'</p>':'')+
+    '<div class="mk-bottom">'+(g.options.revealHukum?control('Reveal Hukum','revealHukum',undefined,'primary mk-reveal-button'):'')+
+    (g.options.hide?'<p class="hukum-tip">'+ui('Select one card to set Hukum. Its suit stays hidden.')+'</p>':'')+
     (finished?'':('<div class="mk-hand" data-cards="'+hand.length+'" aria-label="'+t('Your hand')+'">'+
       hand.map(value=>'<div class="mk-hand-card"'+(mine&&!allowed.includes(value)?' data-unavailable':'')+'>'+
         card(value,allowed.includes(value)?action:null)+'</div>').join('')+'</div>'))+
@@ -1577,6 +1598,15 @@ function update(out,{newSolo=false}={}){
   animateTable(previous,out,oldCards,freshTable);
   if(soundOn)for(const [kind,time] of tableSoundCues(previous,out.gameState,freshTable,out.seat))playSound(kind,time);
   celebrateMatch(previous,out.gameState);
+  const current=out.gameState;
+  if(current?.key==='mendhi'&&previous?.tableDeal?.id===current.tableDeal?.id&&previous?.key===current.key){
+    if(previous.phase!=='result'&&current.phase==='result'){
+      const entry=current.history.at(-1);
+      if(entry?.award)toast(say(entry.award==='bavani'?'Bavani!':'Kot!')+' '+tr('Congratulations, Team {0}!',entry.winners[0]%2+1),true);
+    }else if(!previous.trump&&current.trump){
+      toast(say('Hukum revealed')+' · '+say(suitNames[current.trump])+' '+current.trump);
+    }
+  }
 }
 async function signGuest(){
   if(!name.trim()){
@@ -1712,6 +1742,18 @@ app.addEventListener('change',event=>{
   if(el.id==='table-language'&&languagePicker){
     languagePicker.value=el.value;
     languagePicker.dispatchEvent(new Event('change'));
+    return;
+  }
+  const levelFields='#quick-bot-level, #solo-bot-level, #add-bot-level';
+  if(el.matches(levelFields)){
+    preferredBotLevel=el.value;
+    for(const field of app.querySelectorAll(levelFields))field.value=preferredBotLevel;
+  }
+  if(el.dataset.botLevelSeat!==undefined){
+    void operate(async()=>{
+      try{update(await api('botDifficulty',{index:Number(el.dataset.botLevelSeat),difficulty:el.value}));}
+      catch(error){render();throw error;}
+    });
     return;
   }
   if(el.id==='solo-choice'&&catalog[el.value]){
@@ -1896,10 +1938,12 @@ app.addEventListener('click',event=>{
     if(action==='quickSolo'){
       const selectedGame=document.getElementById('solo-choice').value;
       const seats=Number(document.getElementById('solo-size').value);
-      await signGuest();out=await api('solo',{game:selectedGame,size:seats});
+      await signGuest();out=await api('solo',{game:selectedGame,size:seats,difficulty:preferredBotLevel});
     }else if(['solo','create','queue','invite'].includes(action)){
       await signGuest();
-      out=action==='invite'?await api('join',{code:invite}):action==='create'?await api('create'):await api(action,{game,size,allowBots});
+      out=action==='invite'?await api('join',{code:invite}):action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel});
+    }else if(action==='addBot'){
+      out=await api('addBot',{difficulty:preferredBotLevel});
     }else if(action==='resume'){
       out=await api('get',{code:sessionStorage.getItem(tableSession)});
     }else if(action==='start'&&room.gameState?.recapUntil>Date.now()){

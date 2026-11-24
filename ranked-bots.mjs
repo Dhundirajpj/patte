@@ -1,7 +1,8 @@
 import {randomInt} from 'node:crypto';
-import {botMove,options,rank,suit} from './games.mjs';
+import {botMove,options,rank,suit,trickStrength} from './games.mjs';
 import {bestHand,pokerOptions} from './poker.mjs';
 
+export const casualBotLevels=Object.freeze({easy:2,medium:6,pro:11});
 const choice=items=>items[randomInt(items.length)];
 const high=card=>rank(card)===1?14:rank(card);
 const noise=level=>(13-level)*0.32;
@@ -59,6 +60,7 @@ export function rankedBotMove(game,seat,level){
     const strength=own.filter(card=>high(card)>=12||suit(card)===game.trump).length;
     return strength+randomInt(4)>8-level/3?['raise',o.raise[0]]:['continue'];
   }
+  if(o.revealHukum)return ['revealHukum'];
   if(o.hide?.length&&level<=4)return ['hide',choose(o.hide,card=>high(card)*0.08,level)];
   if(o.hukum?.length&&level<=4)return ['hukum',choose(o.hukum,symbol=>own.filter(card=>suit(card)===symbol).length*.4,level)];
   if(o.keep?.length&&game.key==='zhabbu'){
@@ -78,12 +80,16 @@ export function rankedBotMove(game,seat,level){
       return ['play',choose(o.play,card=>led?-high(card)*.23:high(card)*.18-longerSuit(card)*level*.04,level)];
     }
     const led=game.center[0]?.card, trump=game.trump;
-    const power=card=>high(card)+(suit(card)===trump?35:suit(card)===suit(led??card)?17:0);
-    const best=game.center.reduce((top,item)=>!top||power(item.card)>power(top.card)?item:top,null);
+    const power=(card,index)=>game.key==='mendhi'?trickStrength(game,card,suit(led??card),index):
+      high(card)+(suit(card)===trump?35:suit(card)===suit(led??card)?17:0);
+    const best=game.center.reduce((top,item,index)=>{
+      const value=power(item.card,index);
+      return !top||value>top.value?{seat:item.seat,value}:top;
+    },null);
     const ours=best&&['mendhi','ladis'].includes(game.key)&&best.seat%2===seat%2;
     return ['play',choose(o.play,card=>{
       if(!best)return high(card)*0.26-(suit(card)===trump?level*.13:0);
-      const winner=power(card)>power(best.card);
+      const winner=power(card)>best.value;
       const keyTen=game.key==='mendhi'&&game.center.some(item=>rank(item.card)===10);
       return (winner&&!ours?level*(keyTen?.58:.38):0)-high(card)*.15-
         (suit(card)===trump&&!winner?level*.21:0)+(ours&&game.key==='mendhi'&&rank(card)===10?level*.43:0);
