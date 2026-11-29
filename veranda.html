@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#14251e">
   <title>Patte · Cards on the Veranda</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/groups.css">
   <link rel="stylesheet" href="/account.css">
   <link rel="stylesheet" href="/veranda-scene.css">
   <link rel="stylesheet" href="/mendhi.css">
@@ -16,12 +17,13 @@
   <script src="/veranda-scene.js" defer></script>
   <script src="/table-session.js" defer></script>
   <script src="/table-motion.js" defer></script>
+  <script src="/group-client.js" defer></script>
   <script src="/client.js" defer></script>
 </head>
 <body class="veranda-prototype"><!--site-player-->
   <header class="scene-header shell">
     <a class="scene-brand" href="/veranda" aria-label="Patte Veranda">Patte<span>.in</span></a>
-    <div class="scene-header-actions"><a class="nav-ranked" href="/ranked">Rankings</a>
+    <div class="scene-header-actions"><a class="nav-ranked" href="/ranked">Rankings</a><a class="nav-ranked nav-groups" id="nav-groups" href="/groups">Groups</a>
       <a class="scene-link" id="scene-all-games" href="/">All games</a>
       <label class="language-control"><span class="visually-hidden" id="language-label">Language</span><select id="language"><option value="en">English</option><option lang="mr" value="mr">मराठी</option><option lang="hi" value="hi">हिन्दी</option></select></label>
       <!--site-account-->

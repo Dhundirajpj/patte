@@ -3,7 +3,7 @@ import './regions.mjs';
 const $=id=>document.getElementById(id);
 const query=new URLSearchParams(location.search);
 const matchGame=query.get('game');
-const next=query.get('next')==='premium'?'/premium':query.get('next')==='ranked'?
+const next=query.get('next')==='groups'?'/groups':query.get('next')==='premium'?'/premium':query.get('next')==='ranked'?
   '/ranked'+(matchGame&&/^[a-z]+$/i.test(matchGame)?'?game='+encodeURIComponent(matchGame):''):'/';
 let auth,sdk,profile,serverProfile,accountId,openedSettings=false;
 

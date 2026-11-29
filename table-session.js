@@ -252,6 +252,11 @@ async function leaveSession(){
   await operate(async()=>{
     const out=await api('leave',{code});
     sessionStorage.removeItem(tableSession);
+    if(room.group){
+      recapDialog.close();
+      returnToGroup();
+      return;
+    }
     suppressInvite=true;
     history.replaceState(null,'','/#games');
     recapDialog.close();
