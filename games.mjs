@@ -18,7 +18,7 @@ export const catalog = {
   pach: {name:'Pach-Teen-Do',native:'पाच-तीन-दोन',sizes:[3],type:'Trick taking',rules:'Choose Hukum after the first five cards. Follow suit. Your quotas rotate between five, three, and two. Earn one point per trick above your quota. The next hand starts without any card exchange.',fields:{goal:field('Points to win',10,1,50),topSeven:toggle('Make 7♥ and 7♠ permanent trumps',false)}},
   badaam: {name:'Badaam Saat',native:'बदाम सात',sizes:[3,4,5,6],type:'Sequences',rules:'Open with 7♥, then open other suits with their seven or extend a suit by one rank. Pass only when blocked. When anyone reaches the penalty limit, the lowest total wins.',fields:{goal:field('Penalty limit',100,20,500)}},
   rummy: {name:'Indian Rummy',native:'१३ पत्ती रमी',sizes:[2,3,4,5,6],type:'Sequences',rules:'Draw and discard. Declare with one pure sequence and at least one other sequence, with all thirteen cards in valid groups. Pick a finish card and use Declare. Patte checks your groups automatically.',fields:{hands:field('Hands in a match',1,1,20),firstDrop:field('First drop penalty',20,0,80),middleDrop:field('Middle drop penalty',40,0,80)}},
-  mendhi: {name:'Mendhikot',native:'मेंढीकोट',sizes:[4,6,8],type:'Partnership',rules:'Alternate seats form two teams. Four players use 32 cards (7 through Ace), eight per player. Six and eight players use 48 cards (all ranks except 2), eight per player with six seats and six with eight. The Hukum setter hides one card from their first five and leads. Follow suit if possible. If you cannot follow suit while Hukum is hidden, you must reveal its suit before playing. This applies to the setter too. The chosen card returns to its owner’s hand and its rank stays private until played. After revealing, you can play any legal card. Hukum applies to plays from the reveal onward. Each ten is worth one point, with Kot worth five total for all four tens and Bavani worth six total for all four tens and every trick. Most tens, then most tricks, decides which team sets Hukum next. An exact tie keeps Hukum with the same team. Teammates rotate the setter. The first team to reach 16 points and lead wins by default.',fields:{goal:field('Team points to win',16,1,100)}},
+  mendhi: {name:'Mendhikot',native:'मेंढीकोट',sizes:[4,6,8],type:'Partnership',rules:'Alternate seats form two teams. Four players use 32 cards (7 through Ace), eight per player. Six and eight players use 48 cards (all ranks except 2), eight per player with six seats and six with eight. The Hukum setter hides one card from their first five and leads. Follow suit if possible. If you cannot follow suit while Hukum is hidden, you must reveal its suit before playing. This applies to the setter too. The chosen card returns to its owner’s hand and its rank stays private until played. After revealing, you can play any legal card. Hukum applies to plays from the reveal onward. A 2–2 split gives neither team points. A 3–1 split gives one point to the team with three tens. Kot is worth four points for all four tens. Bavani is worth five points for all four tens and every trick. Most tens, then most tricks, decides which team sets Hukum next. An exact tie keeps Hukum with the same team. Teammates rotate the setter. The first team to reach 16 points and lead wins by default.',fields:{goal:field('Team points to win',16,1,100)}},
   bluff: {name:'Challenge',native:'चॅलेंज',sizes:[3,4,5,6,7,8],type:'Bluffing',rules:'Claim one to four cards of the active rank or pass. Other seats can challenge before the next play. On a challenge, the loser takes the pile. Empty your hand and survive any final challenge.',fields:{seconds:field('Challenge window in seconds',5,2,15),goal:field('Hand wins to win',1,1,20)}},
   bhikar: {name:'Bhikar-Savkar',native:'भिकार-सावकार',sizes:[2,3,4,5,6],type:'Luck',rules:'Flip the top card of your blind packet. Jack, Queen, King, and Ace demand one, two, three, and four cards. A new court card transfers the penalty. Collect all cards to win. If the configured move limit is reached, the largest packet wins.',fields:{goal:field('Hand wins to win',1,1,20),cap:field('Move limit per hand',1500,100,10000)}},
   zhabbu: {name:'Zhabbu',native:'झब्बू',sizes:[3,4,5,6,7,8],type:'Shedding',rules:'Open each round with A♠. Follow suit when you can. With Single Zhabbu, play any one off-suit card when you cannot follow. With Gadderi Zhabbu (Group), choose an off-suit card to keep and give away all other cards of that suit. If you have only one card of a suit, you can give that card. The highest card of the led suit takes the whole table and the cards you give. The giver leads next, or the next player still holding cards if the giver went out. Play until one player has cards. With eight players, finishing order scores 7, 6, 5, 4, 3, 2, 1, 0. If several players go out on the same trick, their play order determines their places. If the last two players cannot finish because no suits match, fewer cards ranks first. If tied, the next leader ranks first. Each round has a winner. After five rounds, the highest total wins the match. Equal highest totals share first place.',fields:{}},
@@ -192,9 +192,9 @@ function scoreTricks(g){
     const teamTricks=[0,1].map(team=>total(teamSeats(g,team).map(seat=>g.won[seat])));
     const edge=(g.tens[0]-g.tens[1])||(teamTricks[0]-teamTricks[1]);
     const team=edge===0?g.caller%2:edge>0?0:1;
-    const delta=[...g.tens];
-    const award=delta[team]===4?(teamTricks[1-team]===0?'bavani':'kot'):null;
-    if(award)delta[team]=award==='bavani'?6:5;
+    const delta=[0,0];
+    const award=g.tens[team]===4?(teamTricks[1-team]===0?'bavani':'kot'):null;
+    delta[team]=award==='bavani'?5:award==='kot'?4:g.tens[team]===3?1:0;
     g.setters??=[g.caller%2===0?g.caller:null,g.caller%2===1?g.caller:null];
     g.nextSetter=g.setters[team]===null?step(g,g.caller):step(g,g.setters[team],2);
     g.nextDealer=step(g,g.nextSetter,g.n-1);
@@ -510,6 +510,20 @@ export function gameView(g,seat){
     challengeResult:g.challengeResult,claim:g.lastClaim?{seat:g.lastClaim.seat,rank:g.lastClaim.rank,count:g.lastClaim.cards.length}:null,
     deadline:g.deadline,pulled:g.phase==='pull'&&g.turn===seat?g.pulled:null,
     cut:g.cut,rummyOut:key==='rummy'&&Object.hasOwn(g.drops,seat),discard:g.discard?.at(-1),stockCount:key==='rummy'?g.stock.length:undefined,declared:g.declared};
+}
+export function spectatorView(g){
+  const {key,phase,turn,points,tens,won,matchWinners,handWinners}=g;
+  const view={phase,turn,points,matchWinners,handWinners,round:g.history.length+(phase==='result'?0:1),
+    counts:g.hands?.map((hand,i)=>key==='poker'&&g.folded[i]?0:hand.length)};
+  if(key==='poker')return {...view,board:g.board,pot:total(g.contributed)};
+  if(key==='sixSafe')return {...view,lines:g.lines};
+  if(key==='badaam')return {...view,layout:g.layout};
+  if(key==='rummy')return {...view,discard:g.discard.at(-1)};
+  if(key==='bluff')return {...view,pileCount:g.center.length,claim:g.claim};
+  if(tricks.has(key))return {...view,trump:g.trump,center:g.center.map(({seat,card})=>({seat,card})),
+    lastTrick:g.lastTrick,...(key==='mendhi'?{tens,won}:{}),
+    ...(key==='saat'?{covered:g.piles.map(piles=>piles.map(pile=>pile[0]).filter(Boolean))}:{})};
+  return view;
 }
 export function botMove(g,seat){
   if(g.key==='poker')return pokerBot(g,seat);

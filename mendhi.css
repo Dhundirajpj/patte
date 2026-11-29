@@ -547,3 +547,11 @@ body:has(.mk-table) > :is(.header, footer) { display: none; }
   font-weight: 700;
   pointer-events: none;
 }
+
+.mk-team-name.has-team-name { white-space: normal; overflow-wrap: anywhere; max-inline-size: 10ch; }
+.mk-seat-label small, .mk-own-name span { overflow-wrap: anywhere; }
+.mk-own-name span { white-space: normal; }
+.mk-own-name .own-cartoon { font-size: 1em; }
+@media (max-width: 400px) {
+  .mk-avatar.has-character { display: grid; }
+}

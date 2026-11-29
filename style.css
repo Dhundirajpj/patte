@@ -2107,3 +2107,47 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
     overflow-y: auto;
   }
 }
+
+/* Optional room and personal table controls. */
+.room-dialog { max-block-size: min(84dvh, 780px); overflow: auto; }
+.room-dialog .change-game-body > section + section { border-top: 1px solid var(--line); padding-top: 12px; }
+.room-dialog h3 { margin: 0 0 6px; }
+.room-dialog form { display: grid; gap: 9px; margin: 0 0 8px; justify-items: start; }
+.room-dialog form .field { width: min(100%, 340px); }
+.room-dialog input:not([type="checkbox"]), .room-dialog select { width: 100%; }
+.room-dialog .lineup-picker { width: 100%; min-width: 0; }
+.room-dialog [data-room-command="cancelSeats"] { margin-top: 6px; }
+.table-music { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding-block: 8px; }
+.table-music .field { min-width: 0; flex: 1 1 7.5rem; }
+.table-music select, .table-music input[type="range"] { width: 100%; }
+.table-music input[type="range"] { padding-inline: 0; accent-color: #a88347; }
+.suit-groups { display: flex; justify-content: center; align-items: flex-start; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.suit-group { display: grid; justify-items: center; min-width: 0; max-width: 100%; gap: 3px; }
+.suit-group .suit-stack-toggle.button { min-height: 32px; padding: 3px 8px; column-gap: 6px; color: #f9edce; background: #13362d; border-color: #b99b64; }
+.suit-group .suit-stack-toggle.has-play { color: #26392a; background: #eed29a; border-color: #f3d49a; }
+.suit-group .mk-hand { max-width: 100%; }
+.spectator-panel { margin-block: 10px; }
+.spectator-board {
+  background: #173c31; color: #faf0d8; border: 1px solid #a58a55;
+  border-radius: 9px; padding: 12px; margin-top: 8px; display: grid; gap: 8px;
+}
+.spectator-board header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.spectator-board p { margin: 0; }
+.spectator-board ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr)); gap: 6px; list-style: none; margin: 0; padding: 0; }
+.spectator-board li { display: grid; gap: 3px; border: 1px solid #a7ac813f; border-radius: 5px; padding: 5px 8px; overflow-wrap: anywhere; }
+.spectator-board .spectator-turn { border-color: #eaca88; }
+.spectator-board .spectator-plays { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }
+.spectator-plays > div { display: grid; justify-items: center; gap: 3px; }
+.spectator-board .playing-card { width: 42px; height: 59px; }
+.spectator-board .sequence-board .playing-card { width: 100%; height: auto; }
+.spectator-board .cards { gap: 4px; }
+
+/* Optional cartoon avatars use the existing seat and roster badges. */
+.avatar-trigger.button::before { content: attr(data-avatar-icon); font-size: 1.05rem; }
+.avatar-trigger.button { column-gap: .4rem; }
+.veranda-entry-fields > .avatar-trigger, .player-friends > .avatar-trigger,
+.scene-copy > .avatar-trigger, .walk-entry > .avatar-trigger { justify-self: start; margin-block-start: 4px; }
+.avatar-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(6.2rem, 1fr)); gap: 8px; }
+.avatar-choice.button { flex-direction: column; gap: 4px; padding: 8px; white-space: normal; }
+.avatar-choice > span[aria-hidden] { font-size: 1.65rem; line-height: 1.2; }
+.avatar-choice[aria-pressed="true"] { outline: 2px solid #9b753d; background: #e9e3ce; }

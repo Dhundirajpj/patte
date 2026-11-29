@@ -33,7 +33,7 @@ function verandaHome(){
     (invited?'':button('Join with a code','verandaJoin','scene-button','id="scene-join-trigger"'))+
     '</div><form id="join-form" class="scene-join"'+(invited||verandaJoinOpen?'':' hidden')+'><label class="field">'+ui('Room code')+
     '<input id="join-code" value="'+(invited?h(invite):'')+'" maxlength="8" autocapitalize="characters" spellcheck="false" placeholder="'+t('8-character code')+'"></label>'+
-    '<button class="button">'+ui('Join room')+'</button></form></div>'+
+    '<button class="button">'+ui('Join room')+'</button></form>'+avatarButton()+'</div>'+
     '<div class="scene-objects">'+verandaSurface()+
     button('Try one move','verandaPractice','scene-object scene-practice-object','id="scene-practice-trigger"')+
     button('Join with a code','verandaJoin','scene-object scene-invite-object')+
@@ -60,7 +60,7 @@ function verandaWalkPage(){
     button('Join with a code','verandaJoin','scene-button')+'</div>'+
     '<form id="join-form" class="scene-join"'+(verandaJoinOpen?'':' hidden')+'><label class="field">'+ui('Room code')+
     '<input id="join-code" maxlength="8" autocapitalize="characters" spellcheck="false" placeholder="'+t('8-character code')+'"></label>'+
-    '<button class="button">'+ui('Join room')+'</button></form></div></section>';
+    '<button class="button">'+ui('Join room')+'</button></form>'+avatarButton()+'</div></section>';
   const stage=document.getElementById('walk-stage'), interaction=document.getElementById('walk-interact');
   const direction=document.getElementById('walk-direction');
   const interact=stop=>{
@@ -105,7 +105,7 @@ function verandaPracticePanel(){
 function verandaSeat(index){
   const seated=room.seat===index, person=room.seats[index];
   const detail=seated?t('you'):person?.bot?t('Bot'):person?.away?t('Bot covering'):person?t('Seated'):'';
-  const emblem=person?.bot?'♣':person?h(Array.from(person.name)[0]?.toUpperCase()):'◇';
+  const emblem=h(avatarIcon(person,person?.bot?'♣':person?undefined:'◇'));
   return '<div class="scene-seat'+(seated?' scene-seat-you':'')+(person?' club-seat occupied':'')+'" data-lobby-seat="'+index+'">'+
     '<span class="scene-avatar" aria-hidden="true">'+emblem+'</span><span><strong>'+h(person?.name??say('Open seat'))+'</strong>'+
     (detail?'<small>'+detail+'</small>':'')+'</span></div>';
@@ -119,12 +119,12 @@ function verandaLobby(){
   const otherSeats=opponentSeats(seats,mine);
   const deckButton=button(playing?'Badaam Saat':'Pick up the deck','verandaDeck','scene-deck',
     'id="scene-deck-trigger" aria-controls="scene-picker" aria-expanded="'+verandaDeckOpen+'"');
-  const controls=room.isHost&&playing?button('Deal cards','start','gold','id="scene-deal" '+(ready?'':'disabled')):'';
-  const status=room.isHost?(playing?t('Bots cover empty seats until friends join.'):t('Pick up the deck to choose a game.')):
+  const controls=mayManageRoom()&&playing?button('Deal cards','start','gold','id="scene-deal" '+(ready?'':'disabled')):'';
+  const status=mayManageRoom()?(playing?t('Bots cover empty seats until friends join.'):t('Pick up the deck to choose a game.')):
     h(tr(playing?'Waiting for {0} to deal':'Waiting for {0} to choose a game',room.hostName));
   app.innerHTML='<div class="scene-room-head"><div><span class="scene-edition">'+t('Private room')+' · '+h(room.code)+'</span>'+
     '<h1 id="scene-title" tabindex="-1">'+t(playing?'Badaam Saat':'The veranda table')+'</h1></div><div class="actions">'+inviteCard()+
-    button('Leave table','leave','quiet')+'</div></div>'+
+    avatarButton()+roomSettingsButton()+button('Leave table','leave','quiet')+'</div></div>'+
     '<section class="scene-lobby" aria-labelledby="scene-title" data-size="'+seats.length+'">'+verandaSurface()+
     '<div class="scene-other-seats">'+otherSeats+'</div>'+
     '<div class="scene-lobby-center">'+deckButton+'<p>'+status+'</p>'+controls+'</div>'+
@@ -135,7 +135,7 @@ function verandaLobby(){
     '<div class="scene-feature-card" aria-hidden="true"><span>7♥</span><strong>♥</strong><span>7♥</span></div>'+
     '<div><h3>'+t('Badaam Saat')+'</h3><p>'+t('3 players')+' · '+t('Sequences')+'</p>'+
     '<p>'+t('Start with the seven of hearts. Build each suit outward and be the first to empty your hand.')+'</p><div class="actions">'+
-    (room.isHost&&!playing?button('Put this game on the table','verandaPick','primary',catalog.badaam?.available===false?'disabled':''):'')+
+    (mayManageRoom()&&!playing?button('Put this game on the table','verandaPick','primary',catalog.badaam?.available===false?'disabled':''):'')+
     button('Try one move','verandaPractice','', 'id="scene-practice-trigger"')+'</div></div></div></section>'+
     verandaPracticePanel()+'</section><section class="scene-lobby-chat lobby-chat">'+chatPanel()+'</section>';
 }
