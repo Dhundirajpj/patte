@@ -124,7 +124,7 @@ function verandaLobby(){
     h(tr(playing?'Waiting for {0} to deal':'Waiting for {0} to choose a game',room.hostName));
   app.innerHTML='<div class="scene-room-head"><div><span class="scene-edition">'+t('Private room')+' · '+h(room.code)+'</span>'+
     '<h1 id="scene-title" tabindex="-1">'+t(playing?'Badaam Saat':'The veranda table')+'</h1></div><div class="actions">'+inviteCard()+
-    avatarButton()+roomSettingsButton()+button('Leave table','leave','quiet')+'</div></div>'+
+    avatarButton()+musicDock()+roomSettingsButton()+button('Leave table','leave','quiet')+'</div></div>'+
     '<section class="scene-lobby" aria-labelledby="scene-title" data-size="'+seats.length+'">'+verandaSurface()+
     '<div class="scene-other-seats">'+otherSeats+'</div>'+
     '<div class="scene-lobby-center">'+deckButton+'<p>'+status+'</p>'+controls+'</div>'+
