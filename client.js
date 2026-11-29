@@ -15,9 +15,9 @@ applyDeckPreference();
 const symbols=['♠','♥','♣','♦'];
 const labelRank=n=>({0:'★',1:'A',11:'J',12:'Q',13:'K'}[n]||n);
 const face=card=>card?.split(':')[0];
-const sortCards=(a,b)=>{
+const sortCards=(a,b,aceLow=false)=>{
   const first=face(a),second=face(b);
-  const rank=value=>{const n=Number(value.slice(0,-1));return n===1?14:n;};
+  const rank=value=>{const n=Number(value.slice(0,-1));return n===1&&!aceLow?14:n;};
   return symbols.indexOf(first.slice(-1))-symbols.indexOf(second.slice(-1))||rank(first)-rank(second);
 };
 const caption=card=>{const c=face(card);return c?(c.startsWith('0')?'★':labelRank(Number(c.slice(0,-1)))+c.slice(-1)):'';};
@@ -65,25 +65,29 @@ languagePicker?.addEventListener('change',()=>{
 });
 updateLanguageHeader();
 let id=localStorage.patteId, name=publicName||localStorage.patteName||'', catalog={}, room=null, queue=null;
+let characters={}, preferredAvatar=localStorage.patteAvatar||'';
 let soloChoice, game='saat',size=2,catalogSeats=0,allowBots=false,locked=false,version=0,selected=[],claimRank=null;
 let stacksInBB=localStorage.pattePokerUnits==='bb';
 let tablePicks=null, multiZhabbu=null, zhabbuKeep=null;
 let rummyGroups=[], groupPicked=[], arranging=false, classifyRummyGroup;
+let suitStacksOn=localStorage.patteSuitStacks==='true';
+const stackedSuits=new Set();
+const mayManageRoom=()=>room?.canManage??room?.isHost;
 const localCardActions=new Set(['select','arrangeCard','previewKeep']);
-let soundOn=localStorage.patteSound!=='false',audioContext,audioBus;
+let soundOn=localStorage.patteSound!=='false',turnChime=localStorage.patteTurnChime!=='false',audioContext,audioBus;
 const soundBuffers=new Map();
-function unlockTableAudio(){
-  if(!soundOn||document.hidden)return;
+function unlockTableAudio(music=false){
+  if((!soundOn&&!music)||document.hidden)return;
   const Audio=window.AudioContext||window.webkitAudioContext;
   if(!Audio)return;
   try{
     if(!audioContext){
       audioContext=new Audio();
       audioBus=audioContext.createGain();
-      audioBus.gain.value=.72;
+      audioBus.gain.value=soundOn ? .72 : 0;
       audioBus.connect(audioContext.destination);
     }
-    if(audioContext.state!=='running')void audioContext.resume().catch(()=>{});
+    return audioContext.state==='running'?Promise.resolve():audioContext.resume().catch(()=>{});
   }catch{}
 }
 document.addEventListener('click',event=>{
@@ -103,7 +107,7 @@ function soundBuffer(kind){
       continue;
     }
     if(kind==='turn'){
-      samples[i]=.12*note(time,494,24);
+      samples[i]=.10*(note(time,523.25,21)+.45*note(time-.055,659.25,24));
       continue;
     }
     const noise=Math.random()*2-1;
@@ -144,16 +148,63 @@ function tableSoundCues(previous,g,fresh,seat){
   if(g.phase==='result'&&(deal||previous?.phase!=='result')){
     if(g.key==='poker'&&g.payouts.some(Boolean))cues.push(['chip',.29]);
     cues.push(['win',g.key==='poker' ? .39 : cues.length ? cues.at(-1)[1]+.11 : 0]);
-  }else if(g.phase!=='result'&&Number.isInteger(seat)&&g.turn===seat&&(deal||previous?.turn!==seat)){
+  }else if(turnChime&&actionableTurn(g,seat)&&(deal||!actionableTurn(previous,seat))){
     cues.push(['turn',cues.length?cues.at(-1)[1]+.14:0]);
   }
   return cues;
+}
+function actionableTurn(g,seat){
+  return Boolean(g&&seat>=0&&g.turn===seat&&!['result','challenge'].includes(g.phase)&&Object.keys(g.options??{}).length);
+}
+const tableTunes={
+  veranda:['Veranda Waltz',.34,[60,64,67,72,67,64,62,65,69,74,69,65,59,62,67,71,67,62,60,64,67,76,72,67]],
+  monsoon:['Monsoon Keys',.43,[57,60,64,67,64,60,53,57,60,64,60,57,55,59,62,67,62,59,57,60,64,69,67,64]],
+  lantern:['Lantern Notes',.38,[62,69,65,69,74,69,60,67,64,67,72,67,58,65,62,65,70,65,57,64,60,64,69,64]]
+};
+let musicTrack='off',musicSource,musicGain,musicVolume=.25;
+const musicBuffers=new Map();
+async function playTableMusic(track){
+  musicTrack=track;
+  if(musicSource){musicSource.stop();musicSource.disconnect();musicSource=null;}
+  if(track==='off')return;
+  await unlockTableAudio(true);
+  if(musicTrack!==track)return;
+  if(audioContext?.state!=='running'){
+    musicTrack='off';render();toast('Music is unavailable on this device.');return;
+  }
+  musicGain??=audioContext.createGain();
+  if(!musicBuffers.size)musicGain.connect(audioContext.destination);
+  musicGain.gain.value=musicVolume;
+  if(!musicBuffers.has(track)){
+    const [,beat,melody]=tableTunes[track],rate=audioContext.sampleRate;
+    const frames=Math.round(beat*rate),buffer=audioContext.createBuffer(1,frames*melody.length,rate);
+    const samples=buffer.getChannelData(0);
+    melody.forEach((midi,index)=>{
+      const pitch=440*2**((midi-69)/12), offset=index*frames;
+      for(let i=0;i<frames;i++){
+        const age=i/rate, phase=2*Math.PI*pitch*age;
+        const envelope=Math.min(1,age/.02,(frames-i)/(rate*.05))*Math.exp(-age*6);
+        samples[offset+i]=envelope*(.27*Math.sin(phase)+.04*Math.sin(phase*2));
+      }
+    });
+    musicBuffers.set(track,buffer);
+  }
+  musicSource=audioContext.createBufferSource();
+  musicSource.buffer=musicBuffers.get(track);musicSource.loop=true;
+  musicSource.connect(musicGain);musicSource.start();
 }
 let messageTimer,resume=false,suppressInvite=false;
 const button=(text,action,variant='',attributes='')=>'<button type="button" class="button '+variant+'" data-action="'+action+'" '+attributes+'>'+buttonLabel(text)+'</button>';
 const control=(text,action,value,variant='')=>button(text,'move',variant,'data-move="'+action+'"'+
   (value===undefined?'':' data-value="'+h(JSON.stringify(value))+'"'));
 const teamGame=key=>['mendhi','ladis'].includes(key);
+const teamName=(team,words=say)=>room.teamNames?.[team]||words('Team')+' '+(team+1);
+const avatarIcon=(seat,fallback)=>characters[seat?.avatar]?.[1]??fallback??Array.from(seat?.name??'')[0]?.toUpperCase()??'';
+function avatarButton(){
+  const chosen=room?room.roster?.find(member=>member.you)?.avatar:preferredAvatar;
+  const icon=characters[chosen]?.[1]??'☺';
+  return button('Choose avatar','avatar','avatar-trigger','data-avatar-icon="'+icon+'"');
+}
 const player=i=>h(seatName(i));
 const botMark=seat=>seat?.bot?' <small class="bot-mark">('+t('bot')+' '+(seat.botNumber??1)+
   (seat.difficulty?' · '+t(botLevels[seat.difficulty]):'')+') <span aria-hidden="true">🤖</span></small>':'';
@@ -253,7 +304,7 @@ const gameGuides = {
     'Two teams sit in alternating seats. With four players, deal eight cards each using all cards from 7 to Ace. With six or eight players, use 48 cards by removing all the 2s. Deal eight to each of six players or six to each of eight players.',
     'The setter hides one of their first five cards and leads. If you cannot follow suit while Hukum is hidden, reveal the suit before playing. This applies to the setter too. The chosen card returns to the setter’s hand and its rank stays private until played. After the reveal, choose any legal card.',
     'Follow the first suit if you can. The highest Hukum played after the reveal wins the trick. If none is played, the highest card of the first suit wins. The winner leads the next trick. Ace is high.',
-    'Each team gets one point for each ten it takes. A 3–1 split pays three and one. Take all four tens for a Kot worth five points, or take all four tens and every trick for a Bavani worth six points.',
+    'A 2–2 split gives neither team points. A 3–1 split gives one point to the team with three tens. Take all four tens for a Kot worth four points, or take all four tens and every trick for a Bavani worth five points.',
     'The team with more tens gets Hukum next. If tens split 2–2, use the trick count. An exact tie leaves Hukum with the same team. The setter rotates through teammates. Reach 16 points and lead to win, unless the target was changed.'
   ],
   bluff: [
@@ -378,7 +429,7 @@ function home(){
       button('Create private room','create',invited||resume?'veranda-secondary':'gold')+'</div>'+
     '<form id="join-form"><label class="field" for="join-code">'+ui('Room code')+
       '<input id="join-code" maxlength="8" autocapitalize="characters" spellcheck="false" value="'+(invited?h(invite):'')+'" placeholder="'+t('8-character code')+'"></label>'+
-      '<button class="button">'+ui('Join room')+'</button></form></div></div>'+
+      '<button class="button">'+ui('Join room')+'</button></form>'+avatarButton()+'</div></div>'+
     '<details class="veranda-deck" id="veranda-deck"><summary class="button"><span aria-hidden="true">♠</span>'+ui('Browse games')+'</summary>'+
     '<div class="veranda-fan">'+gameShortcuts+'<a href="#games">'+ui('View all games')+' <span aria-hidden="true">↓</span></a></div></details></section>';
   app.innerHTML=(signedPlayer?playerLobby(active,invited):guestHome)+
@@ -424,12 +475,13 @@ function playerLobby(active,invited){
     button('Create private room','create')+
     '<form id="join-form"><label class="field" for="join-code">'+ui('Room code')+
     '<input id="join-code" required maxlength="8" autocapitalize="characters" spellcheck="false" value="'+(invited?h(invite):'')+'" placeholder="'+t('8-character code')+'"></label>'+
-    '<button class="button">'+ui('Join room')+'</button></form></section></div></section>';
+    '<button class="button">'+ui('Join room')+'</button></form>'+avatarButton()+'</section></div></section>';
 }
 function inviteCard(){
   return '<details id="room-invite" class="room-invite"><summary class="button">'+ui('Invite friends')+'</summary>'+
     '<div class="invite-card"><span class="invite-suit" aria-hidden="true">♠</span><span>'+t('Room code')+'</span>'+
-    '<strong>'+h(room.code)+'</strong><div class="actions">'+button('Copy invite','copy','primary')+
+    '<strong>'+h(room.code)+'</strong>'+(room.passwordRequired?'<small>'+t('Password required')+'</small>':'')+
+    '<div class="actions">'+button('Copy invite','copy','primary')+
     button('Copy room code','copyCode')+'</div></div></details>';
 }
 let tableFullscreen=false, nativeTableFullscreen=false, pageScrollBeforeFullscreen=0;
@@ -474,14 +526,25 @@ document.addEventListener('keydown',event=>{
 });
 function tablePreferences(){
   return button(soundOn?'Sound on':'Sound off','sound','','aria-pressed="'+soundOn+'"')+
+    button('Turn chime','turnChime','','aria-pressed="'+turnChime+'"')+
+    (room?.gameState?.hand?.length&&room.game!=='poker'?button('Suit stacks','suitStacks','','aria-pressed="'+suitStacksOn+'"'):'')+
     button('4-colour deck','deck','deck-switch','id="deck-switch" aria-pressed="'+fourColorDeck+'"')+motionButton();
 }
+function musicControls(){
+  return '<div class="table-music"><label class="field">'+ui('Music')+'<select id="table-music">'+
+    [['off','Off'],...Object.entries(tableTunes).map(([key,[name]])=>[key,name])].map(([key,label])=>
+      '<option value="'+key+'"'+(musicTrack===key?' selected':'')+'>'+t(label)+'</option>').join('')+
+    '</select></label><label class="field">'+ui('Music volume')+'<input id="table-music-volume" type="range" min="0" max="100" value="'+
+    Math.round(musicVolume*100)+'"></label></div>';
+}
+const roomSettingsButton=()=>room.mode==='private'&&mayManageRoom()?button('Room settings','roomSettings'):'';
 function tableMenuActions(){
-  return tablePreferences()+(!room.lobby?fullscreenButton(true)+(room?.ranked?'':button('Change game','changeGame')):'')+button('Report','report');
+  const teams=room.editableTeams?.length?button('Team names','teamNames'):'';
+  return tablePreferences()+avatarButton()+teams+roomSettingsButton()+(!room.lobby?fullscreenButton(true)+(room?.ranked?'':button('Change game','changeGame')):'')+button('Report','report');
 }
 function tableTools(){
   return '<details id="table-tools" class="table-tools"><summary class="button">'+ui('Table menu')+'</summary>'+
-    '<div class="table-tools-panel">'+tableMenuActions()+(!room.lobby?nextGamePanel():'')+'</div></details>';
+    '<div class="table-tools-panel">'+tableMenuActions()+musicControls()+(!room.lobby?nextGamePanel()+nextSeatsPanel():'')+'</div></details>';
 }
 function rankedStatus(){
   const ranked=room?.ranked;
@@ -521,9 +584,9 @@ function roomRoster(){
   if(!people.length)return '';
   return '<ul class="room-roster" aria-label="'+t('People in this room')+'">'+people.map(member=>{
     const flag=member.away?'Away':member.seated?(room.roomLobby||room.handFinished?'Seated':'Playing'):'Waiting';
-    return '<li><span class="roster-avatar" aria-hidden="true">'+h(Array.from(member.name)[0]?.toUpperCase())+'</span>'+
+    return '<li><span class="roster-avatar" aria-hidden="true">'+h(avatarIcon(member))+'</span>'+
       '<strong>'+h(member.name)+'</strong>'+(member.you?'<span>'+t('you')+'</span>':'')+
-      (member.host?'<span class="roster-role">'+t('Host')+'</span>':'')+
+      (member.host||member.coHost?'<span class="roster-role">'+t(member.host?'Host':'Co-host')+'</span>':'')+
       '<span class="roster-status '+(member.away?'away':member.seated?'seated':'')+'">'+t(flag)+'</span></li>';
   }).join('')+'</ul>';
 }
@@ -557,13 +620,23 @@ function nextGamePanel(){
   if(!room.nextGame)return '';
   const name=catalog[room.nextGame.game]?.name;
   return '<div class="next-game"><p>'+t('Up next')+' <strong>'+t(name)+'</strong> · '+room.nextGame.size+' '+t('seats')+'</p>'+
-    (room.isHost?'<div class="actions">'+(!room.handInProgress?button('Open next game','openNext','primary'):'')+
+    (mayManageRoom()?'<div class="actions">'+(!room.handInProgress?button('Open next game','openNext','primary'):'')+
       button('Cancel queued game','cancelNext')+'</div>':'')+'</div>';
 }
+function nextSeatsPanel(){
+  const plan=room.nextSeats;
+  if(!plan||!mayManageRoom())return '';
+  const names=room.roster.filter(p=>plan.players.includes(p.pick)).map(p=>p.name).join(', ');
+  return '<div class="next-game"><p>'+t(plan.afterHand?'New match after this hand':'Seats queued for the next match')+
+    ' · <strong>'+h(names)+'</strong> · '+plan.size+' '+t('seats')+'</p>'+
+    '<div class="actions">'+button('Cancel queued seats','cancelSeats')+'</div></div>';
+}
+const newMatchLabel=g=>g.matchWinners.length||room.nextSeats?.afterHand?'New match':
+  ['sixSafe','zhabbu'].includes(g.key)?'Next round':g.key==='poker'?'Deal next hand':'Next hand';
 function roomControls(showNext=true){
   if(room.mode!=='private')return '';
   return '<details id="room-controls" class="panel room-controls"><summary>'+ui('Room and games')+'</summary>'+
-    roomRoster()+(showNext?nextGamePanel():'')+(room.isHost?gamePicker():'')+'</details>';
+    roomRoster()+(showNext?nextGamePanel():'')+(mayManageRoom()?gamePicker():'')+'</details>';
 }
 function lobbyTable(ready){
   const count=room.game?room.size:Math.max(room.seats.length,2);
@@ -571,15 +644,15 @@ function lobbyTable(ready){
     const seat=room.seats[index], own=index===room.seat;
     const detail=seat?.away?'Away':own?'you':seat?.bot?'bot':null;
     return '<div class="club-seat'+(seat?' occupied':'')+(own?' own':'')+'" data-lobby-seat="'+index+'">'+
-      '<span class="club-seat-mark" aria-hidden="true">'+(seat?.bot?'🤖':seat?h(Array.from(seat.name)[0]?.toUpperCase()):'◇')+'</span>'+
+      '<span class="club-seat-mark" aria-hidden="true">'+h(avatarIcon(seat,seat?.bot?'🤖':seat?undefined:'◇'))+'</span>'+
       '<span class="club-seat-name"><strong>'+h(seat?.name??say('Open seat'))+'</strong>'+
       (detail?'<small>'+t(detail)+(seat?.bot?' '+seat.botNumber:'')+'</small>':'')+
-      (seat&&teamGame(room.game)?'<small>'+t('Team')+' '+(index%2+1)+'</small>':'')+'</span></div>';
+      (seat&&teamGame(room.game)?'<small>'+h(teamName(index%2))+'</small>':'')+'</span></div>';
   });
   const current=room.game?catalog[room.game].name:'Choose a game';
   const inset='<div class="club-table-center"><div class="club-deck-mark" aria-hidden="true">♠</div>'+
     (room.game?'<strong>'+t(current)+'</strong>':'')+
-    (room.isHost?'<div class="actions">'+
+    (mayManageRoom()?'<div class="actions">'+
       (room.game?button('Start hand','start','gold',ready?'':'disabled'):'')+
       button(room.game?'Change game':'Choose a game','focusLobbyGame',room.game?'club-secondary':'gold')+'</div>':
       '<span>'+h(tr(room.game?'Waiting for {0} to start the hand':'Waiting for {0} to choose a game',room.hostName))+'</span>')+'</div>';
@@ -588,7 +661,7 @@ function lobbyTable(ready){
     '<div class="club-self">'+seats[own]+'</div></section>';
 }
 function lobby(){
-  const host=room.isHost;
+  const host=mayManageRoom();
   const club=room.mode==='private'&&room.roomLobby;
   const seatsToShow=room.game?room.size:room.seats.length;
   const slots=Array.from({length:seatsToShow},(_,i)=>{
@@ -598,24 +671,51 @@ function lobby(){
         'data-bot-level-seat="'+i+'" aria-label="'+h(tr('Bot level for {0}',seat.name))+'"'):'')+
       (i<room.seats.length-1?button('Swap down','swap','','data-index="'+i+'"'):''):'';
     return '<div class="lobby-seat"><span>'+(seat?h(seat.name):t('Open seat'))+
-      botMark(seat)+(i===room.seat?' ('+t('you')+')':'')+(teamGame(room.game)?' · '+t('Team')+' '+(i%2+1):'')+'</span><div class="actions">'+changes+'</div></div>';
+      botMark(seat)+(i===room.seat?' ('+t('you')+')':'')+(teamGame(room.game)?' · '+h(teamName(i%2)):'')+'</span><div class="actions">'+changes+'</div></div>';
   }).join('');
   const ready=room.game&&room.seats.length===room.size;
   const startControls=room.game&&room.roomLobby?'<div class="actions hand">'+(club?'':button('Start hand','start','primary',ready?'':'disabled'))+
     (!room.seatingLocked?(!ready?botLevelField('add-bot-level'):'')+button('Add bot','addBot','',ready?'disabled':'')+
       '<label class="auto-fill"><input type="checkbox" id="auto-fill" '+(room.autoFill?'checked':'')+'>'+ui('Fill empty seats with bots')+'</label>':'')+'</div>':'';
   const boards=Object.entries(room.scorecards).map(([k,p])=>h(catalog[k].name)+' · '+p.join(' / ')).join(' | ');
-  const instruction=room.seatingLocked&&room.roomLobby?'The current match keeps its seats. Choose a new game to change the lineup.':!room.roomLobby?'You’re in the room. The host can seat you for a later game.':room.game?tr('{0} of {1} seats filled',room.seats.length,room.size):
+  const instruction=room.seatingLocked&&room.roomLobby?'The current match keeps its seats. Use Room settings to queue waiting players.':!room.roomLobby?'You’re in the room. The host can seat you for the next match.':room.game?tr('{0} of {1} seats filled',room.seats.length,room.size):
     'Share the invite or pick a game when you’re ready.';
   const waiting=room.game?tr('Waiting for {0} to start the hand',room.hostName):
     tr('Waiting for {0} to choose a game',room.hostName);
   const seatList='<div class="lobby-seats">'+slots+'</div>';
   app.innerHTML=roomHead()+'<section class="panel private-lobby'+(club?' club-lobby':'')+'">'+
     '<h2>'+t('Room lobby')+'</h2><p class="subtle">'+t(instruction)+'</p>'+
-    (club?lobbyTable(ready):'')+roomRoster()+nextGamePanel()+(host?gamePicker(club):'')+
+    (club?lobbyTable(ready):'')+roomRoster()+(room.spectatorState?spectatorPanel(room.spectatorState):'')+
+    nextGamePanel()+nextSeatsPanel()+(host?gamePicker(club):'')+
     (room.roomLobby?(club?(host&&room.game&&!room.seatingLocked?'<details id="lobby-seating" class="club-seating"><summary>'+ui('Manage seats')+'</summary>'+seatList+'</details>':''):seatList):'')+
     (boards?'<p class="subtle">'+boards+'</p>':'')+(host?startControls:room.roomLobby&&!club?'<p>'+h(waiting)+'</p>':'')+
     '</section>'+(room.mode==='private'?'<section class="lobby-chat">'+chatPanel()+'</section>':'')+pokerSettings();
+}
+function spectatorPanel(g){
+  const result=g.phase==='result', poker=room.game==='poker';
+  const winners=g.matchWinners?.length?g.matchWinners:g.handWinners;
+  const status=result?(winners?.length?tr('Won by {0}',winners.map(seatName).join(' · ')):say('Hand complete')):
+    g.phase==='hukum'?tr('{0} is setting Hukum',seatName(g.turn)):
+      g.phase==='challenge'?say('Challenge window open'):tr('{0}’s turn',seatName(g.turn));
+  const faces=cards=>'<div class="cards spectator-cards">'+cards.map(value=>card(value)).join('')+'</div>';
+  const trick=g.center?.length?g.center:g.lastTrick?.plays;
+  const plays=trick?.length?'<div class="spectator-plays">'+trick.map(({seat,card:value})=>
+    '<div>'+card(value)+'<small>'+player(seat)+'</small></div>').join('')+'</div>':'';
+  const board=g.board?'<p>'+t('Total pot')+' · '+g.pot+'</p>'+faces(g.board):
+    g.layout?sequenceBoard({layout:g.layout,options:{}}):g.discard?'<p>'+t('Discard pile')+'</p>'+faces([g.discard]):
+    g.pileCount?'<p>'+h(tr('{0} cards',g.pileCount))+' · '+t('Cards on the table')+'</p>':plays;
+  const seats=room.seats.map((seat,i)=>{
+    const score=g.points[teamGame(room.game)?i%2:i], extra=room.game==='mendhi'?' · '+g.tens[i%2]+' '+t('tens'):'';
+    return '<li'+(!result&&i===g.turn?' class="spectator-turn"':'')+'><strong>'+
+      (seat.avatar?'<span aria-hidden="true">'+h(avatarIcon(seat))+'</span> ':'')+player(i)+'</strong>'+botMark(seat)+
+      (teamGame(room.game)?'<small>'+h(teamName(i%2))+'</small>':'')+
+      '<span>'+score+' '+t(poker?'chips':penaltyGames.has(room.game)?'Lost lives':'pts')+extra+'</span>'+
+      (g.covered?.[i]?.length?faces(g.covered[i]):g.lines?'<div class="cards">'+g.lines[i].map(value=>numberCard(value)).join('')+'</div>':
+        Number.isInteger(g.counts?.[i])?'<small>'+h(tr('{0} cards',g.counts[i]))+'</small>':'')+'</li>';
+  }).join('');
+  return '<details id="watch-match" class="spectator-panel"><summary class="button">'+ui('Watch ongoing match')+'</summary>'+
+    '<div class="spectator-board"><header><strong>'+h(status)+'</strong><small>'+t('Watching · public cards only')+' · '+
+    t('Round')+' '+g.round+(g.trump?' · '+t('Hukum')+' '+g.trump:'')+'</small></header>'+board+'<ul>'+seats+'</ul></div></details>';
 }
 const penaltyGames=new Set(['badaam','rummy','gulam']);
 function penaltyClass(amount, totals){
@@ -732,8 +832,8 @@ function nextHukum(g){
   const next=g.hukumNext;
   if(!next||g.matchWinners.length)return '';
   const why=next.reason==='tie'?say('Tens and tricks tied · same team keeps Hukum'):
-    next.reason==='tricks'?tr('Two tens each · Team {0} won more tricks',next.team+1):
-      tr('Team {0} captured more tens',next.team+1);
+    next.reason==='tricks'?tr('Two tens each · {0} won more tricks',teamName(next.team)):
+      tr('{0} captured more tens',teamName(next.team));
   return '<p class="hukum-next">'+h(why)+' · '+h(tr('{0} sets Hukum next',seatName(next.seat)))+'</p>';
 }
 function quotaProgress(g,i){
@@ -927,7 +1027,7 @@ function pokerDealControls(g){
   if(finished||room.nextGame&&g.phase==='result')return '';
   const status=room.pokerPaused?'<small>'+t('Auto-deal paused')+'</small>':
     room.dealAt?'<small class="deal-countdown">'+t('Next hand in')+' <span data-deadline="'+room.dealAt+'">5s</span></small>':'';
-  const toggle=room.isHost?button(room.pokerPaused?'Resume auto-deal':'Pause auto-deal','pokerAuto','quiet','aria-pressed="'+Boolean(room.pokerPaused)+'"'):'';
+  const toggle=mayManageRoom()?button(room.pokerPaused?'Resume auto-deal':'Pause auto-deal','pokerAuto','quiet','aria-pressed="'+Boolean(room.pokerPaused)+'"'):'';
   return status||toggle?'<div class="deal-controls">'+status+toggle+'</div>':'';
 }
 function fastForwardControl(g){
@@ -976,7 +1076,7 @@ function scoreBreakdown(g, entry, isLatest){
 function scoreHistory(g){
   if(!g.history.length)return '';
   const penalty=penaltyGames.has(g.key);
-  const headers=teamGame(g.key)?[t('Team')+' 1',t('Team')+' 2']:room.seats.map((_,i)=>player(i));
+  const headers=teamGame(g.key)?[0,1].map(team=>h(teamName(team))):room.seats.map((_,i)=>player(i));
   const rows=g.history.map((entry,i)=>{
     const detail=scoreBreakdown(g,entry,i===g.history.length-1);
     const label=t(g.key==='sixSafe'?'Round':'Hand')+' '+(i+1);
@@ -989,7 +1089,7 @@ function scoreHistory(g){
 }
 function pokerSettings(){
   if(room.game!=='poker')return '';
-  const c=room.pokerSettings,host=room.isHost;
+  const c=room.pokerSettings,host=mayManageRoom();
   if(!host)return '<p class="table-note">'+t('Blinds')+' '+c.smallBlind+' / '+c.bigBlind+' · '+c.seconds+'s · '+t('play chips')+'</p>';
   return '<details id="poker-settings" class="panel settings-panel"><summary>'+ui('Table settings')+' <span>'+t('Host controls')+'</span></summary><p>'+t('Blinds, timer and hand limit apply next hand. Starting chips apply to a new match. Change seat count from the lobby after the hand.')+'</p><form id="poker-form"><div class="settings-fields">'+
     [['chips','Starting chips',100,1000000],['smallBlind','Small blind',1,100000],['bigBlind','Big blind',2,200000],['seconds','Seconds per turn',10,120],['hands','Hand limit · 0 = no limit',0,500]].map(([key,label,min,max])=>'<label class="field">'+ui(label)+'<input id="poker-'+key+'" data-poker="'+key+'" type="number" min="'+min+'" max="'+max+'" step="1" value="'+c[key]+'" required></label>').join('')+'</div><button class="button primary">'+ui('Save table settings')+'</button></form></details>';
@@ -1043,7 +1143,8 @@ function roundResult(g,words=say){
   }
   const seats=g.matchWinners.length?g.matchWinners:g.handWinners;
   if(!seats.length)return g.loser!=null?line('{0} lost a life',seatName(g.loser)):words('Round complete');
-  const names=seats.map(seatName).join(' & ');
+  const names=teamGame(g.key)&&!matchDraw(g)&&room.teamNames?.[seats[0]%2]?
+    teamName(seats[0]%2,words):seats.map(seatName).join(' & ');
   if(g.matchWinners.length)return matchDraw(g)?words('Match tied'):line('Match winner · {0}',names);
   if(g.key==='poker'&&seats.length===1){
     const pot=g.pots.filter(item=>!item.refund).reduce((sum,item)=>sum+item.amount,0);
@@ -1145,9 +1246,30 @@ function rummyHand(g,hand,clickCard,guide){
   const loose=hand.filter(value=>!grouped.has(value));
   return '<div class="your-cards rummy-rack"><span class="eyebrow">'+ui('Your hand')+' · '+hand.length+'</span>'+
     (room.gameState.rummyOut?'':button(arranging?'Done arranging':'Arrange cards','arrange','quiet','id="arrange-rummy" aria-pressed="'+arranging+'"'))+
-    '<div class="rummy-rows">'+rows+(loose.length?'<div class="cards">'+loose.map(renderCard).join('')+'</div>':'')+'</div>'+
+    '<div class="rummy-rows">'+rows+(loose.length?handSuits(loose,renderCard,'cards',!arranging,clickCard):'')+'</div>'+
     (arranging||rummyGroups.length?rummyChecklist(types):'')+
     (arranging?button('Group selected','groupCards','primary',groupPicked.length>=3?'':'disabled'):'')+'</div>';
+}
+function handSuits(hand,renderCard,base,enabled=true,canPlay,attrs=''){
+  const row=cards=>'<div class="'+base+'"'+attrs+'>'+cards.map(renderCard).join('')+'</div>';
+  if(!enabled||!suitStacksOn)return row(hand);
+  const groups=new Map();
+  for(const value of hand){
+    const suit=face(value).slice(-1);
+    if(!groups.has(suit))groups.set(suit,[]);
+    groups.get(suit).push(value);
+  }
+  return '<div class="suit-groups">'+[...groups].map(([suit,cards])=>{
+    if(!suitNames[suit])return row(cards);
+    const stacked=stackedSuits.has(suit), action=stacked?'Expand {0}':'Stack {0}';
+    const highlight=stacked&&cards.some(value=>canPlay?.(value));
+    return '<div class="suit-group">'+
+      '<button type="button" id="suit-stack-'+suitClass[suit]+'" class="button suit-stack-toggle'+(highlight?' has-play':'')+
+      '" data-action="stackSuit" data-suit="'+suit+'" aria-expanded="'+!stacked+'" aria-label="'+
+      h(tr(action,say(suitNames[suit]))+' · '+tr('{0} cards',cards.length))+'">'+suit+' '+cards.length+
+      '<span aria-hidden="true">'+(stacked?'＋':'−')+'</span></button>'+
+      (stacked?'':row(cards))+'</div>';
+  }).join('')+'</div>';
 }
 function rummyChecklist(types){
   const valid=rummyGroups.reduce((count,group,i)=>count+(types[i]>=0?group.length:0),0);
@@ -1176,8 +1298,8 @@ function mendhiSeat(g,i) {
   const bot=seat.bot||seat.away;
   const mark=seat.away?' · '+t('Bot covering'):seat.bot?' · '+(seat.difficulty?t(botLevels[seat.difficulty]):t('bot')+' '+(seat.botNumber??1)):'';
   return '<div class="mk-seat'+(active?' mk-active':'')+(award?' match-winner':'')+'" data-mk-seat="'+i+'" data-player-index="'+i+'" data-team="'+i%2+'">'+
-    '<div class="mk-seat-label"><span class="mk-avatar" aria-hidden="true">'+(bot?'◇':h(Array.from(seat.name)[0]?.toUpperCase()))+'</span>'+
-    '<span><b title="'+player(i)+'">'+player(i)+'</b><small>'+t('Team')+' '+(i%2+1)+mark+'</small></span></div>'+
+    '<div class="mk-seat-label"><span class="mk-avatar'+(seat.avatar?' has-character':'')+'" aria-hidden="true">'+h(avatarIcon(seat,bot?'◇':undefined))+'</span>'+
+    '<span><b title="'+player(i)+'">'+player(i)+'</b><small>'+h(teamName(i%2))+mark+'</small></span></div>'+
     (award?'<span class="mk-winner-tag">'+t(award)+'</span>':'')+
     '<div class="mk-seat-hand" aria-label="'+h(tr('{0} cards',count))+'"><div class="mk-mini-fan">'+
       Array.from({length:Math.min(count,5)},()=>card(null)).join('')+'</div><span>'+count+'</span></div></div>';
@@ -1187,7 +1309,7 @@ function mendhiScores(g) {
     const faces=g.capturedTens?.[team]??[];
     const tens=g.tens?.[team]??faces.length;
     const tricks=g.won.reduce((sum,count,seat)=>seat%2===team?sum+count:sum,0);
-    return '<div class="mk-team" data-team="'+team+'"><span class="mk-team-name">'+t('Team')+' '+(team+1)+
+    return '<div class="mk-team" data-team="'+team+'"><span class="mk-team-name'+(room.teamNames?.[team]?' has-team-name':'')+'" title="'+h(teamName(team))+'">'+h(teamName(team))+
       (team===room.seat%2?' <small>'+t('you')+'</small>':'')+'</span>'+
       '<span class="mk-match-points" title="'+t('Match points')+'"><b>'+points+'</b> '+t('pts')+'</span>'+
       '<span class="mk-achievements">'+t('Kot')+' <b>'+(g.achievements?.[team]?.kot??0)+'</b> · '+t('Bavani')+' <b>'+
@@ -1205,7 +1327,7 @@ function mendhiBoard(g,finished,status) {
   const hukum=g.trump?'<span class="mk-hukum-public" role="status"><b aria-hidden="true" class="mk-hukum-revealed suit-'+
     suitClass[g.trump]+'">'+h(g.trump)+'</b>'+t('Hukum')+' · '+t(suitNames[g.trump])+'</span>':
     g.options.revealHukum?control('Reveal Hukum','revealHukum',undefined,'primary mk-reveal-button'):
-      '<span class="mk-hukum">'+t(g.phase==='hukum'?'Choosing Hukum':'Hukum hidden')+'</span>';
+      '<span class="mk-hukum">'+(g.phase==='hukum'?h(tr('{0} is setting Hukum',seatName(g.turn))):t('Hukum hidden'))+'</span>';
   return '<div class="mk-board"><div class="mk-board-head"><span>'+trickNumber+'</span>'+
     hukum+'</div>'+
     (g.phase==='hukum'?'<div class="mk-stock-frame"><div class="mk-stock">'+card(null)+'</div>'+
@@ -1219,7 +1341,7 @@ function mendhiMenu(g) {
     '<div class="mk-menu-actions">'+invite+tableMenuActions()+button('Leave table','leave')+
     '<label class="mk-language">'+ui('Language')+' <select id="table-language">'+
     [['en','English'],['mr','मराठी'],['hi','हिन्दी']].map(([code,name])=>'<option lang="'+code+'" value="'+code+'"'+
-      (language===code?' selected':'')+'>'+name+'</option>').join('')+'</select></label></div>'+nextGamePanel()+roomControls(false)+scoreHistory(g)+
+      (language===code?' selected':'')+'>'+name+'</option>').join('')+'</select></label></div>'+musicControls()+nextGamePanel()+nextSeatsPanel()+roomControls(false)+scoreHistory(g)+
     '<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+ruleSteps(g.key)+'</details></div></details>';
 }
 function mendhiResult(g) {
@@ -1230,15 +1352,15 @@ function mendhiResult(g) {
   const winners=match?g.matchWinners:g.handWinners;
   const result='<div class="mk-result-board'+(match?' mk-match-board':'')+'">'+
     (tied?'<strong>'+ui(winnerLabel)+'</strong>':'<small>'+ui(winnerLabel)+'</small><strong>'+
-      winners.map(player).join(' · ')+'</strong>')+'</div>';
-  const controls=room.isHost?'<div class="actions">'+
-    (room.nextGame?button('Open next game','openNext','primary'):button(g.matchWinners.length?'New match':'Next hand','start','primary'))+
+      (room.teamNames?.[winners[0]%2]?h(teamName(winners[0]%2)):winners.map(player).join(' · '))+'</strong>')+'</div>';
+  const controls=mayManageRoom()?'<div class="actions">'+
+    (room.nextGame?button('Open next game','openNext','primary'):button(newMatchLabel(g),'start','primary'))+
     (room.mode==='private'?button('Back to lobby','lobby'):'')+'</div>':
     '<small>'+h(tr('Waiting for {0} to start the next hand',room.hostName))+'</small>';
   const award=entry?.award?'<p class="mk-award-result">'+ui(entry.award==='bavani'?'Bavani!':'Kot!')+' · '+
-    h(tr('Congratulations, Team {0}!',entry.winners[0]%2+1))+'</p>':'';
+    h(tr('Congratulations, {0}!',teamName(entry.winners[0]%2)))+'</p>':'';
   return '<div class="mk-settlement">'+award+result+
-    (entry?'<span>'+g.points.map((_,i)=>t('Team')+' '+(i+1)+' <b>'+signed(entry.delta[i])+'</b>').join(' &nbsp; · &nbsp; ')+'</span>':'')+
+    (entry?'<span>'+g.points.map((_,i)=>h(teamName(i))+' <b>'+signed(entry.delta[i])+'</b>').join(' &nbsp; · &nbsp; ')+'</span>':'')+
     nextHukum(g)+controls+'</div>';
 }
 function mendhiTable(g) {
@@ -1267,11 +1389,11 @@ function mendhiTable(g) {
     '<div class="mk-felt">'+opponentSeats(seats,room.seat)+mendhiBoard(g,finished,status)+
     '<div class="mk-bottom">'+
     (g.options.hide?'<p class="hukum-tip">'+ui('Select one card to set Hukum. Its suit stays hidden.')+'</p>':'')+
-    (finished?'':('<div class="mk-hand" data-cards="'+hand.length+'" aria-label="'+t('Your hand')+'">'+
-      hand.map(value=>'<div class="mk-hand-card"'+(mine&&!allowed.includes(value)?' data-unavailable':'')+'>'+
-        card(value,allowed.includes(value)?action:null)+'</div>').join('')+'</div>'))+
-    '<div class="mk-own'+(mine?' mk-active':'')+(ownWinner?' match-winner':'')+'" data-player-index="'+room.seat+'"><div class="mk-own-name"><b>'+player(room.seat)+
-    '</b><span>'+t('Team')+' '+(room.seat%2+1)+' · '+t('you')+'</span></div>'+
+    (finished?'':handSuits(hand,value=>'<div class="mk-hand-card"'+(mine&&!allowed.includes(value)?' data-unavailable':'')+'>'+
+        card(value,allowed.includes(value)?action:null)+'</div>','mk-hand',true,value=>allowed.includes(value),
+        ' data-cards="'+hand.length+'" aria-label="'+t('Your hand')+'"'))+
+    '<div class="mk-own'+(mine?' mk-active':'')+(ownWinner?' match-winner':'')+'" data-player-index="'+room.seat+'"><div class="mk-own-name"><b>'+(room.seats[room.seat].avatar?'<span class="own-cartoon" aria-hidden="true">'+h(avatarIcon(room.seats[room.seat]))+'</span> ':'')+player(room.seat)+
+    '</b><span>'+h(teamName(room.seat%2))+' · '+t('you')+'</span></div>'+
     '<div class="mk-turn" role="status"><span class="mk-turn-dot"></span><strong>'+status+'</strong>'+
     '<span class="reconnect-label">'+t('Reconnecting…')+'</span></div></div>'+
     (finished?mendhiResult(g):g.trumpCard&&!g.trump?'<small class="mk-secret">'+t('Your hidden Hukum')+' · '+caption(g.trumpCard)+'</small>':'')+
@@ -1316,7 +1438,7 @@ function table(){
     const award=champion?'Won match':wonHand?(poker?'Won pot':flip?'Six unique · +6':'Won hand'):null;
     let detail=seat.bot?'Bot':seat.away?'Bot covering':'Online';
     detail=say(detail);
-    if(teamGame(g.key))detail+=' · '+say('Team')+' '+(i%2+1);
+    if(teamGame(g.key))detail+=' · '+teamName(i%2);
     if(g.quotas)detail=quotaProgress(g,i)+(seat.away?' · '+say('Bot covering'):'');
     if(poker){
       const action=g.actions[i]?.match(/^(Call|Bet|Raise to|All-in)( \d+)?$/);
@@ -1350,13 +1472,13 @@ function table(){
     const awardLabel=award?'<span class="seat-award">'+t(award)+'</span>':lost?'<span class="seat-award">'+t('Lost a life')+'</span>':'';
     const extras=poker&&placement==='opponent'?'<div class="poker-seat-cards">'+fan+'</div><div class="poker-seat-stakes">'+
       (result?awardLabel+pokerResult:wager)+'</div>':life+awardLabel+fan+pokerResult+wager;
-    const panel='<div class="table-seat '+placement+' '+(isTurn?'active ':'')+(award||tookTrick?'won-seat ':'')+(champion?'match-winner ':'')+(lost?'lost-seat ':'')+(poker&&g.folded[i]?'folded ':'')+'"'+position+' data-player-index="'+i+'" data-turn-label="'+t('TURN')+'"><div class="seat-name"><span class="avatar">'+h(room.seats[i].name.slice(0,1).toUpperCase())+'</span><strong>'+player(i)+(i===room.seat?' <small>'+t('you')+'</small>':'')+botMark(seat)+'</strong>'+badges+effect+'</div><div class="seat-score">'+score(i)+progress+'</div><small class="seat-detail">'+h(detail)+'</small>'+extras+'</div>';
+    const panel='<div class="table-seat '+placement+' '+(isTurn?'active ':'')+(award||tookTrick?'won-seat ':'')+(champion?'match-winner ':'')+(lost?'lost-seat ':'')+(poker&&g.folded[i]?'folded ':'')+'"'+position+' data-player-index="'+i+'" data-turn-label="'+t('TURN')+'"><div class="seat-name"><span class="avatar" aria-hidden="true">'+h(avatarIcon(seat))+'</span><strong>'+player(i)+(i===room.seat?' <small>'+t('you')+'</small>':'')+botMark(seat)+'</strong>'+badges+effect+'</div><div class="seat-score">'+score(i)+progress+'</div><small class="seat-detail">'+h(detail)+'</small>'+extras+'</div>';
     const covered=g.key==='saat'&&i!==room.seat&&!result?tableau(g.covered[i],t('Opponent’s table cards')):'';
     return covered?'<div class="saat-opponent">'+panel+covered+'</div>':panel;
   });
   const opponents=opponentSeats(seatViews,room.seat);
   const center=poker?pokerBoard(g,status):visibleTable(g,status);
-  const hand=[...g.hand].sort(sortCards);
+  const hand=[...g.hand].sort((a,b)=>sortCards(a,b,g.key==='badaam'));
   const needsPreview=c=>g.key==='zhabbu'&&g.multi&&g.center.length&&
     (o.keep?.includes(c)||o.play?.includes(c)&&!face(c).endsWith(face(g.center[0].card).slice(-1)));
   const clickCard=c=>needsPreview(c)?'previewKeep':o.play?.includes(c)?'play':o.hide?.includes(c)?'hide':o.return?.includes(c)?'return':o.claim||o.discard?.includes(c)?'select':null;
@@ -1365,7 +1487,8 @@ function table(){
     '</span><div class="cards">'+g.lines[room.seat].map(value=>numberCard(value)).join('')+'</div></div>':
     g.key==='rummy'&&!result&&hand.length?rummyHand(g,hand,clickCard,guide):
     !poker&&!result&&hand.length?'<div class="your-cards"><span class="eyebrow">'+ui('Your hand')+' · '+hand.length+
-    '</span><div class="cards">'+hand.map(value=>card(value,clickCard(value),null,o.keep?.includes(value)?tr('Keep {0} and give the other cards of this suit',caption(value)):null,guide&&!clickCard(value))).join('')+'</div>'+
+    '</span>'+handSuits(hand,value=>card(value,clickCard(value),null,o.keep?.includes(value)?tr('Keep {0} and give the other cards of this suit',caption(value)):null,guide&&!clickCard(value)),
+      'cards',true,clickCard)+
     (g.key==='badaam'&&o.pass?'<div class="pass-cue"><span>'+t('No legal card')+
       (g.passAt?' · '+t('Auto-pass in')+' <span data-deadline="'+g.passAt+'">3s</span>':'')+'</span>'+
       control('Pass turn','pass',undefined,'primary pass-turn')+'</div>':'')+
@@ -1374,8 +1497,8 @@ function table(){
   const packet=g.key==='bhikar'&&g.counts[room.seat]&&g.phase!=='result'?
     pile(card(null,o.flip?'flip':null,null,say('Flip top card')),t('Your packet')+' · '+g.counts[room.seat],g.counts[room.seat]>1):'';
   const manualDeal=poker&&!g.matchWinners.length;
-  const next=room.ranked?'':result&&room.isHost?'<div class="actions">'+(room.nextGame?button('Open next game','openNext','primary'):
-    manualDeal&&room.dealAt?'':button(g.matchWinners.length?'New match':(flip||g.key==='zhabbu')?'Next round':poker?'Deal next hand':'Next hand','start','primary'))+
+  const next=room.ranked?'':result&&mayManageRoom()?'<div class="actions">'+(room.nextGame?button('Open next game','openNext','primary'):
+    manualDeal&&room.dealAt?'':button(newMatchLabel(g),'start','primary'))+
     (room.mode==='private'?button('Back to lobby','lobby'):'')+
     (manualDeal?button('Reset match chips','resetPoker','quiet'):'')+'</div>':result&&!room.dealAt?
     '<p class="subtle">'+h(tr((flip||g.key==='zhabbu')?'Waiting for {0} to start the next round':'Waiting for {0} to start the next hand',room.hostName))+'</p>':'';
@@ -1393,7 +1516,7 @@ function table(){
   const lastMove=!result&&poker?latestPokerAction(g):'';
   const scoring=entry?scoreBreakdown(g,entry,true):'';
   const changes=entry&&!poker?'<div class="settlement">'+(penalty?'<span class="settlement-label">'+t('Lost lives')+'</span>':'')+
-    entry.delta.map((amount,i)=>'<span>'+(teamGame(g.key)?t('Team')+' '+(i+1):player(i))+
+    entry.delta.map((amount,i)=>'<span>'+(teamGame(g.key)?h(teamName(i)):player(i))+
       ' <b class="'+(penalty?penaltyClass(amount,entry.delta):'')+'">'+signed(amount)+'</b></span>').join('')+'</div>':'';
   const showNotice=notice&&(result||g.key==='rummy'||flip);
   const note=showNotice?'<p class="notice">'+notice+'</p>':'';
@@ -1585,12 +1708,13 @@ function update(out,{newSolo=false}={}){
     const oldLobby=room?.roomLobby;
     room=out;queue=null;resume=false;
     sessionStorage.setItem(tableSession,out.code);
-    if(chosenChanged){game=out.game||'';size=out.game?out.size:0;tablePicks=null;multiZhabbu=null;}
+    if(chosenChanged){game=out.game||'';size=out.game?out.size:0;tablePicks=null;multiZhabbu=null;stackedSuits.clear();}
     if(!first&&out.roomLobby!==oldLobby){tablePicks=null;multiZhabbu=null;}
     if(first)window.scrollTo(0,0);
   }else{
     if(JSON.stringify(queue)===JSON.stringify(out.queued?out:null)&&!room) return;
     room=null;queue=out.queued?out:null;
+    if(musicTrack!=='off')void playTableMusic('off');
     if(verandaPrototype)resetVerandaPanels();
     if(!catalog[game]){game='saat';size=catalog.saat?.sizes[0]||2;}
   }
@@ -1628,7 +1752,7 @@ function update(out,{newSolo=false}={}){
   if(current?.key==='mendhi'&&previous?.tableDeal?.id===current.tableDeal?.id&&previous?.key===current.key){
     if(previous.phase!=='result'&&current.phase==='result'){
       const entry=current.history.at(-1);
-      if(entry?.award)toast(say(entry.award==='bavani'?'Bavani!':'Kot!')+' '+tr('Congratulations, Team {0}!',entry.winners[0]%2+1),true);
+      if(entry?.award)toast(say(entry.award==='bavani'?'Bavani!':'Kot!')+' '+tr('Congratulations, {0}!',teamName(entry.winners[0]%2)),true);
     }
   }
 }
@@ -1636,7 +1760,7 @@ async function signGuest(){
   if(!name.trim()){
     document.querySelector('#nickname')?.focus();throw Error('Enter a nickname first.');
   }
-  const guest=await api('guest',{name});
+  const guest=await api('guest',{name,avatar:Object.hasOwn(characters,preferredAvatar)?preferredAvatar:''});
   id=guest.id;name=guest.name;
   localStorage.setItem('patteId',id);localStorage.setItem('patteName',name);
 }
@@ -1645,6 +1769,153 @@ async function operate(fn){
   locked=true;version++;
   try{await fn();}catch(error){toast(error.message);}
   finally{locked=false;}
+}
+function roomDialog(title,html){
+  const dialog=document.createElement('dialog');
+  dialog.className='change-game-dialog room-dialog';
+  dialog.setAttribute('aria-label',say(title));
+  dialog.innerHTML='<header class="change-game-head"><h2>'+ui(title)+'</h2>'+
+    '<button type="button" class="button" data-close aria-label="'+t('Close')+'">×</button></header>'+
+    '<div class="change-game-body">'+html+'<p class="change-error" role="alert"></p></div>';
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  return dialog;
+}
+function showAvatarPicker(){
+  const code=room?.code;
+  const picked=room?room.roster?.find(member=>member.you)?.avatar:preferredAvatar;
+  const options=[['',['Initial','☺']],...Object.entries(characters)];
+  const dialog=roomDialog('Choose avatar','<div class="avatar-options">'+options.map(([key,[label,icon]])=>
+    '<button type="button" class="button avatar-choice" data-character="'+key+'" aria-pressed="'+(key===(picked??''))+'">'+
+    '<span aria-hidden="true">'+icon+'</span>'+ui(label)+'</button>').join('')+'</div>');
+  dialog.addEventListener('click',async event=>{
+    const choice=event.target.closest('[data-character]');
+    if(!choice||locked||room?.code!==code)return;
+    const avatar=choice.dataset.character;
+    locked=true;version++;
+    try{
+      if(code)update(await api('changeAvatar',{avatar}));
+      preferredAvatar=avatar;localStorage.patteAvatar=avatar;
+      dialog.close();
+      if(!code)render();
+    }catch(error){dialog.querySelector('.change-error').textContent=say(error.message);}
+    finally{locked=false;}
+  });
+  dialog.showModal();
+}
+function showTeamNames(){
+  if(!room?.editableTeams?.length)return;
+  const {code,game,editableTeams}=room;
+  const dialog=roomDialog('Team names',editableTeams.map(team=>
+    '<form data-team-edit="'+team+'"><label class="field">'+h(say('Team')+' '+(team+1))+
+    '<input name="teamName" maxlength="24" placeholder="'+h(say('Team')+' '+(team+1))+'" value="'+
+    h(room.teamNames?.[team]??'')+'"></label><button class="button">'+ui('Save name')+'</button></form>').join(''));
+  dialog.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(locked)return;
+    if(room?.code!==code||room.game!==game){dialog.close();return;}
+    const form=event.target, input=form.elements.teamName;
+    const team=Number(form.dataset.teamEdit);
+    const message=dialog.querySelector('.change-error');
+    locked=true;version++;
+    try{
+      update(await api('renameTeam',{game,team,name:input.value}));
+      input.value=room.teamNames[team];
+      message.textContent=say('Team name saved.');
+    }catch(error){message.textContent=say(error.message);}
+    finally{locked=false;}
+  });
+  dialog.showModal();
+}
+async function joinPrivate(code){
+  try{update(await api('join',{code}));}
+  catch(error){
+    if(error.status!==401||error.message!=='Enter this room’s password.')throw error;
+    const dialog=roomDialog('Password required','<form data-room-form="join"><label class="field">'+ui('Room password')+
+      '<input name="password" type="password" minlength="4" maxlength="64" autocomplete="off" required autofocus></label>'+
+      '<button class="button primary">'+ui('Join room')+'</button></form>');
+    dialog.addEventListener('submit',event=>{
+      event.preventDefault();
+      const submit=event.target.querySelector('button');
+      if(submit.disabled)return;
+      submit.disabled=true;
+      const password=event.target.elements.password.value;
+      void api('join',{code,password}).then(out=>{
+        dialog.close();update(out);
+      }).catch(error=>{
+        dialog.querySelector('.change-error').textContent=say(error.message);
+        event.target.elements.password.focus();event.target.elements.password.select();
+      }).finally(()=>{submit.disabled=false;});
+    });
+    dialog.showModal();
+  }
+}
+function roomSettingsContent(){
+  const owner=room.isOwner?'<section><h3>'+ui('Room password')+'</h3><p>'+
+    ui(room.passwordRequired?'Password required':'Anyone with the room code can join.')+'</p>'+
+    '<form data-room-form="roomPassword"><label class="field">'+ui('New room password')+
+    '<input name="password" type="password" minlength="4" maxlength="64" autocomplete="new-password" required></label>'+
+    '<div class="actions"><button class="button primary">'+ui('Save password')+'</button>'+
+    (room.passwordRequired?'<button type="button" class="button" data-room-command="removePassword">'+ui('Remove password')+'</button>':'')+
+    '</div></form></section><section><h3>'+ui('Co-host')+'</h3><form data-room-form="coHost">'+
+    '<label class="field">'+ui('Co-host')+'<select name="player"><option value="">'+t('None')+'</option>'+
+    room.roster.filter(member=>!member.you).map(member=>'<option value="'+h(member.pick)+'"'+
+      (member.coHost?' selected':'')+'>'+h(member.name)+'</option>').join('')+'</select></label>'+
+    '<button class="button">'+ui('Save co-host')+'</button></form></section>':'';
+  const waiting=room.roster.filter(member=>!member.seated);
+  const humans=room.roster.filter(member=>member.seated).length;
+  const roomSizes=(catalog[room.game]?.sizes??[]).filter(count=>count>=humans+1);
+  const plan=room.nextSeats;
+  const size=plan?.size??roomSizes.find(count=>count>=room.size)??roomSizes[0];
+  const seating=room.game?'<section><h3>'+ui('Add players to this game')+'</h3>'+(
+    !waiting.length?'<p>'+ui('Players waiting to join this game will appear here.')+'</p>':
+    !roomSizes.length?'<p>'+ui('This game has no more seats for players.')+'</p>':
+    '<form data-room-form="addPlayers"><fieldset class="lineup-picker"><legend>'+ui('Waiting players')+'</legend>'+
+    '<div class="lineup-options">'+waiting.map(member=>'<label><input type="checkbox" name="players" value="'+h(member.pick)+'"'+
+      (plan?.players.includes(member.pick)?' checked':'')+'>'+h(member.name)+'</label>').join('')+'</div></fieldset>'+
+    '<label class="field">'+ui('Seats')+'<select name="size">'+roomSizes.map(count=>'<option'+(size===count?' selected':'')+'>'+count+'</option>').join('')+'</select></label>'+
+    (room.roomLobby&&!room.seatingLocked?'<button class="button primary">'+ui('Add selected players')+'</button>':
+      '<p>'+ui('Keep the current match, or start a new match with the extra players after this hand.')+'</p>'+
+      '<div class="actions"><button class="button primary" value="next">'+ui('Queue for next match')+'</button>'+
+      '<button class="button" value="afterHand">'+ui('New match after this hand')+'</button></div>')+
+    '</form>')+(plan?'<button type="button" class="button" data-room-command="cancelSeats">'+ui('Cancel queued seats')+'</button>':'')+'</section>':'';
+  return owner+seating;
+}
+function showRoomSettings(){
+  if(!mayManageRoom()||room.mode!=='private')return;
+  const code=room.code;
+  const dialog=roomDialog('Room settings',roomSettingsContent());
+  const refresh=()=>{dialog.querySelector('.change-game-body').innerHTML=roomSettingsContent()+'<p class="change-error" role="alert"></p>';};
+  const saveSettings=async(action,fields)=>{
+    if(locked||room?.code!==code)return;
+    locked=true;version++;
+    const message=dialog.querySelector('.change-error');
+    message.textContent='';
+    try{
+      update(await api(action,fields));
+      refresh();
+      dialog.querySelector('.change-error').textContent=say('Room settings saved.');
+    }catch(error){message.textContent=say(error.message);}
+    finally{locked=false;}
+  };
+  dialog.addEventListener('submit',event=>{
+    event.preventDefault();
+    const form=event.target, action=form.dataset.roomForm, fields=new FormData(form);
+    if(action==='roomPassword')void saveSettings(action,{password:fields.get('password')});
+    if(action==='coHost')void saveSettings(action,{player:fields.get('player')||null});
+    if(action==='addPlayers'){
+      const afterHand=event.submitter?.value==='afterHand';
+      if(afterHand&&!confirm(say('Start a new match after this hand? The match scores will reset.')))return;
+      void saveSettings(action,{size:Number(fields.get('size')),players:fields.getAll('players'),afterHand});
+    }
+  });
+  dialog.addEventListener('click',event=>{
+    const action=event.target.closest('[data-room-command]')?.dataset.roomCommand;
+    if(action==='removePassword')void saveSettings('roomPassword',{password:''});
+    if(action==='cancelSeats')void saveSettings(action,{});
+  });
+  dialog.showModal();
 }
 function chooseLobbyGame(key){
   game=key;
@@ -1686,7 +1957,7 @@ function renderChangeGame(focus='switch-game'){
 }
 function showChangeGame(){
   if(room.mode==='public'){showSessionRecap(true);return;}
-  if(!room.isHost){toast('Only the host can change the game.');return;}
+  if(!mayManageRoom()){toast('Only the host can change the game.');return;}
   const games=Object.keys(catalog).filter(key=>key!==room.game&&catalog[key].available!==false);
   if(!games.length){toast('No other games are available.');return;}
   const key=games[0],sizes=catalog[key].sizes;
@@ -1762,6 +2033,9 @@ app.addEventListener('keydown',event=>{
 });
 app.addEventListener('change',event=>{
   const el=event.target;
+  if(el.id==='table-music'&&(el.value==='off'||Object.hasOwn(tableTunes,el.value))){
+    void playTableMusic(el.value);return;
+  }
   if(el.id==='table-language'&&languagePicker){
     languagePicker.value=el.value;
     languagePicker.dispatchEvent(new Event('change'));
@@ -1813,6 +2087,10 @@ app.addEventListener('change',event=>{
 });
 app.addEventListener('input',event=>{
   const el=event.target;
+  if(el.id==='table-music-volume'){
+    musicVolume=Number(el.value)/100;
+    if(musicGain)musicGain.gain.value=musicVolume;
+  }
   if(el.id==='nickname')name=el.value;
   if(el.id==='bet-slider'||el.id==='bet-amount')syncBet(el.value,el.id==='bet-slider');
 });
@@ -1825,7 +2103,7 @@ app.addEventListener('submit',event=>{
       update(await api('pokerSettings',{settings}));toast('Settings saved. Blinds and timer apply next hand; starting chips apply next match.');
     }else if(event.target.id==='join-form'){
       const code=document.querySelector('#join-code').value.trim().toUpperCase();
-      await signGuest();update(await api('join',{code}));
+      await signGuest();await joinPrivate(code);
 
     }
   });
@@ -1870,11 +2148,29 @@ app.addEventListener('click',event=>{
     toggleTableFullscreen();return;
   }
   if(action==='changeGame'){showChangeGame();return;}
+  if(action==='roomSettings'){showRoomSettings();return;}
+  if(action==='avatar'){showAvatarPicker();return;}
+  if(action==='teamNames'){showTeamNames();return;}
   if(locked){
     if(el.matches('.playing-card'))toast(say('Sending your previous move…'));
     return;
   }
   if(action==='tableMotion'){toggleTableMotion();render();return;}
+  if(action==='turnChime'){
+    turnChime=!turnChime;localStorage.patteTurnChime=String(turnChime);
+    if(turnChime)playSound('turn');
+    render();return;
+  }
+  if(action==='suitStacks'){
+    suitStacksOn=!suitStacksOn;localStorage.patteSuitStacks=String(suitStacksOn);
+    render();return;
+  }
+  if(action==='stackSuit'){
+    const suit=el.dataset.suit;
+    if(stackedSuits.has(suit))stackedSuits.delete(suit);
+    else stackedSuits.add(suit);
+    render();return;
+  }
   if(action==='leave'||action==='sessionRecap'){showSessionRecap(action==='leave');return;}
   if(verandaPrototype&&handleVerandaAction(el.dataset.move==='verandaPracticeMove'?'verandaPracticeMove':action,el))return;
   if(action==='deck'){
@@ -1969,7 +2265,8 @@ app.addEventListener('click',event=>{
       await signGuest();out=await api('solo',{game:selectedGame,size:seats,difficulty:preferredBotLevel,multi});
     }else if(['solo','create','queue','invite'].includes(action)){
       await signGuest();
-      out=action==='invite'?await api('join',{code:invite}):action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true});
+      if(action==='invite'){await joinPrivate(invite);return;}
+      out=action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true});
     }else if(action==='addBot'){
       out=await api('addBot',{difficulty:preferredBotLevel});
     }else if(action==='resume'){
@@ -2034,8 +2331,9 @@ setInterval(async()=>{
 },420);
 async function boot(){
   try{
-    const [definitions, groups]=await Promise.all([request('/api/catalog','get'),import('/rummy-group.mjs')]);
+    const [definitions, groups, avatars]=await Promise.all([request('/api/catalog','get'),import('/rummy-group.mjs'),import('/characters.mjs')]);
     catalog=definitions;
+    characters=avatars.characters;
     if(signedPlayer){
       const last=localStorage.getItem('patte-ranked-game');
       if(Object.hasOwn(catalog,last)&&catalog[last].available!==false){game=last;size=catalog[last].sizes[0];}
