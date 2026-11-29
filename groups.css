@@ -38,6 +38,9 @@
 .group-stats :is(td,th) { text-align: start; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .group-directory, .group-member-settings, .group-results { padding: 0; margin: 0; list-style: none; }
 .group-directory li, .group-member-settings li, .group-results li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; flex-wrap: wrap; }
+.group-invite { display: grid; gap: 10px; }
+.group-invite > p { margin: 0; }
+.group-invite-url { inline-size: 100%; min-inline-size: 0; }
 .group-results li + li, .group-member-settings li + li { border-top: 1px solid var(--line); }
 .group-result-link { border: 0; background: transparent; color: inherit; font: inherit; text-align: start; padding: 3px; cursor: pointer; display: grid; gap: 3px; }
 .group-result-link:hover strong { text-decoration: underline; }
