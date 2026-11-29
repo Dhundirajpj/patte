@@ -1,7 +1,8 @@
 const groupPage=location.pathname==='/groups';
 const groupQuery=groupPage?new URLSearchParams(location.search):null;
 let groupId=groupQuery?.get('id')??'';
-let groupInvite=groupPage?new URLSearchParams(location.hash.slice(1)).get('invite'):null;
+const inviteFromHash=()=>new URLSearchParams(location.hash.slice(1)).get('invite');
+let groupInvite=groupPage?inviteFromHash():null;
 let groupData=null, groupEntrance=null, groupList=null, groupError='';
 let groupHistory=[], groupHistoryNext=null, groupHistoryLoaded=false, groupFilter='human', groupGame='all';
 let groupChecking=false, groupHistoryCount=-1, groupViewVersion=0;
@@ -55,7 +56,8 @@ function renderGroupEntrance(){
     (entry?.name?h(entry.name):ui('Group lobby'))+'</h1></header>'+groupStatus()+
     (entry?'<div class="group-columns">'+(entry.invited?groupCard('Join this group','<form data-group-form="join" class="group-form">'+
       groupProfileFields(publicName||name,preferredAvatar)+groupSubmit('Join group')+'</form>'):
-      groupCard('Join this group','<p>'+ui('Ask the host for a current group invite.')+'</p>'))+
+      groupCard('Join this group','<p>'+ui(groupInvite?'This invite is no longer valid.':'This link is for existing members.')+'</p>'+
+        '<p>'+ui('Joining for the first time? Ask the host to send you an invite link.')+'</p>'))+
     groupCard('Rejoin as an existing member','<form data-group-form="rejoin" class="group-form"><label class="field">'+ui('Personal rejoin code')+
       '<input name="code" maxlength="25" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>'+
       groupSubmit('Rejoin group')+'</form>')+'</div>':'')+'</div>';
@@ -158,7 +160,8 @@ function renderGroupLobby(){
   if(groupData.milestones.bavani)milestones.push(say('First Bavani'));
   return '<div class="group-shell"><header class="group-banner"><div><a href="/groups">'+ui('Groups')+'</a><div class="group-title"><h1>'+h(groupData.name)+'</h1>'+
     (groupManager()?button('Edit group name','groupRename','quiet'):'')+'</div></div>'+
-    '<div class="actions">'+button('Edit my profile','groupProfile','quiet')+button('Copy group link','groupCopyLink','quiet')+
+    '<div class="actions">'+(groupManager()?button('Invite friends','groupInviteFriends','primary'):'')+
+    button('Edit my profile','groupProfile','quiet')+button('Copy member link','groupCopyLink','quiet')+
     (groupManager()?button('Group settings','groupSettings','quiet'):'')+
     musicDock()+'</div></header>'+groupStatus()+
     '<div class="group-columns">'+groupTableCard()+groupCard('Group overview','<div class="group-totals"><div><b>'+
@@ -186,8 +189,9 @@ function updateGroup(out,{paint=true}={}){
   }else if(paint&&!room)render();
 }
 async function refreshGroup(paint=true){
-  const out=groupId?await groupRequest('get',{invite:groupInvite}):await groupRequest('list',{known:knownGroupIds()});
-  updateGroup(out,{paint});
+  const id=groupId, invite=groupInvite;
+  const out=id?await groupRequest('get',{invite}):await groupRequest('list',{known:knownGroupIds()});
+  if(id===groupId&&invite===groupInvite)updateGroup(out,{paint});
 }
 async function loadGroupHistory(older=false){
   const revision=++groupViewVersion, completed=groupData.completed;
@@ -272,10 +276,14 @@ function groupInviteURL(){
   url.hash='invite='+groupData.invite;
   return url.href;
 }
-function showGroupSettings(){
+function showGroupSettings(inviteOnly=false){
   const owner=groupData.member.role==='owner';
-  const dialog=roomDialog('Group settings','<div class="actions">'+button('Copy group invite','groupCopyInvite','primary')+button('Replace invite link','groupRotate')+'</div>'+
-    (owner?'<ul class="group-member-settings">'+groupData.members.filter(member=>member.id!==groupData.member.id).map(member=>
+  const invite='<div class="group-invite"><p>'+ui('Send this link to friends so they can join without signing in.')+'</p>'+
+    '<label class="field">'+ui('Invite link')+'<input class="group-invite-url" type="url" value="'+h(groupInviteURL())+'" readonly></label>'+
+    '<div class="actions">'+button('Copy group invite','groupCopyInvite','primary')+
+    (inviteOnly?'':button('Replace invite link','groupRotate'))+'</div><p class="group-message group-copy-feedback" role="status"></p></div>';
+  const dialog=roomDialog(inviteOnly?'Invite friends':'Group settings',invite+
+    (owner&&!inviteOnly?'<ul class="group-member-settings">'+groupData.members.filter(member=>member.id!==groupData.member.id).map(member=>
       '<li><strong>'+h(member.name)+'</strong><div class="actions">'+button(member.role==='cohost'?'Remove co-host':'Make co-host','groupCohost','',
         'data-member="'+member.id+'" data-enabled="'+(member.role!=='cohost')+'"')+
         (member.guest?button('Issue reset code','groupReset','quiet','data-member="'+member.id+'"'):'')+'</div></li>').join('')+'</ul>':''));
@@ -284,8 +292,12 @@ function showGroupSettings(){
     if(!el)return;
     void groupOperate(async()=>{
       if(el.dataset.action==='groupCopyInvite'){
-        try{await navigator.clipboard.writeText(groupInviteURL());dialog.querySelector('.change-error').textContent=say('Copied.');}
-        catch{dialog.querySelector('.change-error').textContent=groupInviteURL();}
+        const url=dialog.querySelector('.group-invite-url'), feedback=dialog.querySelector('.group-copy-feedback');
+        try{await navigator.clipboard.writeText(url.value);feedback.textContent=say('Invite link copied.');}
+        catch{
+          url.focus();url.select();
+          feedback.textContent=say('Copy the full link from the field above.');
+        }
         return;
       }
       if(el.dataset.action==='groupRotate'){
@@ -324,6 +336,7 @@ function showGroupResult(match){
 }
 function handleGroupAction(action,el){
   if(!groupPage||!action.startsWith('group'))return false;
+  if(action==='groupInviteFriends'){showGroupSettings(true);return true;}
   if(action==='groupSettings'){showGroupSettings();return true;}
   if(action==='groupRename'){showGroupRename();return true;}
   if(action==='groupProfile'){
@@ -334,7 +347,7 @@ function handleGroupAction(action,el){
     else if(action==='groupSwitch')await enterGroupTable(groupData.table.code,true,showChangeGame);
     else if(action==='groupCopyLink'){
       const url=new URL(groupPath(groupId),location.origin).href;
-      try{await navigator.clipboard.writeText(url);groupOutput('Copied.');}
+      try{await navigator.clipboard.writeText(url);groupOutput('Member link copied. Use it to return to the group.');}
       catch{groupOutput(url);}
     }
     else if(action==='groupReplay'){
@@ -379,6 +392,12 @@ async function bootGroups(){
     }
   }catch(error){groupError=say(error.message);render();}
 }
+if(groupPage)window.addEventListener('hashchange',()=>{
+  const invite=inviteFromHash();
+  if(!groupId||groupData||invite===groupInvite)return;
+  groupInvite=invite;
+  return refreshGroup().catch(error=>groupOutput(error.message,true));
+});
 if(groupPage)setInterval(async()=>{
   if(!groupData||room||groupChecking||locked||document.hidden||document.activeElement?.closest('#group-setup'))return;
   groupChecking=true;
