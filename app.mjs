@@ -261,7 +261,8 @@ function checkGame(game,size){
 function makeRoom(game,size,seats,mode){
   let code;
   do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
-  const room={code,game,size,seats,mode,matches:{},waiting:[],owner:seats[0]?.id,lobby:true,updated:Date.now(),nextBot:0};
+  const createdAt=Date.now();
+  const room={code,game,size,seats,mode,matches:{},waiting:[],owner:seats[0]?.id,lobby:true,createdAt,updated:createdAt,nextBot:0};
   rooms.set(code,room);
   return room;
 }
@@ -320,14 +321,21 @@ function queueGroupResult(room,game){
   if(groupResults.has(id))return;
   const names=room.teamNames?.[game.key];
   const places=finishingGroups(game);
+  const session=room.groupSession??={id:randomUUID(),startedAt:room.createdAt??Date.now()};
+  const awards=[...new Set(game.history.map(row=>row.award).filter(Boolean))];
+  const mendhiAwards=awards.length&&game.key==='mendhi'?[0,1].map(team=>({
+    kot:game.history.filter(row=>row.award==='kot'&&row.winners[0]%2===team).length,
+    bavani:game.history.filter(row=>row.award==='bavani'&&row.winners[0]%2===team).length
+  })):null;
   const players=room.seats.map((seat,i)=>({member:groupMemberId(seat),name:seatName(seat,i),bot:Boolean(seat.bot),
     place:places.find(row=>row.seats.includes(i)).place,points:game.points[isTeam(game.key)?i%2:i],
-    ...(isTeam(game.key)?{team:i%2,teamName:names?.[i%2]??''}:{})}));
+    ...(isTeam(game.key)?{team:i%2,teamName:names?.[i%2]??''}:{}),
+    ...(mendhiAwards?{awards:mendhiAwards[i%2]}:{})}));
   const setup={game:game.key,size:room.size,multi:Boolean(game.config.multi),autoFill:autoFill(room),
     difficulty:room.botDifficulty??'medium',rules:Object.fromEntries(Object.keys(catalog[game.key].fields).map(key=>[key,game.config[key]]))};
-  groupResults.set(id,{group:room.groupId,result:{id,game:game.key,at:Date.now(),setup,players,
+  groupResults.set(id,{group:room.groupId,result:{id,game:game.key,at:Date.now(),session,setup,players,
     assisted:Boolean(game.groupAssisted||room.seats.some(p=>p.bot)),draw:places.filter(row=>row.place===1).length>1,
-    awards:[...new Set(game.history.map(row=>row.award).filter(Boolean))],
+    awards,
     roundCount:game.history.length,
     rounds:game.history.slice(-500).map(({delta,winners,notice=''})=>({delta,winners,notice}))}});
 }
