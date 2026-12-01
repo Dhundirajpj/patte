@@ -55,6 +55,24 @@ export function localGroupStore(file){
 }
 
 const publicStats=member=>member.stats??{};
+function countSession(member,result,track){
+  if(!result.session?.id)return;
+  const participation=member.sessions??={};
+  for(const scope of ['all',result.game]){
+    const counts=participation[scope]??={};
+    for(const key of ['all',track]){
+      const counter=counts[key]??={count:0,last:null};
+      if(counter.last===result.session.id)continue;
+      counter.last=result.session.id;
+      counter.count++;
+    }
+  }
+}
+function sessionTotals(member){
+  return Object.fromEntries(Object.entries(member.sessions??{}).map(([scope,tracks])=>[
+    scope,Object.fromEntries(Object.entries(tracks).map(([track,counter])=>[track,counter.count]))
+  ]));
+}
 function addResult(group,result){
   group.completed++;
   group.games[result.game]=(group.games[result.game]??0)+1;
@@ -64,12 +82,14 @@ function addResult(group,result){
     const member=group.members[player.member];
     if(!member)continue;
     const stats=(member.stats??={})[result.game]??={human:{},assisted:{}};
-    const bucket=result.assisted?stats.assisted:stats.human;
+    const track=result.assisted?'assisted':'human';
+    const bucket=stats[track];
     bucket.played=(bucket.played??0)+1;
     const outcome=player.place===1?(result.draw?'draws':'wins'):'losses';
     bucket[outcome]=(bucket[outcome]??0)+1;
     const places=bucket.places??={};
     places[player.place]=(places[player.place]??0)+1;
+    countSession(member,result,track);
   }
   return {...result,sequence:group.completed};
 }
@@ -136,7 +156,7 @@ export function createGroups({store,user,tableInfo,reserveTable,closeTable,renam
   function details(group,member){
     const role=roleFor(group,member);
     return {id:group.id,name:group.name,member:who(member,group),
-      members:Object.values(group.members).map(row=>({...who(row,group),stats:publicStats(row),guest:!row.uid})),
+      members:Object.values(group.members).map(row=>({...who(row,group),stats:publicStats(row),sessions:sessionTotals(row),guest:!row.uid})),
       completed:group.completed,games:group.games,milestones:group.milestones,table:tableInfo(group),
       lastSetup:group.lastSetup??null,invite:role==='member'?null:group.invite};
   }

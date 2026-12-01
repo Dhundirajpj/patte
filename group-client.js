@@ -5,6 +5,7 @@ const inviteFromHash=()=>new URLSearchParams(location.hash.slice(1)).get('invite
 let groupInvite=groupPage?inviteFromHash():null;
 let groupData=null, groupEntrance=null, groupList=null, groupError='';
 let groupHistory=[], groupHistoryNext=null, groupHistoryLoaded=false, groupFilter='human', groupGame='all';
+let groupPlayer='', groupRival='', groupSort='wins';
 let groupChecking=false, groupHistoryCount=-1, groupViewVersion=0;
 const groupPath=id=>'/groups?id='+encodeURIComponent(id);
 const groupRequest=(action,fields={})=>request('/api/groups',action,{id:groupId,...fields});
@@ -112,45 +113,175 @@ function renderGroupMembers(){
     (member.id===groupData.member.id?'<button class="group-edit-name" data-action="groupProfile">'+h(member.name)+'</button>':'<strong>'+h(member.name)+'</strong>')+
     '<small class="roster-role">'+t(groupRole(member.role))+'</small></li>').join('')+'</ul>';
 }
-const statKeys=['played','wins','losses','draws'];
-function groupStats(member){
-  const tally={played:0,wins:0,losses:0,draws:0,places:{}};
-  for(const [game,entry] of Object.entries(member.stats)){
-    if(groupGame!=='all'&&game!==groupGame)continue;
-    for(const bucket of groupFilter==='human'?[entry.human]:[entry.human,entry.assisted]){
-      for(const key of statKeys)tally[key]+=bucket?.[key]??0;
-      for(const [key,count] of Object.entries(bucket?.places??{}))tally.places[key]=(tally.places[key]??0)+count;
+const groupStatsColumns=['Player','Sessions tracked','Matches played','Wins','Draws','Losses','Win rate','First-place finishes','Avg. finish','Places'];
+const groupScoreKeys=['played','wins','draws','losses'];
+function groupStats(member,game=groupGame){
+  const tally={played:0,wins:0,draws:0,losses:0,places:{}};
+  for(const [key,entry] of Object.entries(member.stats)){
+    if(game!=='all'&&game!==key)continue;
+    for(const track of groupFilter==='all'?['human','assisted']:[groupFilter]){
+      const bucket=entry[track];
+      for(const field of groupScoreKeys)tally[field]+=bucket?.[field]??0;
+      for(const [place,count] of Object.entries(bucket?.places??{}))tally.places[place]=(tally.places[place]??0)+count;
     }
   }
-  return tally;
+  const sessions=member.sessions?.[game]?.[groupFilter]??0;
+  const rate=tally.played?tally.wins/tally.played:0;
+  const average=tally.played?Object.entries(tally.places).reduce((sum,[place,count])=>sum+Number(place)*count,0)/tally.played:0;
+  return {...tally,sessions,rate,average};
+}
+function groupStandingRows(){
+  return groupData.members.filter(member=>!groupPlayer||member.id===groupPlayer)
+    .map(member=>({...member,tally:groupStats(member)})).filter(row=>row.tally.played)
+    .sort((a,b)=>b.tally[groupSort]-a.tally[groupSort]||b.tally.rate-a.tally.rate||
+      b.tally.wins-a.tally.wins||a.name.localeCompare(b.name));
+}
+const groupFormat=(number,options)=>new Intl.NumberFormat(language,options).format(number);
+function groupStatValues(tally){
+  return [tally.sessions||'–',...groupScoreKeys.map(key=>tally[key]),groupFormat(tally.rate,{style:'percent',maximumFractionDigits:1}),
+    tally.places[1]??0,groupFormat(tally.average,{maximumFractionDigits:2}),
+    Object.entries(tally.places).map(([place,count])=>'#'+place+' × '+count).join(' · ')];
+}
+function groupSelect(id,label,options,value){
+  return '<label class="field">'+ui(label)+'<select id="'+id+'">'+options.map(([key,text])=>
+    '<option value="'+h(key)+'"'+(value===key?' selected':'')+'>'+h(text)+'</option>').join('')+'</select></label>';
+}
+const groupPlayerOptions=()=>groupData.members.map(member=>[member.id,member.name]);
+function renderGroupFilters(){
+  return '<div class="group-filters">'+
+    groupSelect('group-game-filter','Game',[['all',say('All games')],...Object.keys(groupData.games)
+      .map(key=>[key,say(catalog[key]?.name??key)])],groupGame)+
+    groupSelect('group-match-filter','Matches',[['human',say('Humans only')],['all',say('Include bot-assisted')],
+      ['assisted',say('Bot-assisted only')]],groupFilter)+
+    groupSelect('group-player-filter','Player',[['',say('All players')],...groupPlayerOptions()],groupPlayer)+
+    groupSelect('group-sort','Sort by',[['wins',say('Wins')],['rate',say('Win rate')],['played',say('Matches played')],
+      ['sessions',say('Sessions tracked')]],groupSort)+'</div>';
+}
+function groupGrid(label,columns,body){
+  return '<div class="group-stat-scroll" tabindex="0" role="region" aria-label="'+h(say(label))+'"><table class="group-stats"><thead><tr>'+
+    columns.map(column=>'<th scope="col">'+h(column)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+}
+function groupValueCells(values){
+  return values.map(value=>'<td>'+h(value)+'</td>').join('');
 }
 function renderStandings(){
-  const rows=groupData.members.map(member=>({...member,tally:groupStats(member)}))
-    .filter(row=>row.tally.played).sort((a,b)=>b.tally.wins-a.tally.wins||
-      b.tally.wins/b.tally.played-a.tally.wins/a.tally.played||a.name.localeCompare(b.name));
-  return '<div class="group-filters"><label class="field">'+ui('Game')+'<select id="group-game-filter">'+
-    [['all','All games'],...Object.keys(groupData.games).map(key=>[key,catalog[key]?.name??key])].map(([key,label])=>
-      '<option value="'+key+'"'+(groupGame===key?' selected':'')+'>'+t(label)+'</option>').join('')+
-    '</select></label><label class="field">'+ui('Matches')+'<select id="group-match-filter"><option value="human"'+
-    (groupFilter==='human'?' selected':'')+'>'+t('Humans only')+'</option><option value="all"'+
-    (groupFilter==='all'?' selected':'')+'>'+t('Include bot-assisted')+'</option></select></label></div>'+
-    (rows.length?'<div class="group-stat-scroll"><table class="group-stats"><thead><tr>'+
-      ['Player','Played','Wins','Losses','Draws','Win rate','Places'].map(label=>'<th scope="col">'+t(label)+'</th>').join('')+
-      '</tr></thead><tbody>'+rows.map(({name,avatar,tally})=>'<tr><th scope="row"><span aria-hidden="true">'+h(avatarIcon({name,avatar}))+
-      '</span> '+h(name)+'</th>'+statKeys.map(key=>'<td>'+tally[key]+'</td>').join('')+'<td>'+
-      Math.round(tally.wins/tally.played*100)+'%</td><td>'+Object.entries(tally.places).map(([p,count])=>'#'+p+' × '+count).join(' · ')+'</td></tr>').join('')+
-      '</tbody></table></div>':'<p>'+ui('No completed matches for these filters.')+'</p>');
+  const rows=groupStandingRows();
+  if(!rows.length){
+    // Reuse the all-time player totals, even when bot matches are older than the visible history page.
+    const hasBotMatches=groupData.members.some(member=>(!groupPlayer||member.id===groupPlayer)&&
+      Object.entries(member.stats).some(([key,entry])=>(groupGame==='all'||key===groupGame)&&entry.assisted?.played));
+    return '<p>'+ui('No completed matches for these filters.')+'</p>'+
+      (groupFilter==='human'&&hasBotMatches?button('Show bot-assisted results','groupShowBots','primary'):'');
+  }
+  return groupGrid('Overall standings',groupStatsColumns.map(say),rows.map(({id,name,avatar,tally})=>
+    '<tr><th scope="row"><button class="group-edit-name" data-action="groupSelectPlayer" data-member="'+h(id)+'">'+
+    '<span aria-hidden="true">'+h(avatarIcon({name,avatar}))+'</span> '+h(name)+'</button></th>'+
+    groupValueCells(groupStatValues(tally))+'</tr>').join(''))+
+    '<p class="group-score-note">'+ui('Earlier matches count in standings. Sessions are counted from when tracking began.')+'</p>'+
+    '<a class="button" download="patte-group-standings.csv" href="'+h(groupStandingsCSV(rows))+'">'+ui('Download standings CSV')+'</a>';
+}
+const groupMatchGame=match=>groupGame==='all'||match.game===groupGame;
+const groupMatchTrack=match=>groupFilter==='all'||match.assisted===(groupFilter==='assisted');
+const groupMatchScope=match=>groupMatchGame(match)&&groupMatchTrack(match);
+const groupPlayerLabel=player=>groupData.members.find(member=>member.id===player.member)?.name??player.name;
+const groupOutcome=(player,match)=>player.place!==1?'Loss':match.draw?'Draw':'Win';
+const groupDate=at=>new Intl.DateTimeFormat(language,{dateStyle:'medium'}).format(at);
+const groupSessionDate=at=>new Intl.DateTimeFormat(language,{dateStyle:'medium',timeStyle:'short'}).format(at);
+const groupScoreLabel=game=>({poker:'Chips',badaam:'Lost lives',rummy:'Penalty points',gulam:'Penalty points',
+  ladis:'Clearances',bluff:'Hands won',bhikar:'Hands won'})[game]??'Points';
+function groupPlayerAwards(player){
+  if(!player.awards)return '';
+  const {kot,bavani}=player.awards;
+  return [kot&&tr('Kot × {0}',kot),bavani&&tr('Bavani × {0}',bavani)].filter(Boolean).join(' · ');
+}
+function renderPlayerSummary(){
+  const member=groupData.members.find(row=>row.id===groupPlayer);
+  if(!member)return '';
+  const matches=groupHistory.filter(groupMatchScope).flatMap(match=>{
+    const player=match.players.find(row=>row.member===member.id);
+    return player?[{match,player}]:[];
+  });
+  const recent=matches.slice(0,5).map(({match,player})=>groupOutcome(player,match));
+  const streak=matches.findIndex(({match,player})=>groupOutcome(player,match)!==recent[0]);
+  const streakSize=streak===-1?matches.length:streak;
+  const games=Object.keys(member.stats).filter(game=>groupMatchGame({game}))
+    .map(game=>[game,groupStats(member,game)]).filter(([,tally])=>tally.played);
+  const penalties=['badaam','rummy','gulam'].includes(groupGame);
+  const score=matches.reduce((best,{player})=>penalties?Math.min(best,player.points):Math.max(best,player.points),
+    penalties?Infinity:-Infinity);
+  const awards=matches.map(({player})=>groupPlayerAwards(player)).filter(Boolean);
+  const gameNotes=groupGame!=='all'&&matches.length?'<p>'+h(tr('Best final score shown: {0}',groupFormat(score)+' '+say(groupScoreLabel(groupGame))))+
+    (awards.length?' · '+h(tr('{0} matches shown with a Kot or Bavani',awards.length)):'')+'</p>':'';
+  let comparison='';
+  if(groupRival){
+    const counts={ahead:0,level:0,behind:0};
+    for(const {match,player} of matches){
+      const other=match.players.find(row=>row.member===groupRival);
+      if(!other||(player.team!==undefined&&player.team===other.team))continue;
+      counts[player.place<other.place?'ahead':player.place>other.place?'behind':'level']++;
+    }
+    comparison='<p>'+h(tr('Finished ahead {0} · Tied {1} · Finished behind {2}',counts.ahead,counts.level,counts.behind))+'</p>';
+  }
+  return '<section class="group-player-summary"><h3>'+h(tr('{0} by game',member.name))+'</h3>'+
+    (games.length?groupGrid('Player stats by game',[say('Game'),...groupStatsColumns.slice(1).map(say)],games.map(([game,tally])=>
+      '<tr><th scope="row">'+groupGameName(game)+'</th>'+groupValueCells(groupStatValues(tally))+'</tr>').join('')):'')+
+    gameNotes+
+    '<div class="group-score-tools"><div><h4>'+ui('Recent form')+'</h4>'+
+    (recent.length?'<p class="group-form-chips">'+recent.map(outcome=>'<span class="group-outcome group-'+outcome.toLowerCase()+'">'+
+      ui(outcome)+'</span>').join(' ')+'</p><p>'+h(tr('Current streak: {0} × {1}',streakSize+(streak===-1&&groupHistoryNext?'+':''),say(recent[0])))+'</p>':
+      '<p>'+ui('No matching results shown.')+'</p>')+
+    '<small>'+ui('Newest first, based on matches loaded below.')+'</small></div><div><h4>'+ui('Head to head')+'</h4>'+
+    groupSelect('group-rival','Compare with',[['',say('Choose a player')],...groupPlayerOptions().filter(([id])=>id!==member.id)],groupRival)+
+    comparison+'<small>'+ui('Uses loaded matches where you played on opposing sides.')+'</small></div></div></section>';
+}
+function groupMatchCell(player,match){
+  if(!player)return '<td>–</td>';
+  const outcome=groupOutcome(player,match), awards=groupPlayerAwards(player);
+  return '<td><strong class="group-outcome group-'+outcome.toLowerCase()+'">'+ui(outcome)+' · #'+player.place+'</strong>'+
+    '<small>'+h(groupFormat(player.points)+' '+say(groupScoreLabel(match.game)))+'</small>'+
+    (player.teamName?'<small>'+h(player.teamName)+'</small>':'')+(awards?'<small>'+h(awards)+'</small>':'')+'</td>';
+}
+function renderSessionMatches(session,matches){
+  const ids=new Set(matches.flatMap(match=>match.players.map(player=>player.member)));
+  const members=groupData.members.filter(member=>ids.has(member.id));
+  return '<section class="group-session"><h3>'+h(session?groupSessionDate(session.startedAt):say('Earlier matches'))+'</h3>'+
+    groupGrid('Match scorecard',[say('Match'),...members.map(member=>member.name)],matches.map(match=>{
+      const playersById=new Map(match.players.map(player=>[player.member,player]));
+      const variant=match.game==='zhabbu'?(match.setup?.multi?'Gadderi Zhabbu (Group)':'Single Zhabbu'):'';
+      return '<tr><th scope="row"><button class="group-result-link" data-action="groupResult" data-match="'+h(match.id)+'"><strong>'+
+        groupGameName(match.game)+'</strong><small>'+h([groupDate(match.at),say(match.assisted?'Bot-assisted':'Humans only'),
+          variant&&say(variant)].filter(Boolean).join(' · '))+'</small></button></th>'+
+        members.map(member=>groupMatchCell(playersById.get(member.id),match)).join('')+'</tr>';
+    }).join(''))+'</section>';
 }
 function renderGroupHistory(){
-  return (groupHistory.length?'<ul class="group-results">'+groupHistory.map(result=>{
-    const winners=result.players.filter(row=>row.place===1);
-    const names=[...new Set(winners.map(row=>row.teamName||row.name))].join(' · ');
-    return '<li><button class="group-result-link" data-action="groupResult" data-match="'+h(result.id)+'"><strong>'+groupGameName(result.game)+
-      '</strong><span>'+h(result.draw?say('Draw'):names)+'</span></button>'+
-      '<small>'+new Intl.DateTimeFormat(language,{dateStyle:'medium'}).format(result.at)+' · '+
-      t(result.assisted?'Bot-assisted':'Humans only')+'</small></li>';
-  }).join('')+'</ul>':'<p>'+ui(groupHistoryLoaded?'No completed matches yet.':'Loading results…')+'</p>')+
+  const sessions=new Map();
+  for(const match of groupHistory){
+    if(!groupMatchScope(match)||groupPlayer&&!match.players.some(player=>player.member===groupPlayer))continue;
+    const key=match.session?.id??'earlier';
+    if(!sessions.has(key))sessions.set(key,[]);
+    sessions.get(key).push(match);
+  }
+  return (sessions.size?[...sessions.values()].map(matches=>renderSessionMatches(matches[0].session,matches)).join(''):
+    '<p>'+ui(groupHistoryLoaded?'No matching results shown.':'Loading results…')+'</p>')+
     (groupHistoryNext?button('Load older matches','groupMore'):'');
+}
+function paintGroupScores(){
+  for(const [id,content] of [['group-filters',renderGroupFilters],['group-standings',renderStandings],
+    ['group-player-stats',renderPlayerSummary],['group-history',renderGroupHistory]]){
+    const element=document.getElementById(id);
+    if(element)element.innerHTML=content();
+  }
+}
+function groupStandingsCSV(rows){
+  // Preserve player names as text when the CSV is opened in a spreadsheet.
+  const cell=value=>{
+    const text=String(value);
+    return '"'+(/^[\s]*[=+@-]/.test(text)?"'"+text:text).replaceAll('"','""')+'"';
+  };
+  const records=rows.map(({name,tally})=>[name,...groupStatValues(tally)]);
+  const csv=[groupStatsColumns.map(say),...records].map(row=>row.map(cell).join(',')).join('\r\n');
+  return 'data:text/csv;charset=utf-8,'+encodeURIComponent('\uFEFF'+csv);
 }
 function renderGroupLobby(){
   const member=groupData.member,mostPlayed=Object.entries(groupData.games).sort((a,b)=>b[1]-a[1])[0];
@@ -169,7 +300,8 @@ function renderGroupLobby(){
     '</b><span>'+t('Most-played game')+'</span></div></div>'+
     (milestones.length?'<p class="group-milestones">'+milestones.map(h).join(' · ')+'</p>':'')+
     '<h3>'+ui('Members')+'</h3>'+renderGroupMembers())+'</div>'+
-    groupCard('Group Scorebook','<div id="group-standings">'+renderStandings()+'</div>')+
+    groupCard('Group Scorebook','<div id="group-filters">'+renderGroupFilters()+'</div><div id="group-standings">'+
+    renderStandings()+'</div><div id="group-player-stats">'+renderPlayerSummary()+'</div>')+
     groupCard('Match history','<div id="group-history">'+renderGroupHistory()+'</div>')+'</div>';
 }
 function renderGroups(){
@@ -200,8 +332,10 @@ async function loadGroupHistory(older=false){
     if(revision!==groupViewVersion)return;
     groupHistory=older?[...groupHistory,...out.history]:out.history;
     groupHistoryNext=out.next;groupHistoryLoaded=true;groupHistoryCount=completed;
-    const element=document.getElementById('group-history');
-    if(element)element.innerHTML=renderGroupHistory();
+    // Keep the filter controls mounted as results arrive.
+    const history=document.getElementById('group-history'), player=document.getElementById('group-player-stats');
+    if(history)history.innerHTML=renderGroupHistory();
+    if(player)player.innerHTML=renderPlayerSummary();
   }catch(error){groupOutput(error.message,true);}
 }
 async function enterGroupTable(code,watch=false,onJoin){
@@ -321,17 +455,21 @@ function showGroupRename(){
   dialog.showModal();
 }
 function showGroupResult(match){
-  const names=match.players.map(row=>{
-    const person=groupData.members.find(member=>member.id===row.member);
-    return person?.name??row.name;
-  });
+  const names=match.players.map(groupPlayerLabel);
   const rounds=match.rounds??[];
+  const roundLabels=match.players[0]?.team===undefined?names:[0,1].map(team=>
+    match.players.find(row=>row.team===team)?.teamName||tr('Team {0}',team+1));
+  const summary=match.players.map((row,i)=>({...row,name:names[i]})).sort((a,b)=>a.place-b.place);
   const dialog=roomDialog(catalog[match.game]?.name??match.game,
     '<p>'+t(match.assisted?'Bot-assisted':'Humans only')+(match.draw?' · '+t('Draw'):'')+'</p>'+
-    '<ol class="group-match-places">'+match.players.map((row,i)=>({...row,name:names[i]})).sort((a,b)=>a.place-b.place).map(row=>
-      '<li><strong>#'+row.place+' '+h(row.name)+'</strong>'+ (row.teamName?' · '+h(row.teamName):'')+' · '+row.points+'</li>').join('')+'</ol>'+
-    (rounds.length?'<details><summary>'+ui('Round scores')+'</summary><ol class="group-rounds" start="'+Math.max(1,(match.roundCount??rounds.length)-rounds.length+1)+'">'+rounds.map(row=>
-      '<li>'+h(row.delta.join(' / '))+(row.notice?' · '+h(row.notice):'')+'</li>').join('')+'</ol></details>':''));
+    groupGrid('Match scorecard',[say('Player'),say('Result'),say(groupScoreLabel(match.game))],summary.map(row=>
+      '<tr><th scope="row">'+h(row.name)+(row.bot?' · '+t('Bot'):'')+'</th>'+groupValueCells([
+        say(groupOutcome(row,match))+' · #'+row.place+(row.teamName?' · '+row.teamName:''),
+        groupFormat(row.points)+(groupPlayerAwards(row)?' · '+groupPlayerAwards(row):'')])+'</tr>').join(''))+
+    (rounds.length?'<details class="group-round-details"><summary>'+ui('Round scores')+'</summary>'+
+      groupGrid('Round scores',[say('Round'),...roundLabels,say('Notes')],rounds.map((row,i)=>
+        '<tr><th scope="row">'+((match.roundCount??rounds.length)-rounds.length+i+1)+'</th>'+
+        groupValueCells([...row.delta,row.notice?say(row.notice):''])+'</tr>').join(''))+'</details>':''));
   dialog.showModal();
 }
 function handleGroupAction(action,el){
@@ -356,8 +494,14 @@ function handleGroupAction(action,el){
     }else if(action==='groupClose'){
       if(confirm(say('Close this table? Any unfinished match will be discarded.')))
         updateGroup(await groupRequest('close',{table:groupData.table.code}));
-    }else if(action==='groupMore')await loadGroupHistory(true);
-    else if(action==='groupResult')showGroupResult((await groupRequest('result',{match:el.dataset.match})).match);
+    }else if(action==='groupMore'){
+      await loadGroupHistory(true);
+      (app.querySelector('[data-action="groupMore"]')??app.querySelector('#group-history .group-stat-scroll:last-of-type'))?.focus();
+    }else if(action==='groupShowBots'){
+      groupFilter='all';paintGroupScores();document.getElementById('group-match-filter')?.focus();
+    }else if(action==='groupSelectPlayer'){
+      groupPlayer=el.dataset.member;groupRival='';paintGroupScores();document.getElementById('group-player-filter')?.focus();
+    }else if(action==='groupResult')showGroupResult((await groupRequest('result',{match:el.dataset.match})).match);
     else if(action==='groupBack')returnToGroup();
   });
   return true;
@@ -372,10 +516,13 @@ function returnToGroup(){
 function groupChange(el){
   if(el.id==='group-start-game'){
     document.getElementById('group-start-fields').innerHTML=groupSetupFields(el.value);
-  }else if(el.id==='group-game-filter'||el.id==='group-match-filter'){
+  }else if(['group-game-filter','group-match-filter','group-player-filter','group-sort','group-rival'].includes(el.id)){
     if(el.id==='group-game-filter')groupGame=el.value;
-    else groupFilter=el.value;
-    document.getElementById('group-standings').innerHTML=renderStandings();
+    if(el.id==='group-match-filter')groupFilter=el.value;
+    if(el.id==='group-player-filter'){groupPlayer=el.value;groupRival='';}
+    if(el.id==='group-sort')groupSort=el.value;
+    if(el.id==='group-rival')groupRival=el.value;
+    paintGroupScores();
     document.getElementById(el.id)?.focus();
   }else return false;
   return true;
