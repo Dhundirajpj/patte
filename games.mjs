@@ -115,6 +115,7 @@ export function newGame(key,n,config,previous) {
       if(total(g.hands.map(h=>h.length))===1) finish(g,[],g.turn,'Unmatched Jack');
     }
   }
+  if(key==='badaam')scheduleBadaamTurn(g,Date.now());
   return g.tableDeal?g:openingDeal(g);
 }
 function finish(g,winners,loser=null,notice='',delta=null) {
@@ -426,7 +427,12 @@ export function options(g,seat) {
   if(g.phase==='draw') return {draw:g.discard.length?['stock','open']:['stock'],drop:true};
   return {discard:hand.filter(c=>c!==g.taken),show:hand.filter(c=>c!==g.taken)};
 }
-const badaamPassDelay=3000;
+const badaamTurnDelay=3000;
+function scheduleBadaamTurn(g,now,legal=options(g,g.turn)){
+  if(legal.pass)g.passAt??=now+badaamTurnDelay;
+  if(legal.play?.length===1)g.playAt??=now+badaamTurnDelay;
+}
+export const badaamTurnId=g=>g.tableDeal?.id+':'+(g.moves??0);
 export function move(g,seat,action,value,now=Date.now()) {
   if(g.key==='poker')return pokerMove(g,seat,action,value);
   if(g.key==='sixSafe')return sixMove(g,seat,action,value);
@@ -456,13 +462,15 @@ export function move(g,seat,action,value,now=Date.now()) {
   }else if(tricks.has(g.key)) playTrick(g,value);
   else if(g.key==='badaam'){
     delete g.passAt;
+    delete g.playAt;
+    g.moves=(g.moves??0)+1;
     g.recentPlays=[...(g.recentPlays??[]),{seat,card:action==='play'?value:null}].slice(-6);
     if(action==='play'){
       g.hands[seat].splice(g.hands[seat].indexOf(value),1);g.layout.push(value);
       if(!g.hands[seat].length){finish(g,[seat],null,'Hand emptied',g.hands.map(h=>total(h.map(rank))));return;}
     }
     g.turn=step(g,seat);
-    if(options(g,g.turn).pass)g.passAt=now+badaamPassDelay;
+    scheduleBadaamTurn(g,now);
   }else if(g.key==='bluff'){
     if(action==='challenge') bluffResolve(g,seat);
     else if(action==='pass'){
@@ -483,23 +491,42 @@ export function move(g,seat,action,value,now=Date.now()) {
   }else rummyPlay(g,action,value);
 }
 const availableSeats = available;
-export function tick(g,now=Date.now()){
+export function tick(g,now=Date.now(),autoPlay=true){
   if(g?.key==='poker')return pokerTick(g,now);
-  if(g?.key==='badaam'&&options(g,g.turn).pass){
-    g.passAt??=now+badaamPassDelay;
-    if(now>=g.passAt){move(g,g.turn,'pass',undefined,now);return true;}
+  if(g?.key==='badaam'){
+    const legal=options(g,g.turn);
+    scheduleBadaamTurn(g,now,legal);
+    if(legal.pass&&now>=g.passAt){move(g,g.turn,'pass',undefined,now);return true;}
+    if(autoPlay&&legal.play?.length===1&&now>=g.playAt){move(g,g.turn,'play',legal.play[0],now);return true;}
   }
   if(g?.phase==='challenge'&&now>=g.deadline){bluffResolve(g);return true;}
   return false;
 }
+function matchTarget({key,config,initial}){
+  const {goal,hands}=config;
+  if(key==='poker')return hands?
+    {label:hands===1?'Most chips after {0} hand':'Most chips after {0} hands',value:hands}:
+    {label:'Win all {0} chips',value:total(initial)};
+  if(key==='badaam')return {label:'{0} lost lives limit · lowest wins',value:goal};
+  if(key==='rummy'||key==='gulam')return {
+    label:hands===1?'Lowest total after {0} hand':'Lowest total after {0} hands',value:hands
+  };
+  if(key==='zhabbu')return {label:'Highest total after {0} rounds',value:zhabbuRounds};
+  if(key==='mendhi')return {label:'Lead with {0}+ team points',value:goal};
+  if(key==='ladis')return {label:goal===1?'{0} clearance to win':'{0} clearances to win',value:goal};
+  if(key==='bluff'||key==='bhikar')return {label:goal===1?'{0} hand win needed':'{0} hand wins needed',value:goal};
+  return {label:goal===1?'{0} point to win':'{0} points to win',value:goal};
+}
 export function gameView(g,seat){
-  if(g.key==='poker')return {...pokerView(g,seat),tableDeal:g.tableDeal};
-  if(g.key==='sixSafe')return {...sixView(g,seat),tableDeal:g.tableDeal};
+  const target=matchTarget(g);
+  if(g.key==='poker')return {...pokerView(g,seat),tableDeal:g.tableDeal,target};
+  if(g.key==='sixSafe')return {...sixView(g,seat),tableDeal:g.tableDeal,target};
   const {key,phase,turn,dealer,points,matchWinners,handWinners,loser,notice,config}=g;
   const history=key==='badaam'?g.history.map(({leftoverRanks,...entry})=>
     leftoverRanks?{...entry,yourRanks:leftoverRanks[seat]}:entry):g.history;
-  return {key,phase,turn,dealer,points,matchWinners,handWinners,history,loser,notice,help:config.help,tableDeal:g.tableDeal,
-    ...(key==='badaam'?{recentPlays:g.recentPlays??[],passAt:g.passAt}:{}),
+  return {key,phase,turn,dealer,points,matchWinners,handWinners,history,loser,notice,help:config.help,tableDeal:g.tableDeal,target,
+    ...(key==='badaam'?{recentPlays:g.recentPlays??[],passAt:g.passAt,
+      ...(turn===seat&&phase==='play'?{playAt:g.playAt,turnId:badaamTurnId(g)}:{})}:{}),
     ...(key==='zhabbu'?{roundLimit:zhabbuRounds}:{}),
     ...(key==='mendhi'?{maxTricks:g.maxTricks??13,achievements:mendhiAchievements(history)}:{}),
     hand:key==='bhikar'?[]:g.hands[seat],counts:g.hands.map(h=>h.length),layout:g.layout,
@@ -513,7 +540,7 @@ export function gameView(g,seat){
 }
 export function spectatorView(g){
   const {key,phase,turn,points,tens,won,matchWinners,handWinners}=g;
-  const view={phase,turn,points,matchWinners,handWinners,round:g.history.length+(phase==='result'?0:1),
+  const view={phase,turn,points,matchWinners,handWinners,round:g.history.length+(phase==='result'?0:1),target:matchTarget(g),
     counts:g.hands?.map((hand,i)=>key==='poker'&&g.folded[i]?0:hand.length)};
   if(key==='poker')return {...view,board:g.board,pot:total(g.contributed)};
   if(key==='sixSafe')return {...view,lines:g.lines};

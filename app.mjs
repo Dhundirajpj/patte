@@ -6,7 +6,7 @@ import {promisify} from 'node:util';
 import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {catalog,defaults,isTeam,newGame,gameView,spectatorView,botMove,move,tick} from './games.mjs';
+import {catalog,defaults,isTeam,newGame,gameView,spectatorView,botMove,move,tick,badaamTurnId} from './games.mjs';
 import {settlePokerSession} from './poker-session.mjs';
 import {createRanked} from './ranked.mjs';
 import {firebaseConfiguration,firestore,verifyFirebaseToken} from './ranked-store.mjs';
@@ -185,6 +185,15 @@ function applyMove(room,game,seat,action,value) {
 function applyBotMove(room,game,seat,action){
   if(room.groupId)game.groupAssisted=true;
   return applyMove(room,game,seat,...action);
+}
+function tickRoom(room,game,now=Date.now()){
+  const cards=game.key==='badaam'?game.layout.length:null;
+  const advanced=trackResult(room,game,()=>{
+    if(room.groupId&&game.key==='poker'&&game.phase!=='result'&&now>=game.deadline)game.groupAssisted=true;
+    return tick(game,now,cards===null||!actingBot(room.seats[game.turn],now));
+  });
+  if(cards!==null&&game.layout.length>cards)game.cardSerial=(game.cardSerial??0)+1;
+  return advanced;
 }
 
 const awayAfter=20000;
@@ -373,6 +382,30 @@ function makeRankedTable(game,track,entries,level){
 function actingBot(seat,now=Date.now()){
   return seat.bot||now-(seat.seen||0)>=awayAfter;
 }
+const groupOfflineAfter=15000;
+const groupPresence=new WeakMap();
+const groupSeatOffline=(seat,now)=>!seat.bot&&!seat.left&&now-(seat.seen||0)>=groupOfflineAfter;
+function updateGroupPresence(room,now){
+  if(!room.groupId)return;
+  const state=groupPresence.get(room)??{offline:new Set(),events:[]};
+  groupPresence.set(room,state);
+  const offline=new Set();
+  for(const seat of people(room)){
+    if(!groupSeatOffline(seat,now))continue;
+    if(state.offline.has(seat.id))offline.add(seat.id);
+    else if(!room.lobby&&room.seats.includes(seat)){
+      offline.add(seat.id);
+      addGroupPresence(state,seat,'offline',now);
+    }
+  }
+  state.offline=offline;
+  state.events=state.events.filter(event=>now-event.at<30000);
+  return state;
+}
+function addGroupPresence(state,seat,kind,now){
+  state.events.push({id:randomUUID(),person:seat.id,name:seat.name,kind,at:now});
+  if(state.events.length>16)state.events.shift();
+}
 const people=room=>[...room.seats.filter(p=>!p.bot&&!p.left),...(room.waiting||[])];
 function canFastForward(room,game,seat){
   const player=room.seats[seat];
@@ -425,6 +458,7 @@ function view(room,id){
   if(!member) fail('Join the table first.',403);
   const now=Date.now();
   member.seen=now;
+  const presence=updateGroupPresence(room,now);
   room.updated=now;
   room.owner??=people(room)[0]?.id;
   const owner=hostPerson(room), hand=current(room);
@@ -432,6 +466,7 @@ function view(room,id){
   const lobby=room.lobby||seat<0;
   return {code:room.code,game:room.game,size:room.size,mode:room.mode,lobby,roomLobby:room.lobby,handFinished:hand?.phase==='result',seat,
     ...(room.groupId?{group:{id:room.groupId,name:room.groupName},matchInProgress:Boolean(hand&&!completed(hand)),
+      presence:presence.events.filter(event=>event.person!==id).map(({id,name,kind})=>({id,name,kind})),
       rules:Object.fromEntries(Object.entries(catalog).map(([key,{fields}])=>[key,Object.fromEntries(Object.keys(fields).map(field=>[field,
         (key===room.game?{...rulesFor(key),...room.groupRules,...(key==='poker'?room.pokerSettings:{})}:rulesFor(key))[field]]))])),
       botDifficulty:room.botDifficulty}:{}),
@@ -451,10 +486,13 @@ function view(room,id){
     nextGame:room.nextGame&&{game:room.nextGame.game,size:room.nextGame.size,...(room.nextGame.afterMatch?{afterMatch:true}:{})},
     handInProgress:!room.lobby&&hand?.phase!=='result',seats:room.seats.map((p,i)=>({name:seatName(p,i),avatar:p.avatar||'',bot:Boolean(p.bot),botNumber:p.botNumber??(p.bot?room.seats.slice(0,i+1).filter(s=>s.bot).length:undefined),
       ...(selectableBots(room)&&p.bot?{difficulty:p.difficulty??'medium'}:{}),
-      away:!p.bot&&actingBot(p)})),
+      away:!p.bot&&actingBot(p),
+      ...(room.groupId&&!room.lobby&&p.left?{leftTable:true}:{}),
+      ...(room.groupId&&!room.lobby&&groupSeatOffline(p,now)?{offline:true}:{})})),
     roster:people(room).map(p=>({pick:selectionId(p),name:p.name,avatar:p.avatar||'',you:p===member,
       host:room.mode==='private'?p.id===room.owner:p===owner,coHost:p.id===room.coHost,
-      seated:room.seats.includes(p),away:actingBot(p)})),
+      seated:room.seats.includes(p),away:actingBot(p),
+      ...(room.groupId&&!room.lobby&&room.seats.includes(p)&&groupSeatOffline(p,now)?{offline:true}:{})})),
     gameState:lobby?null:roomGameState(room,hand,seat,now),
     chat:(room.chat||[]).map(({sender,text,key,reaction,seat})=>({sender,text,key,...(reaction?{reaction,seat}:{})})),
     sessionScore:sessionView(room,member),
@@ -707,9 +745,12 @@ async function gameAPI(body,req){
     if(reports.length>100) reports.shift();
     save();return {ok:true};
   }
+  const previouslyOffline=groupPresence.get(room)?.offline.has(id);
   member.seen=Date.now();
   room.updated=Date.now();
   if(action==='leave'){
+    if(room.groupId&&!room.lobby&&seat>=0&&!previouslyOffline)
+      addGroupPresence(updateGroupPresence(room,member.seen),member,'left',member.seen);
     if(fastForwardSeats.get(room)===seat)fastForwardSeats.delete(room);
     if(room.ranked){
       if(room.ranked.status==='playing'){member.abandon=true;ranked.finish(room,current(room),seat);}
@@ -754,11 +795,8 @@ async function gameAPI(body,req){
     if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
     if(fastForwardSeats.has(room))fail('Stop fast forward to play a card.',409);
     if(room.ranked&&ranked.tick(room,g,Date.now())){save();fail('This ranked match has ended.',409);}
-    if(trackResult(room,g,()=>{
-      const autoplay=g.key==='poker'&&g.phase!=='result'&&Date.now()>=g.deadline;
-      if(room.groupId&&autoplay)g.groupAssisted=true;
-      return tick(g);
-    })){
+    if(g.key==='badaam'&&body.turnId!==undefined&&body.turnId!==badaamTurnId(g))return view(room,id);
+    if(tickRoom(room,g)){
       syncDeal(room,g);save();
       if(g.key==='badaam')return view(room,id);
       fail('The turn expired. Please use the current controls.');
@@ -984,6 +1022,7 @@ setInterval(()=>{
   let changed=false;
   for(const [code,room] of rooms){
     if(now-room.updated>4*3600000){rooms.delete(code);changed=true;continue;}
+    updateGroupPresence(room,now);
     if(room.lobby)continue;
     const g=current(room);
     if(!g)continue;
@@ -1037,10 +1076,7 @@ setInterval(()=>{
       continue;
     }
     if(g.phase==='result'||room.nextBot>now)continue;
-    if(trackResult(room,g,()=>{
-      if(room.groupId&&g.key==='poker'&&now>=g.deadline)g.groupAssisted=true;
-      return tick(g,now);
-    })){syncDeal(room,g,now);changed=true;room.nextBot=now+500;continue;}
+    if(tickRoom(room,g,now)){syncDeal(room,g,now);changed=true;room.nextBot=now+500;continue;}
     let seat=g.turn;
     try{
       if(g.phase==='challenge'){

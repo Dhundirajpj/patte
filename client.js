@@ -209,6 +209,7 @@ function avatarButton(){
 const player=i=>h(seatName(i));
 const groupSeatName=i=>room.group&&i===room.seat?
   '<button type="button" class="group-edit-name" data-action="groupProfile" title="'+t('Edit my profile')+'">'+player(i)+'</button>':player(i);
+const groupSeatStatus=seat=>seat?.leftTable?'Left table':seat?.offline?'Offline':'';
 const botMark=seat=>seat?.bot?' <small class="bot-mark">('+t('bot')+' '+(seat.botNumber??1)+
   (seat.difficulty?' · '+t(botLevels[seat.difficulty]):'')+') <span aria-hidden="true">🤖</span></small>':'';
 const sizeText=sizes=>sizes.length===1?sizes[0]+' '+t('players'):(sizes.every((n,i)=>i===0||n===sizes[i-1]+1)?sizes[0]+'–'+sizes.at(-1):sizes.join(' · '))+' '+t('players');
@@ -578,6 +579,11 @@ function rankedStatus(){
   }
   return '<p class="ranked-status" role="status">'+content+'</p>';
 }
+function tableTarget(state){
+  const target=state?.target;
+  if(!Number.isInteger(target?.value)||target.value<=0)return '';
+  return ' · <strong class="match-target">'+h(tr(target.label,new Intl.NumberFormat(language).format(target.value)))+'</strong>';
+}
 function roomHead(){
   const invite=room.group?button('Back to group','groupBack'):room.mode==='private'?(room.lobby?inviteCard():button('Copy invite','copy')):'';
   return '<div class="room-head"><div class="room-identity"><h1 class="room-title">'+ui(catalog[room.game]?.name||'Private room')+'</h1><p class="subtle">'+
@@ -586,18 +592,18 @@ function roomHead(){
     (room.game==='zhabbu'?' · '+t(room.multi?'Gadderi Zhabbu (Group)':'Single Zhabbu'):'')+
     (room.gameState?.roundLimit?' · '+h(tr('Round {0} of {1}',room.gameState.history.length+
       (room.gameState.phase==='result'?0:1),room.gameState.roundLimit)):'')+
-    '</p>'+rankedStatus()+'</div><div class="actions room-actions">'+invite+sessionButton()+musicDock()+tableTools()+(!room.lobby?fullscreenButton():'')+button('Leave table','leave','table-leave')+'</div></div>';
+    tableTarget(room.gameState??room.spectatorState)+'</p>'+rankedStatus()+'</div><div class="actions room-actions">'+invite+sessionButton()+musicDock()+tableTools()+(!room.lobby?fullscreenButton():'')+button('Leave table','leave','table-leave')+'</div></div>';
 }
 
 function roomRoster(){
   const people=room.roster||[];
   if(!people.length)return '';
   return '<ul class="room-roster" aria-label="'+t('People in this room')+'">'+people.map(member=>{
-    const flag=member.away?'Away':member.seated?(room.roomLobby||room.handFinished?'Seated':'Playing'):'Waiting';
+    const flag=groupSeatStatus(member)||(member.away?'Away':member.seated?(room.roomLobby||room.handFinished?'Seated':'Playing'):'Waiting');
     return '<li><span class="roster-avatar" aria-hidden="true">'+h(avatarIcon(member))+'</span>'+
       '<strong>'+h(member.name)+'</strong>'+(member.you?'<span>'+t('you')+'</span>':'')+
       (member.host||member.coHost?'<span class="roster-role">'+t(member.host?'Host':'Co-host')+'</span>':'')+
-      '<span class="roster-status '+(member.away?'away':member.seated?'seated':'')+'">'+t(flag)+'</span></li>';
+      '<span class="roster-status '+(member.away||member.offline?'away':member.seated?'seated':'')+'">'+t(flag)+'</span></li>';
   }).join('')+'</ul>';
 }
 function selectedPlayers(){
@@ -654,7 +660,7 @@ function lobbyTable(ready){
   const count=room.game?room.size:Math.max(room.seats.length,2);
   const seats=Array.from({length:count},(_,index)=>{
     const seat=room.seats[index], own=index===room.seat;
-    const detail=seat?.away?'Away':own?'you':seat?.bot?'bot':null;
+    const detail=groupSeatStatus(seat)||(seat?.away?'Away':own?'you':seat?.bot?'bot':null);
     return '<div class="club-seat'+(seat?' occupied':'')+(own?' own':'')+'" data-lobby-seat="'+index+'">'+
       '<span class="club-seat-mark" aria-hidden="true">'+h(avatarIcon(seat,seat?.bot?'🤖':seat?undefined:'◇'))+'</span>'+
       '<span class="club-seat-name"><strong>'+h(seat?.name??say('Open seat'))+'</strong>'+
@@ -1308,7 +1314,9 @@ function mendhiSeat(g,i) {
   const handWinner=g.phase==='result'&&g.hukumNext?.reason!=='tie'&&g.handWinners.includes(i);
   const award=champion?'Won match':handWinner?'Won hand':'';
   const bot=seat.bot||seat.away;
-  const mark=seat.away?' · '+t('Bot covering'):seat.bot?' · '+(seat.difficulty?t(botLevels[seat.difficulty]):t('bot')+' '+(seat.botNumber??1)):'';
+  const presence=groupSeatStatus(seat);
+  const mark=(presence?' · '+t(presence):'')+
+    (seat.away?' · '+t('Bot covering'):seat.bot?' · '+(seat.difficulty?t(botLevels[seat.difficulty]):t('bot')+' '+(seat.botNumber??1)):'');
   return '<div class="mk-seat'+(active?' mk-active':'')+(award?' match-winner':'')+'" data-mk-seat="'+i+'" data-player-index="'+i+'" data-team="'+i%2+'">'+
     '<div class="mk-seat-label"><span class="mk-avatar'+(seat.avatar?' has-character':'')+'" aria-hidden="true">'+h(avatarIcon(seat,bot?'◇':undefined))+'</span>'+
     '<span><b title="'+player(i)+'">'+player(i)+'</b><small>'+h(teamName(i%2))+mark+'</small></span></div>'+
@@ -1396,7 +1404,7 @@ function mendhiTable(g) {
   const label=room.mode==='private'?t('Room code')+' '+room.code:t(room.mode==='solo'?'Playing with bots':'Public table');
   const html='<section class="table-stage game-mendhi mk-table" data-size="'+room.size+'" data-layout="'+h(room.code+':mendhi:'+language)+
     '" aria-label="'+t('Game table')+'"><div class="mk-content"><header class="mk-top"><div class="mk-heading">'+
-    '<span class="mk-emblem" aria-hidden="true">♣</span><div><h1>'+ui('Mendhikot')+'</h1><small>'+t('Hand')+' '+round+' · '+label+'</small></div></div>'+
+    '<span class="mk-emblem" aria-hidden="true">♣</span><div><h1>'+ui('Mendhikot')+'</h1><small>'+t('Hand')+' '+round+' · '+label+tableTarget(g)+'</small></div></div>'+
     '<div class="mk-scorecard">'+mendhiScores(g)+sessionButton(true)+rankedStatus()+'</div><div class="mk-tools">'+musicDock()+lastDetail+mendhiMenu(g)+fullscreenButton()+'</div></header>'+
     '<div class="mk-felt">'+opponentSeats(seats,room.seat)+mendhiBoard(g,finished,status)+
     '<div class="mk-bottom">'+
@@ -1461,6 +1469,8 @@ function table(){
     if(g.key==='zhabbu'&&g.exitOrder?.includes(i))detail=tr('Finished {0}',g.exitOrder.indexOf(i)+1);
     if(flip)detail=say(sixStatus(g.states[i]))+
       (seat.away?' · '+say('Bot covering'):'');
+    const presence=groupSeatStatus(seat);
+    if(presence)detail=say(presence)+(seat.away?' · '+say('Bot covering'):'');
     const effect=flip&&g.powers?.[i]?'<span class="six-effect">'+(g.powers[i]>0?'2×':'½')+'</span>':'';
     const badges=poker?(i===g.dealer?'<span class="dealer-button">D</span>':'')+(i===g.smallSeat?'<span class="blind-tag">SB</span>':'')+(i===g.bigSeat?'<span class="blind-tag">BB</span>':''):'';
     let fan='';
@@ -1504,6 +1514,8 @@ function table(){
     (g.key==='badaam'&&o.pass?'<div class="pass-cue"><span>'+t('No legal card')+
       (g.passAt?' · '+t('Auto-pass in')+' <span data-deadline="'+g.passAt+'">3s</span>':'')+'</span>'+
       control('Pass turn','pass',undefined,'primary pass-turn')+'</div>':'')+
+    (g.key==='badaam'&&g.playAt&&o.play?.length===1?'<div class="pass-cue"><span>'+t('Only legal card · Auto-play in')+
+      ' <span data-deadline="'+g.playAt+'">3s</span></span></div>':'')+
     (g.key==='zhabbu'?zhabbuPreview(g,hand):'')+'</div>':'';
   const own=g.key==='saat'&&g.phase!=='result'?tableau(g.covered[room.seat],t('Your table cards'),clickCard,guide):'';
   const packet=g.key==='bhikar'&&g.counts[room.seat]&&g.phase!=='result'?
@@ -1766,6 +1778,11 @@ function update(out,{newSolo=false}={}){
       const entry=current.history.at(-1);
       if(entry?.award)toast(say(entry.award==='bavani'?'Bavani!':'Kot!')+' '+tr('Congratulations, {0}!',teamName(entry.winners[0]%2)),true);
     }
+  }
+  if(out.group&&priorRoom?.code===out.code){
+    const seen=new Set(priorRoom.presence?.map(event=>event.id));
+    const notices=out.presence?.filter(event=>!seen.has(event.id));
+    if(notices?.length)toast(notices.map(({name,kind})=>tr(kind==='left'?'{0} left the table':'{0} went offline',name)).join(' · '));
   }
 }
 async function signGuest(){
@@ -2322,7 +2339,8 @@ app.addEventListener('click',event=>{
       const verandaPlay=verandaPrototype&&room.game==='badaam'&&el.dataset.move==='play';
       if(verandaPlay)verandaPending(el,value);
       try{
-        out=await api('move',{move:el.dataset.move,value});selected=[];zhabbuKeep=null;
+        out=await api('move',{move:el.dataset.move,value,
+          ...(room.game==='badaam'?{turnId:room.gameState?.turnId}:{})});selected=[];zhabbuKeep=null;
         if(verandaPlay){update(out);return;}
       }finally{
         if(isCard)el.classList.remove('sending-card');

@@ -1,6 +1,7 @@
 import {createHash,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
 import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {characters} from './characters.mjs';
+import {groupActivity} from './group-activity.mjs';
 
 const token=()=>randomBytes(24).toString('base64url');
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -96,6 +97,8 @@ function addResult(group,result){
 
 export function createGroups({store,user,tableInfo,reserveTable,closeTable,renamePlayer}){
   const cache=new Map(), reads=new Map(), serial=new Map(), attempts=new Map();
+  const activityCache=new Map(), activityReads=new Map();
+  const activityFields=['id','at','sequence','game','session','draw','assisted','players'];
   const now=Date.now;
   async function read(id,fresh=false){
     const saved=cache.get(id);
@@ -170,6 +173,38 @@ export function createGroups({store,user,tableInfo,reserveTable,closeTable,renam
     if(!group)fail('Group unavailable.',404);
     return {group,member:requireMember(group,req)};
   }
+  async function activityHistory(group){
+    const id=group.id, cached=activityCache.get(id);
+    if(cached?.completed>=group.completed)return cached;
+    if(activityReads.has(id)){
+      await activityReads.get(id);
+      return activityHistory(group);
+    }
+    const pending=(async()=>{
+      const rows=[];
+      const after=cached?.completed??0;
+      let before=group.completed+1;
+      while(before>after+1){
+        const page=await store.query(path(id)+'/matches',[['sequence','LESS_THAN',before]],
+          [['sequence','DESCENDING']],100,undefined,activityFields);
+        if(!page.length)break;
+        for(const {data} of page){
+          if(data.sequence<=after)break;
+          rows.push(Object.fromEntries(activityFields.filter(key=>Object.hasOwn(data,key)).map(key=>[key,data[key]])));
+        }
+        before=page.at(-1).data.sequence;
+      }
+      const matches=[...rows,...(cached?.matches??[])];
+      if(matches.length!==group.completed)fail('Group results could not be loaded. Try again.',503);
+      const result={completed:group.completed,matches};
+      activityCache.delete(id);
+      activityCache.set(id,result);
+      if(activityCache.size>12)activityCache.delete(activityCache.keys().next().value);
+      return result;
+    })().finally(()=>activityReads.delete(id));
+    activityReads.set(id,pending);
+    return pending;
+  }
   async function record(id,result){
     return run(id,async()=>{
       const key=path(id)+'/matches/'+result.id;
@@ -213,6 +248,13 @@ export function createGroups({store,user,tableInfo,reserveTable,closeTable,renam
       if(member)return {group:details(group,member)};
       const invited=secret(body.invite)&&body.invite===group.invite;
       return {entrance:{id,invited,name:invited?group.name:null}};
+    }
+    if(action==='activity'){
+      const {group}=await resolve(id,req);
+      const {completed,matches}=await activityHistory(group);
+      const {view,range,game,player,offset,drill}=body;
+      const selection=drill&&['day','game','table'].includes(drill.view)&&typeof drill.key==='string'?drill:null;
+      return {completed,activity:groupActivity(matches,{view,range,game,player,offset,drill:selection},now())};
     }
     if(action==='history'||action==='result'){
       await resolve(id,req);

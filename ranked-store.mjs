@@ -61,11 +61,12 @@ export function firestore(project,credentials,request=fetch){
   function queryFilter([key,op,value]){
     return {fieldFilter:{field:{fieldPath:key},op,value:key==='__name__'?{referenceValue:root+'/'+value}:encode(value)}};
   }
-  function structured(collection,filters,order,limit,cursor){
+  function structured(collection,filters,order,limit,cursor,select){
     return {from:[{collectionId:collection.split('/').at(-1)}],
       ...(filters.length?{where:filters.length===1?queryFilter(filters[0]):{compositeFilter:{op:'AND',filters:filters.map(queryFilter)}}}:{}),
       ...(order.length?{orderBy:order.map(([key,direction])=>({field:{fieldPath:key},direction}))}:{}),
-      ...(limit?{limit}:{}),...(cursor?{startAt:{values:[encode(cursor.rating),{referenceValue:root+'/'+collection+'/'+cursor.id}],before:false}}:{})};
+      ...(limit?{limit}:{}),...(cursor?{startAt:{values:[encode(cursor.rating),{referenceValue:root+'/'+collection+'/'+cursor.id}],before:false}}:{}),
+      ...(select?{select:{fields:select.map(fieldPath=>({fieldPath}))}}:{})};
   }
   return {
     async get(path){return document(await fetchDB('/'+path));},
@@ -76,9 +77,9 @@ export function firestore(project,credentials,request=fetch){
       }));
       await fetchDB(':commit',{writes});
     },
-    async query(collection,filters,order,limit,cursor){
+    async query(collection,filters,order,limit,cursor,select){
       const parent=collection.split('/').slice(0,-1).join('/');
-      const rows=await fetchDB((parent?'/'+parent:'')+':runQuery',{structuredQuery:structured(collection,filters,order,limit,cursor)});
+      const rows=await fetchDB((parent?'/'+parent:'')+':runQuery',{structuredQuery:structured(collection,filters,order,limit,cursor,select)});
       return rows.flatMap(row=>row.document?[document(row.document)]:[]);
     },
     async count(collection,filters){
