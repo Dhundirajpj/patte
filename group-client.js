@@ -7,6 +7,9 @@ let groupData=null, groupEntrance=null, groupList=null, groupError='';
 let groupHistory=[], groupHistoryNext=null, groupHistoryLoaded=false, groupFilter='human', groupGame='all';
 let groupPlayer='', groupRival='', groupSort='wins';
 let groupChecking=false, groupHistoryCount=-1, groupViewVersion=0;
+const activitySelection={view:'day',range:'all',game:'all',player:'',offset:0,drill:null};
+let activityData=null, activityRevision=0, activityCompleted=-1, activityError=false;
+let activityPending=false;
 const groupPath=id=>'/groups?id='+encodeURIComponent(id);
 const groupRequest=(action,fields={})=>request('/api/groups',action,{id:groupId,...fields});
 
@@ -283,6 +286,99 @@ function groupStandingsCSV(rows){
   const csv=[groupStatsColumns.map(say),...records].map(row=>row.map(cell).join(',')).join('\r\n');
   return 'data:text/csv;charset=utf-8,'+encodeURIComponent('\uFEFF'+csv);
 }
+const activityViews={day:'By day',game:'By game',table:'By table',matches:'Completed matches'};
+const activityDay=at=>new Intl.DateTimeFormat(language,{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(at);
+const activityTimestamp=at=>new Intl.DateTimeFormat(language,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(at);
+const shortTableId=id=>tr('Table {0}',id.slice(0,8));
+function activityLabel(view,key,at){
+  if(view==='day')return activityDay(at);
+  if(view==='game')return say(catalog[key]?.name??key);
+  return key==='earlier'?say('Earlier matches'):shortTableId(key);
+}
+function activityControls(){
+  return '<div class="group-filters">'+
+    groupSelect('activity-range','Period',[['all',say('All time')],['7',say('Last 7 days')],
+      ['30',say('Last 30 days')],['90',say('Last 90 days')]],activitySelection.range)+
+    groupSelect('activity-game','Game',[['all',say('All games')],...Object.keys(groupData.games)
+      .map(key=>[key,say(catalog[key]?.name??key)])],activitySelection.game)+
+    groupSelect('activity-player','Player',[['',say('All players')],...groupPlayerOptions()],activitySelection.player)+'</div>'+
+    '<div class="actions group-activity-views" role="group" aria-label="'+t('Group stats view')+'">'+
+    Object.entries(activityViews).map(([view,label])=>button(label,'groupActivityView',view===activitySelection.view?'primary':'',
+      'data-view="'+view+'" aria-pressed="'+(view===activitySelection.view)+'"')).join('')+'</div>';
+}
+function activityGroupTable(rows){
+  const {view}=activitySelection;
+  const first={day:'Play date',game:'Game',table:'Table session'}[view];
+  const columns=[first,'Players',view==='game'?'Outright results':'Games played','Matches completed','Draws','Bot-assisted'];
+  const names=new Map(groupData.members.map(member=>[member.id,member.name]));
+  return groupGrid(activityViews[view],columns.map(say),rows.map(row=>{
+    const title=activityLabel(view,row.key,row.at);
+    const extra=view==='table'&&row.startedAt?activityTimestamp(row.startedAt):'';
+    const standings=view==='game'?'<button class="group-edit-name" data-action="groupActivityStandings" data-key="'+h(row.key)+'">'+
+      ui('Player standings')+'</button>':'';
+    const winners=view==='game'?groupFormat(row.completed-row.draws):row.games.map(key=>say(catalog[key]?.name??key)).join(' · ');
+    return '<tr><th scope="row"><button class="group-result-link" data-action="groupActivityDrill" data-key="'+h(row.key)+
+      '" data-at="'+h(row.at)+'"><strong>'+h(title)+'</strong>'+(extra?'<small>'+h(extra)+'</small>':'')+'</button>'+standings+'</th>'+
+      groupValueCells([row.players.map(id=>names.get(id)).filter(Boolean).join(' · '),winners,row.completed,row.draws,row.assisted])+'</tr>';
+  }).join(''));
+}
+function activityMatchTable(rows){
+  const columns=['Match','Completed','Table session','Winner','Final scores'];
+  return groupGrid('Completed matches',columns.map(say),rows.map(match=>{
+    const label=match.session?.id?shortTableId(match.session.id):say('Earlier matches');
+    const winner=match.draw?say('Draw'):[...new Set(match.players.filter(player=>player.place===1)
+      .map(player=>player.teamName||groupPlayerLabel(player)))].join(' · ');
+    const scores=match.players.map(player=>'<small>'+h(groupPlayerLabel(player)+(player.bot?' ('+say('Bot')+')':'')+
+      ' · '+groupFormat(player.points)+' '+say(groupScoreLabel(match.game)))+'</small>').join('');
+    return '<tr><th scope="row"><button class="group-result-link" data-action="groupResult" data-match="'+h(match.id)+'"><strong>'+
+      groupGameName(match.game)+'</strong><small>'+t(match.assisted?'Bot-assisted':'Humans only')+'</small></button></th>'+
+      groupValueCells([activityTimestamp(match.at),label,winner])+'<td>'+scores+'</td></tr>';
+  }).join(''));
+}
+function renderGroupActivity(){
+  if(activityError)return '<p role="status">'+ui('Could not load group stats.')+'</p>'+button('Retry','groupActivityRetry');
+  if(!activityData)return '<p role="status">'+ui('Loading group stats…')+'</p>';
+  const {totals,rows,next,size,offset}=activityData,{drill,view}=activitySelection;
+  const counters=[['Days played',totals.days],['Table sessions',totals.tables],
+    ['Games played',totals.games.length],['Matches completed',totals.completed]];
+  return '<dl class="group-activity-totals">'+counters.map(([label,value])=>'<div><dt>'+ui(label)+
+    '</dt><dd>'+h(groupFormat(value))+'</dd></div>').join('')+'</dl>'+
+    '<p class="group-score-note">'+ui('Dates use India Standard Time.')+' '+
+    (totals.untracked?h(tr('{0} matches have no saved table session.',totals.untracked)):'')+'</p>'+
+    (drill?'<div class="actions group-activity-drill">'+button('Back to summary','groupActivityBack')+
+      '<h3>'+h(activityLabel(drill.view,drill.key,drill.at))+'</h3></div>':'')+
+    (rows.length?(view==='matches'?activityMatchTable(rows):activityGroupTable(rows)):
+      '<p>'+ui('No completed matches for these filters.')+'</p>')+
+    (size>rows.length?'<div class="actions group-activity-pages">'+
+      (offset>0?button('Previous','groupActivityPage','','data-offset="'+Math.max(0,offset-20)+'"'):'')+
+      '<small>'+h(tr('{0}–{1} of {2}',offset+1,offset+rows.length,size))+'</small>'+
+      (next!==null?button('Next','groupActivityPage','','data-offset="'+next+'"'):'')+'</div>':'');
+}
+async function loadGroupActivity({reset=false}={}){
+  const revision=++activityRevision;
+  activityError=false;
+  activityPending=true;
+  if(reset)activityData=null;
+  paintGroupActivity();
+  try{
+    const {activity,completed}=await groupRequest('activity',activitySelection);
+    if(revision!==activityRevision)return;
+    activityData=activity;activityCompleted=completed;
+  }catch{
+    if(revision!==activityRevision)return;
+    activityError=true;
+  }
+  activityPending=false;
+  paintGroupActivity();
+}
+function paintGroupActivity(){
+  const panel=document.getElementById('group-activity-results');
+  if(panel)panel.innerHTML=renderGroupActivity();
+}
+function refreshActivityControls(){
+  const controls=document.getElementById('group-activity-controls');
+  if(controls)controls.innerHTML=activityControls();
+}
 function renderGroupLobby(){
   const member=groupData.member,mostPlayed=Object.entries(groupData.games).sort((a,b)=>b[1]-a[1])[0];
   const milestones=[10,25,50,100].filter(count=>groupData.completed>=count)
@@ -300,9 +396,12 @@ function renderGroupLobby(){
     '</b><span>'+t('Most-played game')+'</span></div></div>'+
     (milestones.length?'<p class="group-milestones">'+milestones.map(h).join(' · ')+'</p>':'')+
     '<h3>'+ui('Members')+'</h3>'+renderGroupMembers())+'</div>'+
+    groupCard('Group Stats','<div id="group-activity-controls">'+activityControls()+'</div><div id="group-activity-results" aria-live="polite">'+
+      renderGroupActivity()+'</div>')+
     groupCard('Group Scorebook','<div id="group-filters">'+renderGroupFilters()+'</div><div id="group-standings">'+
     renderStandings()+'</div><div id="group-player-stats">'+renderPlayerSummary()+'</div>')+
-    groupCard('Match history','<div id="group-history">'+renderGroupHistory()+'</div>')+'</div>';
+    '<details class="panel group-card"><summary>'+ui('Player scorecards by table')+'</summary><div id="group-history">'+
+    renderGroupHistory()+'</div></details></div>';
 }
 function renderGroups(){
   if(!groupPage)return;
@@ -318,6 +417,7 @@ function updateGroup(out,{paint=true}={}){
     groupId=groupData.id;rememberGroup();
     if(paint&&!room&&JSON.stringify(prior)!==JSON.stringify(groupData))render();
     if(!room&&groupHistoryCount!==groupData.completed)void loadGroupHistory();
+    if(!room&&!activityError&&!activityPending&&activityCompleted<groupData.completed)void loadGroupActivity();
   }else if(paint&&!room)render();
 }
 async function refreshGroup(paint=true){
@@ -474,6 +574,33 @@ function showGroupResult(match){
 }
 function handleGroupAction(action,el){
   if(!groupPage||!action.startsWith('group'))return false;
+  if(action.startsWith('groupActivity')){
+    if(action==='groupActivityStandings'){
+      groupGame=el.dataset.key;
+      groupPlayer=activitySelection.player;groupRival='';
+      paintGroupScores();document.getElementById('group-game-filter')?.focus();
+      return true;
+    }
+    if(action==='groupActivityView'){
+      activitySelection.view=el.dataset.view;
+      activitySelection.drill=null;
+    }else if(action==='groupActivityDrill'){
+      activitySelection.drill={view:activitySelection.view,key:el.dataset.key,at:Number(el.dataset.at)};
+      activitySelection.view='matches';
+    }else if(action==='groupActivityBack'){
+      activitySelection.view=activitySelection.drill.view;
+      activitySelection.drill=null;
+    }
+    activitySelection.offset=action==='groupActivityPage'?Number(el.dataset.offset):0;
+    refreshActivityControls();
+    const tab=()=>app.querySelector('[data-action="groupActivityView"][aria-pressed="true"]');
+    tab()?.focus({preventScroll:true});
+    void loadGroupActivity({reset:true}).then(()=>{
+      if(action==='groupActivityDrill')app.querySelector('[data-action="groupActivityBack"]')?.focus({preventScroll:true});
+      if(action==='groupActivityPage')app.querySelector('#group-activity-results .group-stat-scroll')?.focus();
+    });
+    return true;
+  }
   if(action==='groupInviteFriends'){showGroupSettings(true);return true;}
   if(action==='groupSettings'){showGroupSettings();return true;}
   if(action==='groupRename'){showGroupRename();return true;}
@@ -516,6 +643,10 @@ function returnToGroup(){
 function groupChange(el){
   if(el.id==='group-start-game'){
     document.getElementById('group-start-fields').innerHTML=groupSetupFields(el.value);
+  }else if(['activity-range','activity-game','activity-player'].includes(el.id)){
+    activitySelection[el.id.slice('activity-'.length)]=el.value;
+    activitySelection.offset=0;activitySelection.drill=null;
+    void loadGroupActivity({reset:true});
   }else if(['group-game-filter','group-match-filter','group-player-filter','group-sort','group-rival'].includes(el.id)){
     if(el.id==='group-game-filter')groupGame=el.value;
     if(el.id==='group-match-filter')groupFilter=el.value;
