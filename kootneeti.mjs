@@ -20,11 +20,9 @@ function voiceLinks(input={}){
     const value=typeof input?.[key]==='string'?input[key].trim():'';
     if(!value)return [];
     let url;
-    try{url=new URL(value);}catch{reject('Use a valid Discord invite or channel link.');}
-    const allowed=url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&!url.search&&!url.hash&&(
-      (url.hostname==='discord.gg'&&/^\/[A-Za-z0-9-]{2,64}\/?$/.test(url.pathname))||
-      (url.hostname==='discord.com'&&/^\/(?:invite\/[A-Za-z0-9-]{2,64}|channels\/\d{16,22}\/\d{16,22})\/?$/.test(url.pathname)));
-    if(!allowed)reject('Use a discord.gg invite or discord.com channel link.');
+    if(value.length>2048||/[\p{Cc}\p{Bidi_Control}]/u.test(value))reject('The call link is too long or contains invalid characters.');
+    try{url=new URL(value);}catch{reject('Paste a complete HTTPS call link.');}
+    if(url.protocol!=='https:'||url.username||url.password)reject('Paste a valid HTTPS call link.');
     return [[key,url.href]];
   }));
 }
@@ -60,6 +58,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
             try{play(room.game,decision.id,action,value,at);}catch(error){if(!error.status)console.error(error.message);}
           }
         }
+        complete(room);
         touch(room);
       });
       worker.on('error',error=>console.error('Kootneeti bot worker:',error.message));
@@ -267,6 +266,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
       if(log.length>80)log.shift();
       player.lastChat=now();
     }else play(game,player.id,action,body.value,now());
+    complete(room);
     touch(room);
     return snapshot(room,player,manager);
   }
