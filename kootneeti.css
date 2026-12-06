@@ -1,0 +1,56 @@
+.kt{--kt-ink:#172f27;--kt-green:#193f34;--kt-gold:#e6c88b;--kt-cream:#fcf6e8;--kt-line:#d9caab;color:var(--kt-ink)}
+.kt .header nav{display:flex;gap:clamp(.7rem,3vw,1.6rem);align-items:center;font-weight:700}
+.kt main{padding-block:clamp(1rem,4vw,2.6rem)}
+.kt h1,.kt h2,.kt h3,.kt p{margin:0}
+.kt h1{font-size:clamp(2.7rem,7vw,5.7rem);line-height:1;letter-spacing:-.045em}
+.kt h2{font-size:clamp(1.45rem,3vw,2rem);line-height:1.15}
+.kt h3{font-size:1.18rem}
+.kt .kt-hero{
+  color:var(--kt-cream);padding:clamp(1.2rem,5vw,3.4rem);border:1px solid #a98c52;border-radius:1rem;
+  background:radial-gradient(ellipse at 94% 15%,#345548 0%,transparent 56%),linear-gradient(125deg,#142b24,#17372d);
+  display:grid;gap:1rem;box-shadow:inset 0 0 0 .3rem #b79b5820;
+}
+.kt .kt-hero .kt-actions{margin-top:.2rem}
+.kt .kt-hero .button{color:var(--kt-cream);background:#254739;border-color:#a98c52}
+.kt .kt-hero .button.primary{color:var(--kt-ink);background:var(--kt-gold)}
+.kt .kt-hero .kt-subtitle{font-size:clamp(1rem,2vw,1.35rem);color:var(--kt-gold);display:block;margin-top:.45rem;font-weight:600;letter-spacing:0}
+.kt .kt-hero p{max-width:60ch;color:#f2e5cc}
+.kt .kt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:1rem;align-items:start}
+.kt .kt-grid.kt-table{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.kt .kt-stack,.kt form{display:grid;gap:.8rem;min-width:0}
+.kt .kt-panel{background:var(--kt-cream);border:1px solid var(--kt-line);border-radius:.72rem;padding:clamp(.85rem,2.5vw,1.4rem);min-width:0;display:grid;gap:.75rem}
+.kt .kt-wide{grid-column:1/-1}
+.kt .kt-actions,.kt .kt-summary,.kt .kt-counts{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.kt .kt-summary{justify-content:space-between}
+.kt .kt-muted{color:#526257;font-size:.9rem}
+.kt .kt-summary p,.kt .kt-counts{overflow-wrap:anywhere}
+.kt .field{display:grid;gap:.3rem;min-width:0}
+.kt input:not([type=checkbox]),.kt select{width:100%;max-width:100%}
+.kt .kt-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem}
+.kt fieldset{min-width:0;border:1px solid var(--kt-line);border-radius:.45rem;padding:.65rem;margin:0}
+.kt fieldset legend{padding:0 .25rem;font-weight:700}
+.kt fieldset .kt-roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.kt .kt-roles label,.kt .kt-check{display:flex;gap:.45rem;align-items:flex-start}
+.kt .kt-roles input,.kt .kt-check input{margin-top:.2em;flex-shrink:0}
+.kt .kt-seals,.kt .kt-seats{padding:0;list-style:none;margin:0;display:grid;gap:.45rem}
+.kt .kt-seals{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kt .kt-seal,.kt .kt-seat{border:1px solid var(--kt-line);border-radius:.5rem;padding:.6rem;min-width:0;overflow-wrap:anywhere}
+.kt .kt-seal{background:#e9efdf;font-weight:700}
+.kt .kt-seal.broken{background:#f4e2d8;color:#773c32}
+.kt .kt-seat small,.kt .kt-seal small{display:block;font-weight:500}
+.kt .kt-seat.mine{border:2px solid #8b6834;background:#f6ebd2}
+.kt .kt-seat.inactive{background:#eee9dd}
+.kt .kt-seats{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+.kt .kt-seat button{margin-top:.35rem;padding:.2rem .45rem}
+.kt .kt-role{border-left:.25rem solid #9b7b43}
+.kt .kt-log{max-height:15rem;overflow:auto;padding-left:1.3rem;margin:0;overflow-wrap:anywhere}
+.kt .kt-log li+li{margin-top:.35rem}
+.kt .kt-log li small{color:#57655c}
+.kt .kt-result{background:#e9efdf}
+.kt .kt-counts span,.kt .kt-timer{padding:.24rem .55rem;border-radius:.35rem;background:#e8ddc4;color:var(--kt-ink)}
+.kt .kt-timer{font-variant-numeric:tabular-nums;white-space:nowrap}
+.kt .kt-status{position:fixed;z-index:4;bottom:1rem;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 2rem);padding:.75rem 1rem;color:white;background:#1b4134;border:1px solid #d1b271;border-radius:.5rem;overflow-wrap:anywhere;box-shadow:0 .3rem 1.2rem #0003}
+.kt summary{cursor:pointer;font-weight:750}
+.kt details[open] summary{margin-bottom:.65rem}
+@media(max-width:720px){.kt .kt-grid,.kt .kt-grid.kt-table{grid-template-columns:1fr}.kt .kt-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:360px){.kt .kt-controls,.kt fieldset .kt-roles{grid-template-columns:1fr}.kt .kt-seal{padding:.38rem}}

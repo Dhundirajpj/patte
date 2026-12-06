@@ -17,9 +17,14 @@ import {adminAuth} from './admin-auth.mjs';
 import {adminControls,expiresOf,ruleLimit,switches} from './admin-controls.mjs';
 import {characters} from './characters.mjs';
 import {createGroups,localGroupStore} from './groups.mjs';
+import {makeKootneeti} from './kootneeti.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
+  ['/kootneeti','kootneeti.html','text/html; charset=utf-8'],
+  ['/kootneeti.css','kootneeti.css','text/css; charset=utf-8'],
+  ['/kootneeti-client.mjs','kootneeti-client.mjs','text/javascript; charset=utf-8'],
+  ['/kootneeti-roles.mjs','kootneeti-roles.mjs','text/javascript; charset=utf-8'],
   ['/groups','site.html','text/html; charset=utf-8'],
   ['/group-client.js','group-client.js','text/javascript; charset=utf-8'],
   ['/groups.css','groups.css','text/css; charset=utf-8'],
@@ -98,6 +103,9 @@ const commerce=createMonetization({config:commerceConfig,store:durableStore,user
   allowed:key=>controls.storage==='connected'&&controls.allowed(key)});
 const groups=createGroups({store:durableStore??localGroupStore(join(dataDir,'groups.json')),user:ranked.user,
   tableInfo:groupTableInfo,reserveTable:reserveGroupTable,closeTable:closeGroupTable,renamePlayer:refreshGroupTable});
+const kootneeti=makeKootneeti({memberFor:groups.resolve,record:(group,result)=>{
+  groupResults.set(result.id,{group,result});save();
+},canOpen:()=>controls.allowed('privateRooms')});
 const completed=game=>game.phase==='result'&&game.matchWinners.length>0;
 function sessionRecords(room,game){
   const session=room.session??={games:{},players:{}};
@@ -278,6 +286,7 @@ function makeRoom(game,size,seats,mode){
 const groupSeat=id=>'group:'+id;
 const groupMemberId=seat=>seat.id?.startsWith('group:')?seat.id.slice(6):null;
 function groupTableInfo(group){
+  if(group.active?.startsWith('K'))return kootneeti.table(group);
   const room=rooms.get(group.active);
   if(room?.groupId!==group.id)return null;
   return {code:room.code,game:room.game,size:room.size,playing:!room.lobby&&current(room)?.phase!=='result',
@@ -291,6 +300,7 @@ function groupSetup(input){
     rules:validatedRules(game,{...rulesFor(game),...rules,help:rulesFor(game).help})};
 }
 function reserveGroupTable(group,member,input){
+  if(input?.game==='kootneeti')return kootneeti.reserve(group,member,input);
   if(!controls.allowed('privateRooms'))fail('New rooms of this type are temporarily paused.',503);
   const setup=groupSetup(input);
   const room=makeRoom(setup.game,setup.size,[person(groupSeat(member.id),member.name,member.avatar)],'private');
@@ -309,9 +319,11 @@ function applyGroupSetup(room,setup){
   if(setup.game==='poker')room.pokerSettings=Object.fromEntries(Object.keys(catalog.poker.fields).map(key=>[key,setup.rules[key]]));
 }
 function closeGroupTable(code){
+  if(code.startsWith('K')){kootneeti.close(code);return;}
   if(rooms.get(code)?.groupId){rooms.delete(code);save();}
 }
 function refreshGroupTable(group){
+  if(group.active?.startsWith('K')){kootneeti.refresh(group);return;}
   const room=rooms.get(group.active);
   if(room?.groupId!==group.id)return;
   room.groupName=group.name;
@@ -1188,7 +1200,7 @@ const server=http.createServer(async(req,res)=>{
       for await(const chunk of req){size+=chunk.length;if(size>65536)fail('Request too large.',413);chunks.push(chunk);}
       send(res,200,await commerce.webhook(Buffer.concat(chunks),req.headers));return;
     }
-    if(req.method!=='POST'||(!adminPost&&!['/api','/api/catalog','/api/ranked','/api/premium','/api/groups'].includes(path))) fail('Not found.',404);
+    if(req.method!=='POST'||(!adminPost&&!['/api','/api/catalog','/api/ranked','/api/premium','/api/groups','/api/kootneeti'].includes(path))) fail('Not found.',404);
     if(!req.headers['content-type']?.startsWith('application/json')) fail('Use JSON.',415);
     if(req.headers['sec-fetch-site']==='cross-site') fail('Cross-site request denied.',403);
     let data='';
@@ -1199,7 +1211,7 @@ const server=http.createServer(async(req,res)=>{
     const result=path==='/api/catalog'?Object.fromEntries(Object.entries(catalog).map(([key,g])=>[key,{...g,rules:rulesFor(key).help,defaults:rulesFor(key),available:access(key).enabled,
         rankedAvailable:access(key).enabled&&access(key).ranked&&controls.allowed('rankedMatching')}])):
       adminPost?await adminAPI(req,res,body):path==='/api/ranked'?await ranked.api(req,res,body):
-      path==='/api/premium'?await commerce.api(req,res,body):path==='/api/groups'?await groups.api(req,res,body):await gameAPI(body,req);
+      path==='/api/premium'?await commerce.api(req,res,body):path==='/api/groups'?await groups.api(req,res,body):path==='/api/kootneeti'?await kootneeti.api(req,body):await gameAPI(body,req);
     if(path==='/api/ranked'&&(commerce.billingEnabled||commerceConfig.ads)&&['login','logout'].includes(body.action))
       rememberBillingAccount(req,res,body.action==='login');
     send(res,200,result);

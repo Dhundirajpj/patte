@@ -32,7 +32,7 @@ function groupProfileFields(name='',avatar=''){
 const groupSubmit=(label,style='primary')=>'<button class="button '+style+'">'+ui(label)+'</button>';
 const groupRole=role=>({owner:'Owner',cohost:'Co-host',member:'Member'}[role]??'Member');
 const groupManager=()=>['owner','cohost'].includes(groupData?.member.role);
-const groupGameName=key=>t(catalog[key]?.name??key);
+const groupGameName=key=>key==='kootneeti'?'Kootneeti (Court Intrigue)':t(catalog[key]?.name??key);
 function groupOutput(message,error=false){
   const output=document.getElementById('group-feedback');
   if(output){output.textContent=say(message);output.classList.toggle('group-error',error);}
@@ -106,8 +106,8 @@ function groupTableCard(){
   if(table)return groupCard('Active table','<p><strong>'+groupGameName(table.game)+'</strong> · '+
     h(tr('{0} online',table.players))+' · '+table.size+' '+t('seats')+'</p><div class="actions">'+
     button('Join table','groupEnter','primary')+(table.playing?button('Watch table','groupWatch'):'')+
-    (manage?button('Change game','groupSwitch')+button('Close table','groupClose','quiet'):'')+'</div>');
-  return groupCard('Start a game','<div class="group-start-actions">'+groupStartForm()+(lastSetup?
+    (manage?(table.game==='kootneeti'?'':button('Change game','groupSwitch'))+button('Close table','groupClose','quiet'):'')+'</div>');
+  return groupCard('Start a game','<div class="group-start-actions">'+groupStartForm()+'<a class="button" href="/kootneeti?group='+encodeURIComponent(groupId)+'">Open Kootneeti</a>'+(lastSetup?
     '<div>'+button('Play again','groupReplay')+'<small>'+groupGameName(lastSetup.game)+' · '+lastSetup.size+' '+t('seats')+'</small></div>':'')+'</div>');
 }
 function renderGroupMembers(){
@@ -153,7 +153,7 @@ const groupPlayerOptions=()=>groupData.members.map(member=>[member.id,member.nam
 function renderGroupFilters(){
   return '<div class="group-filters">'+
     groupSelect('group-game-filter','Game',[['all',say('All games')],...Object.keys(groupData.games)
-      .map(key=>[key,say(catalog[key]?.name??key)])],groupGame)+
+      .map(key=>[key,say(groupGameName(key))])],groupGame)+
     groupSelect('group-match-filter','Matches',[['human',say('Humans only')],['all',say('Include bot-assisted')],
       ['assisted',say('Bot-assisted only')]],groupFilter)+
     groupSelect('group-player-filter','Player',[['',say('All players')],...groupPlayerOptions()],groupPlayer)+
@@ -292,7 +292,7 @@ const activityTimestamp=at=>new Intl.DateTimeFormat(language,{dateStyle:'medium'
 const shortTableId=id=>tr('Table {0}',id.slice(0,8));
 function activityLabel(view,key,at){
   if(view==='day')return activityDay(at);
-  if(view==='game')return say(catalog[key]?.name??key);
+  if(view==='game')return say(groupGameName(key));
   return key==='earlier'?say('Earlier matches'):shortTableId(key);
 }
 function activityControls(){
@@ -300,7 +300,7 @@ function activityControls(){
     groupSelect('activity-range','Period',[['all',say('All time')],['7',say('Last 7 days')],
       ['30',say('Last 30 days')],['90',say('Last 90 days')]],activitySelection.range)+
     groupSelect('activity-game','Game',[['all',say('All games')],...Object.keys(groupData.games)
-      .map(key=>[key,say(catalog[key]?.name??key)])],activitySelection.game)+
+      .map(key=>[key,say(groupGameName(key))])],activitySelection.game)+
     groupSelect('activity-player','Player',[['',say('All players')],...groupPlayerOptions()],activitySelection.player)+'</div>'+
     '<div class="actions group-activity-views" role="group" aria-label="'+t('Group stats view')+'">'+
     Object.entries(activityViews).map(([view,label])=>button(label,'groupActivityView',view===activitySelection.view?'primary':'',
@@ -316,7 +316,7 @@ function activityGroupTable(rows){
     const extra=view==='table'&&row.startedAt?activityTimestamp(row.startedAt):'';
     const standings=view==='game'?'<button class="group-edit-name" data-action="groupActivityStandings" data-key="'+h(row.key)+'">'+
       ui('Player standings')+'</button>':'';
-    const winners=view==='game'?groupFormat(row.completed-row.draws):row.games.map(key=>say(catalog[key]?.name??key)).join(' · ');
+    const winners=view==='game'?groupFormat(row.completed-row.draws):row.games.map(key=>say(groupGameName(key))).join(' · ');
     return '<tr><th scope="row"><button class="group-result-link" data-action="groupActivityDrill" data-key="'+h(row.key)+
       '" data-at="'+h(row.at)+'"><strong>'+h(title)+'</strong>'+(extra?'<small>'+h(extra)+'</small>':'')+'</button>'+standings+'</th>'+
       groupValueCells([row.players.map(id=>names.get(id)).filter(Boolean).join(' · '),winners,row.completed,row.draws,row.assisted])+'</tr>';
@@ -440,6 +440,9 @@ async function loadGroupHistory(older=false){
 }
 async function enterGroupTable(code,watch=false,onJoin){
   sessionStorage.removeItem('patteGroupLobby:'+groupId);
+  if(/^K[0-9A-F]{8}$/.test(code)){
+    location.assign('/kootneeti?group='+encodeURIComponent(groupId)+'&room='+encodeURIComponent(code)+(watch?'&watch=1':''));return;
+  }
   await joinPrivate(code,watch,onJoin);
 }
 function rememberGroupURL(){
@@ -560,7 +563,7 @@ function showGroupResult(match){
   const roundLabels=match.players[0]?.team===undefined?names:[0,1].map(team=>
     match.players.find(row=>row.team===team)?.teamName||tr('Team {0}',team+1));
   const summary=match.players.map((row,i)=>({...row,name:names[i]})).sort((a,b)=>a.place-b.place);
-  const dialog=roomDialog(catalog[match.game]?.name??match.game,
+  const dialog=roomDialog(groupGameName(match.game),
     '<p>'+t(match.assisted?'Bot-assisted':'Humans only')+(match.draw?' · '+t('Draw'):'')+'</p>'+
     groupGrid('Match scorecard',[say('Player'),say('Result'),say(groupScoreLabel(match.game))],summary.map(row=>
       '<tr><th scope="row">'+h(row.name)+(row.bot?' · '+t('Bot'):'')+'</th>'+groupValueCells([
