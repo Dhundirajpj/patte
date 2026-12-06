@@ -1,5 +1,5 @@
 import {parentPort,isMainThread} from 'node:worker_threads';
-import {fateRoles,roles} from './kootneeti-roles.mjs';
+import {baseRoles,fateRoles,roles} from './kootneeti-roles.mjs';
 
 function partition(weights,count){
   const sums=Array(count+1).fill(0);
@@ -29,7 +29,7 @@ export function suspicions(view){
   const claimsFor=Object.values(claims);
   for(const person of unknown){
     const claim=claims[person.id];
-    if(claim&&claimsFor.filter(value=>value===claim).length>1&&!['nakula','dushasana'].includes(claim))adjust(person.id,1.35);
+    if(claim&&claimsFor.filter(value=>value===claim).length>1&&!baseRoles.includes(claim))adjust(person.id,1.35);
     if(claim&&roles[claim].faction==='circle')adjust(person.id,2.5);
     const heard=said.get(person.id);
     if(heard&&(heard.size>1||claim&&!heard.has(claim)))adjust(person.id,1.28);
@@ -66,13 +66,13 @@ export function choose(view){
   const roleValue=id=>['vidura','draupadi','sahadeva','kunti','bhishma'].includes(claims[id])?1:0;
   const strength=id=>1+roleValue(id)*0.45;
   const out=[];
-  if(phase==='day'&&!claims[me.id]){
-    if(ownRole.faction==='council'&&['nakula','sanjaya','yuyutsu','kripa'].includes(me.role))out.push(['claim',me.role]);
+  if(phase==='day'&&!claims[me.id]&&!me.claimBlocked){
+    if(ownRole.faction==='council'&&['samanya','nakula','sanjaya','yuyutsu','kripa'].includes(me.role))out.push(['claim',me.role]);
     else if(circle){
       const used=new Set(Object.values(claims));
-      const choices=pool.filter(id=>roles[id].faction==='council'&&!used.has(id)&&id!=='nakula').sort();
+      const choices=pool.filter(id=>roles[id].faction==='council'&&!used.has(id)&&id!=='samanya').sort();
       const index=[...me.allies].sort().indexOf(me.id);
-      const role=choices[index]??'nakula';
+      const role=choices[index]??'samanya';
       if(role)out.push(['claim',role]);
     }
   }
@@ -123,12 +123,14 @@ export function choose(view){
       case 'kripa':target=score(keys,key=>Number(seals[Number(key.slice(5))])*2);break;
       case 'shakuni':target=score(keys,key=>key.startsWith('seal:')?-1:me.allies.includes(key)?3:strength(key));break;
       case 'duryodhana':if(seals.filter(Boolean).length<=2)target=keys[0];break;
+      case 'ashwatthama':if(day>=2)target=score(keys,id=>me.allies.includes(id)?-2:strength(id));break;
       case 'dushala':target=score(keys,id=>me.allies.includes(id)?-1:strength(id));break;
       case 'sanjaya':if(day>=2){
         const id=score(keys,id=>(1-p[id])*strength(id));target={id,signal:'Compare Claims'};
       }break;
       case 'draupadi':if(day>=2)target=score(keys,id=>p[id]*strength(id));break;
       case 'yuyutsu':target='audit';break;
+      case 'vikarna':target=score(keys,id=>strength(id)-p[id]*0.5);break;
       default:target=score(keys,id=>(1-p[id])*strength(id));
     }
     if(target)out.push(['ability',target]);

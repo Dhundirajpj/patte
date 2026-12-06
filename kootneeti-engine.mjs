@@ -1,5 +1,5 @@
 import {randomInt,randomUUID} from 'node:crypto';
-import {distribution,fateRoles,phases,roleFor,roles,seals} from './kootneeti-roles.mjs';
+import {allowedByChaos,baseRoles,distribution,factions,fateRoles,maxIndependents,phases,roleFor,roles,seatLimits,seals,specialistLimits} from './kootneeti-roles.mjs';
 
 export const reject=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const number=(value,min,max,message)=>{
@@ -7,20 +7,33 @@ const number=(value,min,max,message)=>{
   return value;
 };
 const roleIds=Object.keys(roles);
-const repeat=['nakula','dushasana'];
+const repeat=baseRoles;
 export function settings(input={}){
-  const size=number(input.size??7,5,25,'Choose 5 to 25 seats.');
-  const wild=number(input.wild??0,0,size>=18?2:size>=11?1:0,'Independents unlock at 11 and 18 seats.');
+  const {min,max,defaultSize}=seatLimits;
+  const size=number(input.size??defaultSize,min,max,'Choose '+min+' to '+max+' seats.');
+  const wild=number(input.wild??0,0,maxIndependents(size),'Independent slots unlock at 11, 18 and 23 seats.');
   const eligible=roleIds.filter(id=>roles[id].unlock<=size);
   const supplied=input.pool??eligible;
   if(!Array.isArray(supplied)||supplied.some(id=>!roleFor(id)))reject('Choose a valid role pool.');
-  const pool=eligible.filter(id=>supplied.includes(id));
-  if(!repeat.every(id=>pool.includes(id)))reject('Nakula and Dushasana are required to fill seats.');
+  const pool=eligible.filter(id=>id==='samanya'||supplied.includes(id));
+  if(!repeat.every(id=>pool.includes(id)))reject('Dushasana is required to fill Hidden Circle seats.');
   if(pool.filter(id=>roles[id].faction==='independent').length<wild)reject('Enable enough Independent roles.');
-  return {size,wild,pool,day:number(input.day??90,20,240,'Set deliberation to 20–240 seconds.'),
+  const chaos=input.chaos!==false;
+  const requested=input.required??[];
+  if(!Array.isArray(requested)||requested.some(id=>!roleFor(id)))reject('Choose valid required characters.');
+  const required=[...new Set(requested)].filter(id=>!repeat.includes(id));
+  for(const id of required){
+    if(!pool.includes(id))reject(roles[id].name+' must be available in the role pool for this table size.');
+    if(!allowedByChaos(id,chaos))reject(roles[id].name+' requires Visha and Bhranti to be enabled.');
+  }
+  for(const [faction,limit] of Object.entries(specialistLimits(size,wild))){
+    if(required.filter(id=>roles[id].faction===faction).length>limit)
+      reject(factions[faction]+' has room for '+limit+' required '+(limit===1?'character.':'characters.'));
+  }
+  return {size,wild,pool,required,day:number(input.day??90,20,240,'Set deliberation to 20–240 seconds.'),
     vote:number(input.vote??25,10,90,'Set voting to 10–90 seconds.'),
     night:number(input.night??30,10,90,'Set night actions to 10–90 seconds.'),
-    chaos:input.chaos!==false,ghost:input.ghost===true,dice:input.dice!==false,omen:input.omen===true};
+    chaos,ghost:input.ghost===true,dice:input.dice!==false,omen:input.omen===true};
 }
 function shuffle(values,draw){
   const list=[...values];
@@ -33,11 +46,13 @@ function shuffle(values,draw){
 export function newMatch(config,roster,now,draw=randomInt){
   if(roster.length!==config.size)reject('Fill every seat before starting.');
   const counts=distribution(roster.length,config.wild);
+  const limits=specialistLimits(roster.length,config.wild);
+  const required=config.required??[];
   const selected=['council','circle','independent'].flatMap((faction,index)=>{
+    const guaranteed=required.filter(id=>roles[id].faction===faction);
     const candidates=shuffle(config.pool.filter(id=>roles[id].faction===faction&&!repeat.includes(id)&&
-      (config.chaos||!['shakuni','dushala'].includes(id))),draw);
-    const limit=faction==='independent'?counts[faction]:counts[faction]-1;
-    const chosen=candidates.slice(0,limit);
+      !required.includes(id)&&allowedByChaos(id,config.chaos)),draw);
+    const chosen=[...guaranteed,...candidates.slice(0,limits[faction]-guaranteed.length)];
     while(chosen.length<counts[faction])chosen.push(repeat[index]);
     return chosen;
   });
@@ -45,7 +60,7 @@ export function newMatch(config,roster,now,draw=randomInt){
   return {id:randomUUID(),config:{...config},phase:'day',phaseId:1,deadline:now+config.day*1000,paused:null,
     day:1,cards:roster.map((seat,index)=>({id:seat.id,role:deal[index],alive:true,used:false,ghostUsed:false,vishaUntil:0,past:[],notes:[]})),
     seals:[true,true,true],ledger:[],publicChat:[],circleChat:[],claims:{},claimants:{},votes:{},night:{},
-    lastBallot:[],restores:0,restoreOnly:false,winner:null,personal:[],logSeq:0};
+    lastBallot:[],restores:0,exiles:0,restoreOnly:false,winner:null,personal:[],logSeq:0};
 }
 const seatOf=(game,id)=>game.cards.find(seat=>seat.id===id);
 const factionOf=seat=>roles[seat.role].faction;
@@ -68,7 +83,8 @@ function finish(game,now,allowDraw=false){
   else if(allowDraw&&game.day>=15)winner='draw';
   if(!winner)return false;
   game.personal=live.filter(seat=>(seat.role==='shalya'&&game.restores>=2)||
-    (seat.role==='karna'&&Object.values(game.claimants).some(ids=>ids.length>=2))).map(seat=>seat.id);
+    (seat.role==='karna'&&Object.values(game.claimants).some(ids=>ids.length>=2))||
+    (seat.role==='gandhari'&&game.restores>=1&&game.exiles>=1)).map(seat=>seat.id);
   game.winner=winner;
   game.endedAt=now;
   stage(game,'result',now,0);
@@ -152,6 +168,7 @@ export function play(game,id,action,value,now,draw=randomInt){
   if(!seat||game.paused!==null)reject('The round is paused or the seat is unavailable.',409);
   if(action==='claim'){
     if(game.phase!=='day'||!seat.alive||!game.config.pool.includes(value))reject('Role claims belong in deliberation.');
+    if(seat.silencedDay===game.day)reject('You can discuss and vote, but cannot post a public role claim this round.');
     if(game.claims[id]===value)return;
     game.claims[id]=value;
     if(!repeat.includes(value)&&(!['shakuni','dushala'].includes(value)||game.config.chaos)){
@@ -159,6 +176,13 @@ export function play(game,id,action,value,now,draw=randomInt){
       if(!ids.includes(id))ids.push(id);
     }
     event(game,'claim',{seat:id,role:value});
+    return;
+  }
+  if(action==='extendDiscussion'){
+    if(game.phase!=='day'||!seat.alive||seat.role!=='nakula'||seat.used)reject('Extra discussion time is unavailable.');
+    seat.used=true;
+    game.deadline+=20000;
+    event(game,'extended',{seat:id});
     return;
   }
   if(action==='restoreVote'){
@@ -196,12 +220,14 @@ function resolveVote(game){
     event(game,'restored',{seal:Number(target)});return;
   }
   seatOf(game,target).alive=false;
+  game.exiles++;
   event(game,'exiled',{seat:target});
 }
 function resolveNight(game){
   const active=living(game);
   const submitted=active.filter(seat=>game.night[seat.id]?.ability&&game.night[seat.id].ability!=='pass')
     .sort((a,b)=>roles[a.role].priority-roles[b.role].priority||a.id.localeCompare(b.id));
+  const attempted=new Set(submitted.map(seat=>seat.id));
   const plot=tally(active.filter(seat=>factionOf(seat)==='circle').map(seat=>{
     const choice=game.night[seat.id]?.plot;
     return actions(game,seat).plot?.includes(choice)?choice:'pass';
@@ -232,6 +258,12 @@ function resolveNight(game){
         if(!cleansed.has(value)){visha.add(value);seatOf(game,value).vishaUntil=game.day+1;}
         break;
       case 'shakuni':veiled.add(value);break;
+      case 'ashwatthama':{
+        const target=seatOf(game,value);
+        target.silencedDay=game.day+1;
+        note(target,game.day,'You may discuss and vote next round. Posting a public role claim is blocked for that round.');
+        break;
+      }
       case 'vidura':ward.add(value);break;
       case 'bhishma':protectedSeats.add(value);break;
       case 'duryodhana':jammed.add(value);break;
@@ -267,6 +299,7 @@ function resolveNight(game){
       }
       case 'draupadi':report(seatOf(game,choice).role===game.claims[choice]||veiled.has(choice),'Selected claim matches the dealt role?',
         {kind:'claim',ids:[choice],role:game.claims[choice]});break;
+      case 'vikarna':report(attempted.has(choice),'Did this player submit an individual night power?',{kind:'activity',ids:[choice]});break;
       case 'sanjaya':if(!blocked)note(seatOf(game,choice.id),game.day,'A private envoy signal: '+choice.signal);break;
     }
   }
@@ -308,10 +341,12 @@ export function projection(game,roster,id,now){
         ...(reveal?{role:card.role,faction:factionOf(card)}:{})};
     }),
     counts:distribution(game.cards.length,game.config.wild),claims:game.claims,
-    pool:game.config.pool.filter(key=>game.config.chaos||!['shakuni','dushala'].includes(key)),
+    pool:game.config.pool.filter(key=>allowedByChaos(key,game.config.chaos)),
     ledger:game.ledger.slice(-100),chat:game.publicChat, winner:game.winner,personal:game.personal,
     ...(me?{me:{id,role:me.role,alive:me.alive,past:me.past,notes:me.notes,fate:me.fate??null,choices:actions(game,me),
       ballots:ballot(game,me),picked:game.night[id]??{},vote:game.votes[id]??null,
+      claimBlocked:game.phase==='day'&&me.alive&&me.silencedDay===game.day,
+      canExtend:game.phase==='day'&&me.alive&&me.role==='nakula'&&!me.used,
       canRestore:game.phase==='day'&&me.alive&&me.role==='yudhishthira'&&!me.used&&game.seals.includes(false),
       ...(circle?{allies:game.cards.filter(row=>factionOf(row)==='circle').map(row=>row.id),circleChat:me.alive?game.circleChat:[]}:{})}}:{})};
 }
