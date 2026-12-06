@@ -32,7 +32,7 @@ function groupProfileFields(name='',avatar=''){
 const groupSubmit=(label,style='primary')=>'<button class="button '+style+'">'+ui(label)+'</button>';
 const groupRole=role=>({owner:'Owner',cohost:'Co-host',member:'Member'}[role]??'Member');
 const groupManager=()=>['owner','cohost'].includes(groupData?.member.role);
-const groupGameName=key=>key==='kootneeti'?'Kootneeti (Court Intrigue)':t(catalog[key]?.name??key);
+const groupGameName=key=>key==='kootneeti'?'Mayasabha · Palace of Illusions':t(catalog[key]?.name??key);
 function groupOutput(message,error=false){
   const output=document.getElementById('group-feedback');
   if(output){output.textContent=say(message);output.classList.toggle('group-error',error);}
@@ -107,7 +107,7 @@ function groupTableCard(){
     h(tr('{0} online',table.players))+' · '+table.size+' '+t('seats')+'</p><div class="actions">'+
     button('Join table','groupEnter','primary')+(table.playing?button('Watch table','groupWatch'):'')+
     (manage?(table.game==='kootneeti'?'':button('Change game','groupSwitch'))+button('Close table','groupClose','quiet'):'')+'</div>');
-  return groupCard('Start a game','<div class="group-start-actions">'+groupStartForm()+'<a class="button" href="/kootneeti?group='+encodeURIComponent(groupId)+'">Open Kootneeti</a>'+(lastSetup?
+  return groupCard('Start a game','<div class="group-start-actions">'+groupStartForm()+'<a class="button" href="/mayasabha?group='+encodeURIComponent(groupId)+'">Open Mayasabha</a>'+(lastSetup?
     '<div>'+button('Play again','groupReplay')+'<small>'+groupGameName(lastSetup.game)+' · '+lastSetup.size+' '+t('seats')+'</small></div>':'')+'</div>');
 }
 function renderGroupMembers(){
@@ -441,7 +441,7 @@ async function loadGroupHistory(older=false){
 async function enterGroupTable(code,watch=false,onJoin){
   sessionStorage.removeItem('patteGroupLobby:'+groupId);
   if(/^K[0-9A-F]{8}$/.test(code)){
-    location.assign('/kootneeti?group='+encodeURIComponent(groupId)+'&room='+encodeURIComponent(code)+(watch?'&watch=1':''));return;
+    location.assign('/mayasabha?group='+encodeURIComponent(groupId)+'&room='+encodeURIComponent(code)+(watch?'&watch=1':''));return;
   }
   await joinPrivate(code,watch,onJoin);
 }

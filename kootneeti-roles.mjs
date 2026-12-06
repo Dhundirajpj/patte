@@ -1,94 +1,54 @@
+export const title='Mayasabha';
+export const titleSubtitle='Palace of Illusions';
+export const titleIAST='Mayasabhā';
+export const titleScript='मयसभा';
 export const seatLimits={min:4,max:25,defaultSize:7};
-export const title='Kootneeti (Court Intrigue)';
-export const factions={council:'Rajyasabha (Royal Council)',circle:'Gudhapaksha (Hidden Circle)',independent:'Svapaksha (Independents)'};
-export const phases={lobby:'Pravesha (Lobby)',day:'Mantrana (Deliberation)',vote:'Sabhamata (Council Vote)',night:'Nishitha (Night Actions)',dawn:'Ushas (Dawn Report)',result:'Phala (Outcome)'};
-export const seals=['Sandhi (Accord)','Nyaya (Justice)','Vishvasa (Trust)'];
-const role=(name,faction,priority,target,trigger,interaction,bluff,unlock=seatLimits.min,limited=false)=>({
-  name,faction,priority,target,trigger,interaction,bluff,unlock,limited
-});
-export const baseRoles=['samanya','dushasana'];
-export const roles={
-  samanya:role('Samanya Jana (Ordinary Citizen)','council',0,null,'Discuss, make public claims and vote like any other active seat.','There is no night power for Visha to disable.','Several players can genuinely hold this card.'),
-  nakula:role('Nakula (Second Voice)','council',0,'day','Once per match, add 20 seconds to the current discussion.','This visible day action is unaffected by Visha or Bhranti.','Use it when you need time to compare stories. The ledger names the player who called for more time.',7,true),
-  vidura:role('Vidura (Seal Keeper)','council',30,'seal','Guard an intact seal tonight.','Visha disables the guard. Bhranti does not change it.','An intact seal does not prove it was guarded.'),
-  bhishma:role('Bhishma (Escort)','council',35,'other','Shield another seat tonight. Choose a different seat from your last action.','Visha disables the shield. Bhranti does not change it.','A quiet dawn has more than one possible explanation.'),
-  sahadeva:role('Sahadeva (Pair Reader)','council',75,'pair','Check whether either of two other seats belongs to the Hidden Circle. Each pair can be checked once.','Visha inverts the report. Bhranti can hide or frame a seat.','A claim about a pair invites competing explanations.',5),
-  yuyutsu:role('Yuyutsu (Vote Auditor)','council',80,'audit','Check whether anyone from the Hidden Circle voted for a banishment in the latest ballot.','Visha inverts the private finding. Bhranti does not change the audit.','The table can compare your claim with the public vote.',7),
-  kripa:role('Kripa (Seal Listener)','council',70,'anySeal','Check whether the Circle tried to break one seal tonight.','Visha inverts the finding. Bhranti can conceal a seal attempt.','A claim can support or discredit a suspected guard.',7),
-  sanjaya:role('Sanjaya (Envoy)','council',90,'signal','Once per match, send a private Trust, Doubt or Compare Claims signal.','Visha stops delivery. Bhranti does not change the signal.','A recipient can confirm delivery, while the message remains an opinion.',7,true),
-  kunti:role('Kunti (Protector Against Visha)','council',10,'other','Clear another seat’s Visha and shield them against it for this night.','Existing Visha disables the cleanse. Bhranti does not change it.','A changed reading could support your claim.',9),
-  draupadi:role('Draupadi (Claim Examiner)','council',85,'claim','Once per match, check a seat’s latest published role claim.','Visha inverts the report. Bhranti can make a false claim look true.','A reported contradiction can change a close vote.',9,true),
-  yudhishthira:role('Yudhishthira (Restoration Advocate)','council',0,'day','Once per match, call a restoration-only vote during deliberation.','This visible day action is unaffected.','Holding back this power can conceal your role until an urgent vote.',7,true),
-  vikarna:role('Vikarna (Night Witness)','council',88,'other','Check whether another seat submitted an individual night power.','Visha reverses the answer. Hidden Circle plans and Fate Die rolls do not count as separate powers. A blocked power still counts as an attempt.','A Yes establishes activity without giving away what the power was.',11),
-  dushasana:role('Dushasana (Circle Loyalist)','circle',50,null,'Vote on the Circle’s shared night move. Repeatable.','Visha and Bhranti leave the faction ballot intact.','Can maintain a cover with no private reports to invent.'),
-  shakuni:role('Shakuni (Veil Maker)','circle',25,'veil','Veil a seat or conceal an attempt at one seal tonight.','Visha stops the veil. Bhranti changes only eligible private findings.','Can back a teammate’s cover or create contradictory readings.',7),
-  dushala:role('Dushala (Disruptor)','circle',20,'other','Apply Visha to another seat through the next night. Choose a different seat from your last action.','Existing Visha disables the action. Bhranti does not change it.','Can cast doubt on a truthful investigator’s account.',9),
-  duryodhana:role('Duryodhana (Seal Jammer)','circle',40,'seal','Once per match, cancel the guard on one seal. The Circle still needs to target it.','Visha stops the jam. Bhranti does not change it.','A successful break can make a genuine guard look like a bluff.',7,true),
-  ashwatthama:role('Ashwatthama (Silencer)','circle',27,'other','Once per match, stop another player from posting a role claim during the next discussion.','Visha stops the silence. It does not remove claims already posted or prevent chat, voting or day powers.','Delay a rival’s public claim when timing matters.',19,true),
-  shalya:role('Shalya (Divided Ally)','independent',0,null,'Win personally by surviving two successful seal restorations.','The public ledger determines progress.','Can openly back restoration or conceal why it matters.',11),
-  karna:role('Karna (Hidden Allegiance)','independent',0,null,'Win personally by surviving after two different seats claim the same eligible unique role.','Only public claims made by active seats count.','Can invite counterclaims or make one yourself.',18),
-  gandhari:role('Gandhari (Arbiter)','independent',0,null,'Survive until the end after the council has both restored a seal and banished a player by vote.','Only completed public vote outcomes count. Night removals do not count.','You can back an early banishment and a later repair, or the other way around.',23)
-};
-export const fateRoles=new Set(['sahadeva','kripa']);
+export const factions={council:'Rajya Sabha (Council)',circle:'Kaurava Conspiracy (Evil)',independent:'Atithi (Independent)'};
+export const phases={support:'Veils and blessings',intel:'Private intelligence',day:'Sabha · Debate and vote',night:'Night · Lock attack plans',ward:'Night · Ward and resolve',dawn:'Dawn report',result:'Final verdict'};
+export const jyoti=['Sandhi','Nyaya','Vishvasa','Dharma','Smriti'];
 export const voiceRooms={main:'Main call',sideA:'Breakout 1',sideB:'Breakout 2',gallery:'Spectator call'};
-export const roleFor=id=>Object.hasOwn(roles,id)?roles[id]:null;
-export const allowedByChaos=(id,chaos)=>chaos||!['shakuni','dushala'].includes(id);
-export const maxIndependents=size=>Number(size>=11)+Number(size>=18)+Number(size>=23);
-export function distribution(size,wild=0){
-  const circle=Math.floor((size+1)/4);
-  return {circle,independent:wild,council:size-circle-wild};
-}
-
-export function specialistLimits(size,wild=0){
-  const {council,circle,independent}=distribution(size,wild);
-  return {council:size===seatLimits.min?1:council-1,circle:circle-1,independent};
-}
-
-export const seatMixes=Array.from({length:seatLimits.max-seatLimits.min+1},(_,index)=>{
-  const size=seatLimits.min+index;
-  const counts=Array.from({length:maxIndependents(size)+1},(_,wild)=>distribution(size,wild));
-  return {size,counts};
-});
-
-// Devanagari names stay as text so players can zoom, select and read the cards.
-export const characterGuide={
-  samanya:{script:'सामान्य जन',motif:'✦',action:'You are an ordinary citizen on the good side. Listen, question stories, and vote. You have no night action.',example:'If two players claim to be Vidura, ask each which seal they guarded. Use what you hear to decide how to vote.'},
-  nakula:{script:'नकुल',motif:'◷',action:'Once per match, press Ask for more time during discussion. Everyone gets 20 extra seconds.',example:'If two stories clash just before the vote, use the extra time to ask each player what they did.'},
-  vidura:{script:'विदुर',motif:'◈',action:'At night, pick one intact seal to guard.',example:'If you guard Trust and the Circle targets it, it stays intact unless the guard is jammed.'},
-  bhishma:{script:'भीष्म',motif:'✥',action:'At night, choose another player to protect from removal.',example:'If you protected Asha last night, select someone else tonight.'},
-  sahadeva:{script:'सहदेव',motif:'☉',action:'At night, choose two other players to investigate.',example:'With dice enabled, you receive a separate Yes or No for each player. With dice off, you learn whether at least one of the pair is in the Hidden Circle.'},
-  yuyutsu:{script:'युयुत्सु',motif:'☷',action:'After someone votes to banish, you can audit that ballot at night.',example:'A Yes tells you at least one banishment voter belongs to the Hidden Circle. It does not tell you which voter.'},
-  kripa:{script:'कृप',motif:'◌',action:'At night, listen for attempts to break seals.',example:'With dice enabled, choose two seals and get a separate answer for each. With dice off, check one seal.'},
-  sanjaya:{script:'सञ्जय',motif:'❋',action:'Once per match, choose a player and send a private signal at night.',example:'Send Compare Claims to someone whose account you want to check during the next discussion.'},
-  kunti:{script:'कुन्ती',motif:'✧',action:'At night, choose another player to cleanse and shield from corruption.',example:'Protect a player you trust to investigate. Existing corruption can stop your own action.'},
-  draupadi:{script:'द्रौपदी',motif:'✺',action:'Once per match, test another player’s current public claim at night.',example:'If a player claims Vidura, your reading compares that claim with the role they were dealt.'},
-  yudhishthira:{script:'युधिष्ठिर',motif:'◉',action:'During discussion, call one restoration-only vote when a seal is broken.',example:'Use it if only one seal remains. That ballot can restore a seal or pass.'},
-  vikarna:{script:'विकर्ण',motif:'◉',action:'At night, choose another active player to learn whether they submitted their own night power.',example:'A Yes means they tried an individual power, even if it was blocked. A shared Circle vote alone gives a No.'},
-  dushasana:{script:'दुःशासन',motif:'⬢',action:'At night, privately vote with the Hidden Circle on its shared move.',example:'If your Circle picks two different seals, the table settles the tied plan in a fixed order. Agree in private chat first.'},
-  shakuni:{script:'शकुनि',motif:'⚄',action:'At night, veil a player or hide an attempt to break a seal.',example:'Veiling an ally can make Sahadeva read them as Council. Veiling a seal can conceal the attempt from Kripa.'},
-  dushala:{script:'दुःशला',motif:'✢',action:'At night, corrupt another player through the next night.',example:'Corrupting a guard can stop their protection. Corrupting an investigator can reverse their answer.'},
-  duryodhana:{script:'दुर्योधन',motif:'◆',action:'Once per match, jam protection on an intact seal at night.',example:'If you jam Trust, coordinate the shared Circle vote to target Trust as well.'},
-  ashwatthama:{script:'अश्वत्थामा',motif:'✸',action:'Once per match, choose another player at night. They cannot post a new role claim during the next discussion.',example:'A rival can still say “I am Vidura” in ordinary chat. They cannot use the official Publish claim control until a later round.'},
-  shalya:{script:'शल्य',motif:'◇',action:'Stay seated until the end and see the table restore two seals.',example:'Two successful restorations count even if they are repairs of the same seal.'},
-  karna:{script:'कर्ण',motif:'✹',action:'Stay seated until the end after two seats claim the same unique role.',example:'If Asha and Ravi both publicly claim Vidura while active, you have met the claim requirement.'},
-  gandhari:{script:'गान्धारी',motif:'⚖',action:'Survive the match and see the council both restore a seal and banish someone through a public vote.',example:'A seal restoration in Round 2 and a council banishment in Round 3 meet your condition if you survive.'}
+const role=(name,script,label,faction,rank,unlock,intro,move,timing,limit,privateInfo,edge)=>({name,script,label,faction,rank,unlock,intro,move,timing,limit,privateInfo,edge});
+export const roles={
+ samanya:role('Samanya Jana','सामान्य जन','Citizen','council','Citizen',5,'Your judgment and your vote keep the court honest.','Ask for an omen about an adjacent living seat.','Private intelligence','One omen per match','You see the omen, never the die.','A 1 inverts a Council or Evil reading, 2–3 gives a Citizen/Specialist clue, and 4–6 gives a faction reading. Redirects, corruption and armor can change the result. At seven or more all presets have Citizens.'),
+ vidura:role('Vidura','विदुर','Jyoti Guardian','council','Defender',4,'You keep the sacred lights burning.','Ward one lit Jyoti, including one just rekindled.','Night · Ward and resolve','One charge per ward, within the starting budget','Ember Sight can show two candidate flames after attack plans lock.','The charge is spent even if no attack targets that flame. If you could ward but passed, survived and a flame went out, you may receive a hint next night.'),
+ bhishma:role('Bhishma','भीष्म','Escort','council','Defender',4,'You stand between a loyalist and a night attack.','Nominate another living player. A Council target is protected from a Strike.','Night · Ward and resolve','Once per round; no repeat in consecutive rounds','You do not learn the chosen seat’s faction.','The escort protects the final destination of a redirected Strike. It does not stop Banishment, Jyoti loss or Arjuna.'),
+ arjuna:role('Arjuna','अर्जुन','Marksman','council','Investigator',4,'One public shot can end a conspiracy.','Name one other living seat. An effective roll of 4–6 captures an Evil target.','Private intelligence, round 2 onward','One starting shot; Draupadi can replenish it','The shot and target are public. The die is hidden.','A 1–3 spends the shot and bars the next round even if recharged. Jayadratha can block the attempt. A high roll against a non-Evil seat has no effect. The shot bypasses Ashwatthama’s shield.'),
+ gandhari:role('Gandhari','गान्धारी','Ballot Oracle','council','Investigator',5,'You read the pattern behind the Assembly’s votes.','Learn the exact Evil vote count on the sole leading Banishment candidate.','After Assembly · Passive','Once per non-tied ballot at 5–6 players','You see totals without individual voter names.','The leader need not reach a majority. A tie or no votes gives no reading.'),
+ sahadeva:role('Sahadeva','सहदेव','Pair Seer','council','Investigator',7,'You compare allegiances without naming them.','Choose two distinct other living seats and read Same or Different.','Private intelligence','One pair per round','Only you see the comparison.','Independents form a third faction. Redirects, Karna’s armor and either blocker can affect your report.'),
+ nakula:role('Nakula','नकुल','Twin Seer','council','Investigator',15,'Like Sahadeva, you read links between two seats.','Choose two distinct other living seats and read Same or Different.','Private intelligence','One pair per round','Only you see the comparison.','Same rules as Sahadeva. An apparent match never identifies a specific faction.'),
+ draupadi:role('Draupadi','द्रौपदी','Hearth Keeper','council','Defender',11,'A blessing can shelter a player or restore a spent power.','Commit a Hearth, or recharge an exhausted Vidura or Arjuna.','Hearth before intelligence; recharge during Ward','One charge at 11–14, two at 15+; at most one per round','You choose privately. A successful recharge is reported only to its recipient.','Hearth stops Shakuni and a Strike but leaves Jayadratha’s block. New Shranta can stop pending Night protection. Recharge restores one charge and leaves Arjuna’s miss restriction in force.'),
+ ghatotkacha:role('Ghatotkacha','घटोत्कच','Redirector','council','Defender',15,'You secretly exchange two destinations.','Link two other living seats. Strikes and investigations swap destinations between them.','Veils and blessings','One pair per round','Only you see the link.','A link is applied once. It cannot redirect the public shot, a ward, a Hearth or a public vote. An Evil or captured Strike destination makes the attempt fizzle.'),
+ duryodhana:role('Duryodhana','दुर्योधन','Strike Leader','circle','Original leader',4,'You lead the Conspiracy and decide its tied Strike ballots.','Vote on a Strike. At 4–6 seats, choose between a Strike and a Jyoti attack in the same round.','Night · Lock attack plans','Strike unavailable in round 1 and on the round after any attempt','You know the visible Conspiracy seats. Dusshasana is hidden.','A blocked Strike spends the attempt and cooldown. At 7+, if Dusshasana falls, inherit the Jyoti attack from the next round. Your capture can end the match.'),
+ dushasana:role('Dusshasana','दुःशासन','Flame Breaker','circle','Original leader',7,'You sabotage the Jyoti alone until succession.','Name a lit Jyoti and, if Surge applies, a second distinct target.','Night · Lock attack plans','One regular target; a second slot under Surge','You begin without an ally roster or private Conspiracy chat.','If Duryodhana falls, succession reveals your living allies immediately. The Strike is locked for that night. You can lead it from the next round.'),
+ shakuni:role('Shakuni','शकुनि','Corruptor','circle','Specialist',11,'You interfere with the Council’s early intelligence.','Nominate another living seat. A Council target has a blocked pair read or a −2 die modifier, minimum 1.','Veils and blessings','Once per round; no consecutive repeat','The target’s faction and outcome stay hidden.','Draupadi’s Hearth prevents corruption. Votes and wards are unaffected.'),
+ ashwatthama:role('Ashwatthama','अश्वत्थामा','Immortal','circle','Specialist',15,'Your shield buys the Conspiracy another vote.','Survive your first successful Banishment motion.','Assembly · Passive','One shield per match','The first shield use reveals your role publicly.','A second Banishment captures you. Arjuna’s successful shot bypasses this shield.'),
+ karna:role('Karna','कर्ण','Armored','circle','Specialist',19,'Your armor can pass a single truth test.','Appear as Council to the first eligible pair read or truthful faction omen.','Private intelligence · Passive','One armor use per match','The investigator receives the altered reading.','An inverted or structural omen, or a blocked investigation, does not consume armor. Check the redirected destination.'),
+ jayadratha:role('Jayadratha','जयद्रथ','Gatekeeper','circle','Specialist',23,'You can close one path to intelligence each round.','Nominate another living seat. A non-Evil target’s Seer read, omen or shot is blocked.','Veils and blessings','Once per round; no consecutive repeat','The target’s faction stays hidden.','A committed omen or shot spends its charge. You cannot stop a ward, escort, passive or vote. Hearth does not block this ability.'),
+ shishupala:role('Shishupala','शिशुपाल','Provocateur','independent','Solo contender',15,'Survive a real attempt on your seat and then outlast the court.','Your first eligible Banishment or Strike spends a shield without capturing you.','Assembly or Night · Passive','One immunity shield','Banishment reveals the role; Strike shield use is private.','If alive at the last Dawn with the shield spent, you win alone only after all Evil Dawn conditions fail. A second attempt can capture you, even in the same round.'),
+ kunti:role('Kunti','कुन्ती','Matriarch','independent','Co-winner',23,'Your bonds cross the court’s dividing line.','Keep at least one of your two secretly bonded specialists alive.','Setup and final verdict · Passive','One Council and one Evil specialist, with neither original leader eligible','Only you know the bonds.','You must also survive. Join a Council or Evil win; Shishupala’s solo victory has no co-winner.')
 };
-
-export const sides={
-  council:{label:'Good side',goal:'Find and banish every Hidden Circle player.',groups:{
-    'Ordinary citizen':['samanya'],
-    'Daytime support':['nakula','yudhishthira'],
-    'Night protection':['vidura','bhishma','kunti'],
-    'Investigators':['sahadeva','yuyutsu','kripa','draupadi','vikarna'],
-    'Messenger':['sanjaya']
-  }},
-  independent:{label:'Neutral side',goal:'Stay active until the end and meet your own goal.',groups:{
-    'Personal objectives':['shalya','karna','gandhari']
-  }},
-  circle:{label:'Bad side',goal:'Break all three seals or match the other active players in number.',groups:{
-    'Shared night plan':['dushasana'],
-    'Deceive and disrupt':['shakuni','dushala','duryodhana','ashwatthama']
-  }}
-};
-export const rolePlaces=Object.fromEntries(Object.values(sides).flatMap(side=>
-  Object.entries(side.groups).flatMap(([place,ids])=>ids.map(id=>[id,place]))));
+const defenders=['vidura','bhishma'];
+const late=[...defenders,'sahadeva','nakula','draupadi','ghatotkacha'];
+const budgets=[
+ [4,4,6,4,1,2,1,[...defenders,'arjuna']],
+ [5,5,6,3,2,4,1,[...defenders,'gandhari']],
+ [6,6,6,4,1,4,2,[...defenders,'gandhari']],
+ [7,8,6,3,2,3,null,[...defenders,'sahadeva','arjuna']],
+ [9,9,6,4,2,1,null,[...defenders,'sahadeva']],
+ [10,10,6,3,3,4,null,[...defenders,'sahadeva']],
+ [11,14,8,3,3,5,null,[...defenders,'sahadeva','draupadi']],
+ [15,18,8,4,4,1,null,late],
+ [19,22,9,4,4,4,null,[...late,'arjuna']],
+ [23,25,9,4,4,4,null,[...late,'arjuna']]
+];
+const evil=['duryodhana','dushasana','shakuni','ashwatthama','karna','jayadratha'];
+export function setupFor(size){
+ const row=budgets.find(([lo,hi])=>size>=lo&&size<=hi);
+ if(!row)throw new RangeError('Choose 4 to 25 seats.');
+ const [,,rounds,flames,rekindles,wards,strikes,specialists]=row;
+ const circle=Math.floor((size+1)/4),independent=size>=23?2:size>=15?1:0,council=size-circle-independent;
+ return {rounds,flames,rekindles,wards,strikes,counts:{council,circle,independent},
+  deal:[...evil.slice(0,circle),...['shishupala','kunti'].slice(0,independent),...specialists,...Array(council-specialists.length).fill('samanya')]};
+}
+export const distribution=size=>setupFor(size).counts;
+export const seatMixes=Array.from({length:22},(_,i)=>({size:i+4,...setupFor(i+4)}));

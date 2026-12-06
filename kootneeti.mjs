@@ -2,8 +2,8 @@ import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:cry
 import {promisify} from 'node:util';
 import {Worker} from 'node:worker_threads';
 import {characters} from './characters.mjs';
-import {advance,event,newMatch,play,projection,reject,settings} from './kootneeti-engine.mjs';
-import {distribution,roles,title,voiceRooms} from './kootneeti-roles.mjs';
+import {advance,circleAccess,event,newMatch,play,projection,reject,settings} from './kootneeti-engine.mjs';
+import {distribution,roles,title,titleSubtitle,voiceRooms} from './kootneeti-roles.mjs';
 
 const away=30000, idle=2*3600000, heartbeat=2400, maxRooms=20;
 const identity=(value,min,max,label)=>{
@@ -36,7 +36,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
   }
   function requestBots(room,at){
     const game=room.game;
-    if(!game||game.paused!==null||!['day','vote','night'].includes(game.phase)||room.batchKey||
+    if(!game||game.paused!==null||!['support','intel','day','night','ward'].includes(game.phase)||room.batchKey||
       at<game.deadline-1000*game.config[game.phase]+1100||room.botsPlayed===game.phaseId)return;
     const views=room.roster.filter(p=>p.bot).map(p=>projection(game,room.roster,p.id,at));
     if(!views.length)return;
@@ -61,7 +61,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
         complete(room);
         touch(room);
       });
-      worker.on('error',error=>console.error('Kootneeti bot worker:',error.message));
+      worker.on('error',error=>console.error('Mayasabha bot worker:',error.message));
       worker.on('exit',clearWorker);
       worker.unref();
     }
@@ -80,7 +80,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
   function create(input,group,member,lock=null){
     if(!canOpen())reject('New private tables are paused.',503);
     for(const room of rooms.values())if(!room.group&&room.roster.every(row=>row.bot||now()-row.seen>idle)&&now()-room.updated>idle)rooms.delete(room.code);
-    if(rooms.size>=maxRooms)reject('Kootneeti rooms are full. Try again later.',503);
+    if(rooms.size>=maxRooms)reject('Mayasabha rooms are full. Try again later.',503);
     const config=settings(input);
     const links=voiceLinks(input.voice);
     const name=member?.name??identity(input.name,1,24,'Enter a nickname of up to 24 characters.');
@@ -117,7 +117,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
   function snapshot(room,player,manager){
     const at=now();
     return {code:room.code,group:room.group,revision:room.revision,host:room.host,cohost:room.cohost,
-      manager,viewer:player?.id??null,config:room.config,counts:distribution(room.config.size,room.config.wild),
+      manager,viewer:player?.id??null,config:room.config,counts:distribution(room.config.size),
       voice:player||room.group?room.links:room.links.gallery?{gallery:room.links.gallery}:{},
       roster:room.roster.map(row=>({id:row.id,name:row.name,avatar:row.avatar,bot:row.bot,online:row.bot||at-row.seen<away})),
       match:room.game?projection(room.game,room.roster,player?.id,at):null};
@@ -156,7 +156,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
       return {...snapshot(room,player,true),credential};
     }
     const room=rooms.get(typeof body.code==='string'?body.code.trim().toUpperCase():'');
-    if(!room)reject('This Kootneeti table is unavailable.',404);
+    if(!room)reject('This Mayasabha table is unavailable.',404);
     const membership=room.group?await memberFor(room.group,req):null;
     if(rooms.get(room.code)!==room)reject('This table has closed.',404);
     const credential=typeof body.credential==='string'&&/^[\w-]{32}$/.test(body.credential)?digest(body.credential):null;
@@ -196,7 +196,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
       return {...snapshot(room,player,manager),...(fresh?{credential:fresh}:{}),...(watchCredential?{watchCredential}:{})};
     }
     if(!player&&!manager)reject('Join the room before taking an action.',403);
-    if(['settings','fill','addBot','remove','start','replay','pause','ghost','replace','voice','cohost'].includes(action)){
+    if(['settings','fill','addBot','remove','start','replay','pause','replace','voice','cohost'].includes(action)){
       if(!manager)reject('Only the host or co-host can do that.',403);
       const target=room.roster.find(row=>row.id===body.seat);
       switch(action){
@@ -243,10 +243,6 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
           if(room.game.paused===null)room.game.paused=Math.max(0,room.game.deadline-now());
           else{room.game.deadline=now()+room.game.paused;room.game.paused=null;}
           break;
-        case 'ghost':
-          if(!room.game||room.game.winner)reject('Start a match before changing its ghost rule.');
-          if(!['day','dawn'].includes(room.game.phase))reject('Change ghost powers during deliberation or dawn.');
-          room.game.config.ghost=!room.game.config.ghost;break;
       }
       touch(room);
       return snapshot(room,player,manager);
@@ -258,7 +254,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
     if(action==='chat'){
       const seat=game.cards.find(row=>row.id===player.id);
       const hidden=body.channel==='circle';
-      if(!seat?.alive||(hidden?game.phase!=='night'||roles[seat.role].faction!=='circle':game.phase!=='day'))reject('This chat is closed.');
+      if(!seat?.alive||(hidden?game.phase!=='night'||!circleAccess(game,seat):game.phase!=='day'))reject('This chat is closed.');
       if(now()-(player.lastChat??0)<650)reject('Wait a moment before sending again.',429);
       const text=identity(body.text,1,360,'Enter a message of up to 360 characters.');
       const log=hidden?game.circleChat:game.publicChat;
@@ -285,7 +281,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
     table(group){
       const room=rooms.get(group.active);
       if(!room||room.group!==group.id)return null;
-      return {code:room.code,game:'kootneeti',name:title,size:room.config.size,
+      return {code:room.code,game:'kootneeti',name:`${title} · ${titleSubtitle}`,size:room.config.size,
         playing:Boolean(room.game&&!room.game.winner),players:room.roster.filter(row=>!row.bot&&now()-row.seen<away).length,
         host:room.roster.find(row=>row.id===room.host)?.member};
     },
