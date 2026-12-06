@@ -54,3 +54,97 @@
 .kt details[open] summary{margin-bottom:.65rem}
 @media(max-width:720px){.kt .kt-grid,.kt .kt-grid.kt-table{grid-template-columns:1fr}.kt .kt-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:360px){.kt .kt-controls,.kt fieldset .kt-roles{grid-template-columns:1fr}.kt .kt-seal{padding:.38rem}}
+
+/* Kootneeti's court and manuscript treatments are scoped to this page. */
+.kt{--kt-ink:#211d18;--kt-cream:#fdf6e7;--kt-line:#d6c5a3;background:#efe5d1}
+.kt .kt-hero{min-height:clamp(18rem,32vw,28rem);align-content:center;position:relative;overflow:hidden;
+  background:linear-gradient(90deg,#102721 0%,#102721eb 31%,#10272155 71%,#10272126),
+  #17372d url('/kootneeti-court-v2.34.0.webp') center 54% / cover no-repeat}
+.kt .kt-hero-live{min-height:0;padding-block:clamp(1.15rem,3vw,2rem);background-position:center,center 49%}
+.kt .kt-hero-live h1{font-size:clamp(2.25rem,5vw,3.65rem)}
+.kt .kt-hero-copy{max-width:41rem}
+.kt .kt-kicker,.kt .kt-devanagari{font-family:'Noto Serif Devanagari','Noto Sans Devanagari','Kohinoor Devanagari',Mangal,serif;
+  font-weight:700;letter-spacing:.015em}
+.kt .kt-kicker{font-size:clamp(1.05rem,2vw,1.35rem);display:block;margin:0 0 .25rem;color:#f8d997}
+.kt .kt-hero h1{color:#ffefc8;text-shadow:0 4px 23px #0919119e}
+.kt .kt-hero .kt-subtitle{color:#f9d892;margin-top:.35rem}
+.kt .kt-hero a:focus-visible,.kt button:focus-visible,.kt select:focus-visible{outline:3px solid #a76538;outline-offset:3px}
+.kt .kt-panel{border-color:var(--kt-line);background:linear-gradient(155deg,#fffaf0,var(--kt-cream));box-shadow:0 2px 11px #654e2410}
+.kt .kt-panel h2{color:#213b30}
+.kt .kt-phase{display:flex;flex-wrap:wrap;align-items:baseline;gap:.22rem .85rem;padding:.68rem 1rem;margin-top:.65rem;
+  background:#214238;color:#fcf1d7;border:1px solid #527061;border-radius:.55rem}
+.kt .kt-phase strong{color:#ffe0a5}
+.kt .kt-grid.kt-table{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}
+.kt .kt-role{border-left:.28rem solid #96733a}
+.kt .kt-lesson{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;padding:0;list-style:none;margin:0}
+.kt .kt-lesson li{background:#efe6d0;padding:.75rem;border:1px solid #ded0b2;border-radius:.55rem}
+.kt .kt-lesson span,.kt .kt-lesson strong{display:block}
+.kt .kt-lesson strong{margin-bottom:.2rem;color:#233e33}
+.kt .kt-seal{display:grid;place-items:center;align-content:center;gap:.28rem;text-align:center;min-height:6.7rem;background:#dce9d9;border-color:#b4c5ad}
+.kt .kt-seal>span{font-size:1.7rem;color:#8c6934;line-height:1}
+.kt .kt-seal.broken{border-color:#dab6a7}
+.kt .kt-two-fields,.kt .kt-call-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}
+.kt .kt-call{display:grid;gap:.14rem;justify-items:start;min-width:0;text-align:left}
+.kt .kt-call small{font-weight:400;overflow-wrap:anywhere}
+.kt .kt-dice-choice{background:#f5e9cf;border:1px solid #dfbf8b;padding:.72rem;border-radius:.55rem}
+.kt .kt-dice-choice summary{color:#692e2b}
+.kt .kt-dice-choice p{margin-bottom:.62rem}
+.kt .kt-dice{display:flex;gap:.65rem;align-items:center;padding:.55rem .72rem;border-radius:.55rem;
+  background:#e3ebdc;color:#214236;border:1px solid #b7c9ad}
+.kt .kt-dice.lost{background:#f3e1d7;color:#702c25;border-color:#d3ac9e}
+.kt .kt-die{display:inline-grid;place-items:center;flex:none;width:2.62rem;height:2.62rem;font:2rem/1 system-ui;
+  border:1px solid #bda477;border-radius:.42rem;background:#fff3d7;color:#49331e}
+.kt .kt-dice.rolled .kt-die{animation:kt-roll .58s cubic-bezier(.22,.55,.32,1)}
+@keyframes kt-roll{0%{transform:rotate(-36deg) scale(.65);opacity:.35}55%{transform:rotate(12deg) scale(1.2)}100%{transform:none;opacity:1}}
+.kt .kt-poster-dialog{width:min(47.5rem,calc(100% - 1.6rem));max-height:calc(100dvh - 1.6rem);overflow:auto;margin:auto;
+  padding:clamp(.75rem,2.4vw,1.35rem);border:1px solid #a98847;border-radius:.85rem;background:#fff6e5;color:var(--kt-ink)}
+.kt .kt-poster-dialog::backdrop{background:#101912bc}
+.kt .kt-poster-dialog>.kt-summary{gap:.3rem;margin-bottom:.65rem}
+.kt .kt-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55rem}
+.kt .council{--kt-faction:#284e3e;--kt-faction-ink:#ffedbf}
+.kt .circle{--kt-faction:#622e3d;--kt-faction-ink:#ffecda}
+.kt .independent{--kt-faction:#664716;--kt-faction-ink:#fff0c0}
+.kt .kt-gallery .kt-character{display:grid;text-align:left;align-content:start;gap:.17rem;background:#fcf1d9;color:#261e19;
+  padding:.39rem;border:1px solid #cfb98c;border-radius:.62rem;overflow:hidden;min-width:0}
+.kt .kt-gallery .kt-character:hover{border-color:#986b39;background:#f5e4bf}
+.kt .kt-gallery .kt-character strong{font-size:.82rem;overflow-wrap:anywhere;padding:0 .12rem .24rem}
+.kt .kt-gallery .kt-devanagari{padding:0 .12rem;color:var(--kt-faction);font-size:1.05rem}
+.kt .kt-portrait{position:relative;display:block;width:100%;aspect-ratio:1;flex:none;border-radius:.34rem;
+  background:linear-gradient(140deg,#c8a16535,#140d2424),radial-gradient(ellipse at 40% 24%,#f0be6060,transparent 70%),var(--kt-faction,#325142);
+  background-image:url('/kootneeti-portraits-v2.34.0.webp');background-size:400% 400%;
+  background-repeat:no-repeat;background-position:var(--kt-x,0%) var(--kt-y,0%);overflow:hidden}
+.kt .kt-portrait span{position:absolute;right:.29rem;bottom:.29rem;color:#ffe4a6;background:#281d1ce6;
+  border:1px solid #f7d08899;border-radius:50%;display:grid;place-items:center;width:1.3rem;height:1.3rem;font-size:.78rem}
+.kt .kt-portrait-vidura,.kt .kt-portrait-kripa,.kt .kt-portrait-yudhishthira,.kt .kt-portrait-duryodhana{--kt-x:33.333333%}
+.kt .kt-portrait-bhishma,.kt .kt-portrait-sanjaya,.kt .kt-portrait-dushasana,.kt .kt-portrait-shalya{--kt-x:66.666667%}
+.kt .kt-portrait-sahadeva,.kt .kt-portrait-kunti,.kt .kt-portrait-shakuni,.kt .kt-portrait-karna{--kt-x:100%}
+.kt .kt-portrait-yuyutsu,.kt .kt-portrait-kripa,.kt .kt-portrait-sanjaya,.kt .kt-portrait-kunti{--kt-y:33.333333%}
+.kt .kt-portrait-draupadi,.kt .kt-portrait-yudhishthira,.kt .kt-portrait-dushasana,.kt .kt-portrait-shakuni{--kt-y:66.666667%}
+.kt .kt-portrait-dushala,.kt .kt-portrait-duryodhana,.kt .kt-portrait-shalya,.kt .kt-portrait-karna{--kt-y:100%}
+.kt .kt-poster-lead{display:flex;gap:.75rem;align-items:center;padding:.55rem;min-width:0;border-radius:.55rem;
+  background:linear-gradient(130deg,#f6e6b12b,transparent),var(--kt-faction);color:var(--kt-faction-ink);
+  border:1px solid #8d744b;box-shadow:inset 0 0 0 3px #f1d4a21e}
+.kt .kt-poster-lead .kt-portrait{width:clamp(3.55rem,22%,6.25rem);border:1px solid #d8b977}
+.kt .kt-poster-lead .kt-devanagari{display:block;font-size:clamp(1.05rem,2.5vw,1.52rem);line-height:1.32}
+.kt .kt-poster-lead h3{color:inherit;font-size:clamp(.98rem,1.9vw,1.28rem);overflow-wrap:anywhere}
+.kt .kt-poster-lead p{font-size:.85rem;margin-top:.12rem}
+.kt .kt-poster-dialog .kt-poster-lead .kt-portrait{width:clamp(4.5rem,29%,10rem)}
+.kt .kt-poster-dialog .kt-poster-lead .kt-devanagari{font-size:clamp(1.35rem,4vw,2.6rem)}
+.kt .kt-poster-notes{display:grid;gap:.52rem;margin:.75rem 0}
+.kt .kt-poster-notes div{border-left:2px solid #c39b5a;padding:.2rem 0 .2rem .58rem}
+.kt .kt-poster-notes dt{font-weight:700;color:#214238}
+.kt .kt-poster-notes dd{margin:0}
+@media(max-width:720px){
+  .kt .kt-hero{min-height:16rem;background-position:center,59% center}
+  .kt .kt-hero-live{min-height:0}
+  .kt .kt-grid.kt-table{grid-template-columns:1fr}
+  .kt .kt-play{grid-row:1}
+  .kt .kt-lesson{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kt .kt-gallery{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:430px){
+  .kt .kt-gallery,.kt .kt-lesson{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kt .kt-seal{min-height:5.8rem;font-size:.84rem}
+  .kt .kt-two-fields,.kt .kt-call-list{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){.kt .kt-dice.rolled .kt-die{animation:none}}

@@ -1,5 +1,5 @@
 import {parentPort,isMainThread} from 'node:worker_threads';
-import {roles} from './kootneeti-roles.mjs';
+import {fateRoles,roles} from './kootneeti-roles.mjs';
 
 function partition(weights,count){
   const sums=Array(count+1).fill(0);
@@ -90,13 +90,25 @@ export function choose(view){
     out.push(['plot',score(me.choices.plot,key=>{
       const [kind,id]=key.split(':');
       if(kind==='pass')return -1;
-      if(kind==='seal')return (seals.filter(Boolean).length<=1||day===1?5:2.5)-Number(attempts.includes(Number(id)))*0.15;
+      if(kind==='seal'){
+        const omen=day===1&&view.omen?.seal===Number(id);
+        return (seals.filter(Boolean).length<=1||day===1?5:2.5)-Number(attempts.includes(Number(id)))*0.15-(omen?7:0);
+      }
       return 1.8+roleValue(id);
     })]);
   }
   if(phase==='night'&&me.choices.ability){
     const keys=me.choices.ability;
     let target;
+    if(view.dice&&fateRoles.has(me.role)){
+      const utility=me.role==='sahadeva'?id=>1-Math.abs(0.5-p[id])*2:
+        key=>Number(seals[Number(key.slice(5))]&&!(day===1&&view.omen?.seal===Number(key.slice(5))));
+      const ordered=[...keys].sort((a,b)=>utility(b)-utility(a)||a.localeCompare(b));
+      out.push(['ability',ordered.slice(0,2)]);
+      if(!me.fate&&day>=2&&ordered.length>=3&&seals.filter(Boolean).length<=1&&utility(ordered[2])>0.35)
+        out.push(['fate',{extra:ordered[2],curse:2}]);
+      return out;
+    }
     switch(me.role){
       case 'sahadeva':{
         const pairs=keys.flatMap((id,index)=>keys.slice(index+1).map(other=>[id,other].sort().join('|')))

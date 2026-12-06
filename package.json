@@ -1,1 +1,1 @@
-{"name":"patte","private":true,"version":"2.33.0","type":"module","scripts":{"start":"node app.mjs","dev":"node app.mjs","test":"node --test tests/*.test.mjs"},"engines":{"node":">=20"}}
+{"name":"patte","private":true,"version":"2.34.0","type":"module","scripts":{"start":"node app.mjs","dev":"node app.mjs","test":"node --test tests/*.test.mjs"},"engines":{"node":">=20"}}

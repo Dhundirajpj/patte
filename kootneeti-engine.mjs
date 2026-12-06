@@ -1,5 +1,5 @@
 import {randomInt,randomUUID} from 'node:crypto';
-import {distribution,phases,roleFor,roles,seals} from './kootneeti-roles.mjs';
+import {distribution,fateRoles,phases,roleFor,roles,seals} from './kootneeti-roles.mjs';
 
 export const reject=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const number=(value,min,max,message)=>{
@@ -20,7 +20,7 @@ export function settings(input={}){
   return {size,wild,pool,day:number(input.day??90,20,240,'Set deliberation to 20–240 seconds.'),
     vote:number(input.vote??25,10,90,'Set voting to 10–90 seconds.'),
     night:number(input.night??30,10,90,'Set night actions to 10–90 seconds.'),
-    chaos:input.chaos!==false,ghost:input.ghost===true};
+    chaos:input.chaos!==false,ghost:input.ghost===true,dice:input.dice!==false,omen:input.omen===true};
 }
 function shuffle(values,draw){
   const list=[...values];
@@ -60,12 +60,12 @@ function stage(game,phase,now,seconds){
   game.phaseId++;
   game.deadline=now+1000*seconds;
 }
-function finish(game,now){
+function finish(game,now,allowDraw=false){
   const live=living(game), circle=live.filter(seat=>factionOf(seat)==='circle').length;
   let winner=null;
   if(!circle)winner='council';
   else if(game.seals.every(seal=>!seal)||circle>=live.length-circle)winner='circle';
-  else if(game.day>=15&&game.phase==='night')winner='draw';
+  else if(allowDraw&&game.day>=15)winner='draw';
   if(!winner)return false;
   game.personal=live.filter(seat=>(seat.role==='shalya'&&game.restores>=2)||
     (seat.role==='karna'&&Object.values(game.claimants).some(ids=>ids.length>=2))).map(seat=>seat.id);
@@ -88,7 +88,7 @@ export function actions(game,seat){
   const moves={};
   if(role.faction==='circle')moves.plot=[...intact,...(game.day>1?living(game)
     .filter(target=>factionOf(target)!=='circle').map(target=>'remove:'+target.id):[]),'pass'];
-  if(role.limited&&seat.used)return moves;
+  if(role.limited&&seat.used||seat.fate?.day===game.day)return moves;
   let ability=[];
   switch(role.target){
     case 'seal':ability=intact;break;
@@ -100,13 +100,24 @@ export function actions(game,seat){
     case 'claim':ability=other.filter(id=>game.claims[id]);break;
     case 'veil':ability=[...other,...allSeals];break;
   }
-  if(ability.length)moves.ability=ability;
+  if(ability.length>=questionCount(game,seat))moves.ability=ability;
+  const chosen=game.night[seat.id]?.ability;
+  if(game.config.dice&&fateRoles.has(seat.role)&&!seat.fate&&Array.isArray(chosen)){
+    const extra=ability.filter(target=>!chosen.includes(target));
+    if(extra.length)moves.fate=extra;
+  }
   return moves;
 }
+const questionCount=(game,seat)=>game.config.dice&&fateRoles.has(seat.role)?2:1;
 function actionChoice(game,seat,action,value){
   const choices=actions(game,seat)[action];
   if(!choices)reject('This action is unavailable.');
   if(value==='pass')return value;
+  if(action==='ability'&&questionCount(game,seat)===2){
+    if(!Array.isArray(value)||value.length!==2||new Set(value).size!==2||value.some(target=>!choices.includes(target)))
+      reject('Choose two distinct questions.');
+    return [...value];
+  }
   if(action==='ability'&&seat.role==='sahadeva'){
     if(!Array.isArray(value)||value.length!==2||value[0]===value[1]||value.some(id=>!choices.includes(id)))reject('Choose two different seats.');
     const pair=[...value].sort().join('|');
@@ -120,7 +131,23 @@ function actionChoice(game,seat,action,value){
   if(!choices.includes(value))reject('Choose an eligible target.');
   return value;
 }
-export function play(game,id,action,value,now){
+function rollFate(game,seat,value,now,draw){
+  const choices=actions(game,seat).fate;
+  if(!choices?.includes(value?.extra))reject('Save two questions and choose an unused bonus question before rolling.');
+  const curse=number(value.curse,1,6,'Choose a cursed face from 1 to 6.');
+  const face=draw(6)+1;
+  const survived=face!==curse;
+  seat.fate={day:game.day,curse,face,survived};
+  if(survived){
+    game.night[seat.id].ability.push(value.extra);
+    return;
+  }
+  seat.alive=false;
+  delete game.night[seat.id];
+  event(game,'fateLost',{seat:seat.id});
+  finish(game,now);
+}
+export function play(game,id,action,value,now,draw=randomInt){
   const seat=seatOf(game,id);
   if(!seat||game.paused!==null)reject('The round is paused or the seat is unavailable.',409);
   if(action==='claim'){
@@ -145,6 +172,7 @@ export function play(game,id,action,value,now){
     if(!ballot(game,seat).includes(value))reject('That ballot choice is unavailable.');
     game.votes[id]=value;return;
   }
+  if(action==='fate'){rollFate(game,seat,value,now,draw);return;}
   if(game.phase!=='night'||!['plot','ability'].includes(action))reject('Night actions are closed.');
   const choice=actionChoice(game,seat,action,value);
   (game.night[id]??={})[action]=choice;
@@ -174,9 +202,13 @@ function resolveNight(game){
   const active=living(game);
   const submitted=active.filter(seat=>game.night[seat.id]?.ability&&game.night[seat.id].ability!=='pass')
     .sort((a,b)=>roles[a.role].priority-roles[b.role].priority||a.id.localeCompare(b.id));
-  const plot=tally(active.filter(seat=>factionOf(seat)==='circle').map(seat=>game.night[seat.id]?.plot??'pass'))[0]?.[0];
+  const plot=tally(active.filter(seat=>factionOf(seat)==='circle').map(seat=>{
+    const choice=game.night[seat.id]?.plot;
+    return actions(game,seat).plot?.includes(choice)?choice:'pass';
+  }))[0]?.[0];
   const [kind,destination]=(plot??'').split(':');
   const ward=new Set(), protectedSeats=new Set(), cleansed=new Set(), veiled=new Set(), jammed=new Set();
+  if(game.day===1&&game.omen?.seal!=null)ward.add('seal:'+game.omen.seal);
   const visha=new Set(active.filter(seat=>seat.vishaUntil>=game.day).map(seat=>seat.id));
   let changed=false;
   function circleMove(){
@@ -212,8 +244,18 @@ function resolveNight(game){
     const report=(truth,label,evidence)=>note(seat,game.day,label+(truth!==blocked?' Yes.':' No.'),
       evidence?{...evidence,yes:truth!==blocked}:undefined);
     switch(seat.role){
-      case 'kripa':report(plot===choice&&!veiled.has(choice),seals[Number(choice.slice(5))]+' targeted?');break;
+      case 'kripa':
+        for(const key of Array.isArray(choice)?choice:[choice]){
+          const seal=Number(key.slice(5));
+          report(plot===key&&!veiled.has(key),seals[seal]+' targeted?',{kind:'seal',seal});
+        }
+        break;
       case 'sahadeva':{
+        if(Array.isArray(choice)){
+          for(const id of choice)report((factionOf(seatOf(game,id))==='circle')!==veiled.has(id),
+            'Does this seat belong to the Hidden Circle?',{kind:'pair',ids:[id]});
+          break;
+        }
         const ids=choice.split('|');
         seat.past.push(choice);
         report(ids.some(id=>(factionOf(seatOf(game,id))==='circle')!==veiled.has(id)),'Hidden Circle in the selected pair?',{kind:'pair',ids});
@@ -230,17 +272,24 @@ function resolveNight(game){
   }
   if(!changed)event(game,'quiet');
 }
-export function advance(game,now){
+export function advance(game,now,draw=randomInt){
   if(game.paused!==null||!game.deadline||now<game.deadline||game.phase==='result')return false;
   if(game.phase==='day'){stage(game,'vote',now,game.config.vote);return true;}
   if(game.phase==='vote'){
     resolveVote(game);
-    if(!finish(game,now))stage(game,'night',now,game.config.night);
+    if(!finish(game,now)){
+      if(game.day===1&&game.config.omen){
+        const face=draw(6)+1;
+        game.omen={face,seal:face<=3?face-1:null};
+        event(game,'omen',game.omen);
+      }
+      stage(game,'night',now,game.config.night);
+    }
     return true;
   }
   if(game.phase==='night'){
     resolveNight(game);
-    if(!finish(game,now))stage(game,'dawn',now,5);
+    if(!finish(game,now,true))stage(game,'dawn',now,5);
     return true;
   }
   game.day++;
@@ -252,7 +301,7 @@ export function projection(game,roster,id,now){
   const me=seatOf(game,id), reveal=game.phase==='result';
   const circle=me&&factionOf(me)==='circle';
   return {phase:game.phase,label:phases[game.phase],phaseId:game.phaseId,day:game.day,seals:game.seals,
-    serverNow:now,ghost:game.config.ghost,deadline:reveal?null:game.deadline,paused:game.paused,restoreOnly:game.restoreOnly,
+    serverNow:now,ghost:game.config.ghost,dice:game.config.dice,omen:game.omen??null,deadline:reveal?null:game.deadline,paused:game.paused,restoreOnly:game.restoreOnly,
     seats:game.cards.map(card=>{
       const person=roster.find(row=>row.id===card.id);
       return {id:card.id,name:person.name,alive:card.alive,bot:person.bot,
@@ -261,7 +310,7 @@ export function projection(game,roster,id,now){
     counts:distribution(game.cards.length,game.config.wild),claims:game.claims,
     pool:game.config.pool.filter(key=>game.config.chaos||!['shakuni','dushala'].includes(key)),
     ledger:game.ledger.slice(-100),chat:game.publicChat, winner:game.winner,personal:game.personal,
-    ...(me?{me:{id,role:me.role,alive:me.alive,past:me.past,notes:me.notes,choices:actions(game,me),
+    ...(me?{me:{id,role:me.role,alive:me.alive,past:me.past,notes:me.notes,fate:me.fate??null,choices:actions(game,me),
       ballots:ballot(game,me),picked:game.night[id]??{},vote:game.votes[id]??null,
       canRestore:game.phase==='day'&&me.alive&&me.role==='yudhishthira'&&!me.used&&game.seals.includes(false),
       ...(circle?{allies:game.cards.filter(row=>factionOf(row)==='circle').map(row=>row.id),circleChat:me.alive?game.circleChat:[]}:{})}}:{})};
