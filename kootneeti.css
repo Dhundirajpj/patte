@@ -59,7 +59,7 @@
 .kt{--kt-ink:#211d18;--kt-cream:#fdf6e7;--kt-line:#d6c5a3;background:#efe5d1}
 .kt .kt-hero{min-height:clamp(18rem,32vw,28rem);align-content:center;position:relative;overflow:hidden;
   background:linear-gradient(90deg,#102721 0%,#102721eb 31%,#10272155 71%,#10272126),
-  #17372d url('/kootneeti-court-v2.34.0.webp') center 54% / cover no-repeat}
+  #17372d url('/mayasabha-palace-v2.37.3.webp') center 54% / cover no-repeat}
 .kt .kt-hero-live{min-height:0;padding-block:clamp(1.15rem,3vw,2rem);background-position:center,center 49%}
 .kt .kt-hero-live h1{font-size:clamp(2.25rem,5vw,3.65rem)}
 .kt .kt-hero-copy{max-width:41rem}
@@ -214,3 +214,58 @@
 .kt .kt-seat-matrix th,.kt .kt-seat-matrix td{padding:.4rem .55rem;text-align:center;border-bottom:1px solid var(--kt-line)}
 .kt .kt-seat-matrix thead th{position:sticky;top:0;background:#254538;color:#fff2d1;font-size:.82rem}
 .kt .kt-seat-matrix tbody tr:nth-child(even){background:#f0e8d4}
+
+/* Mayasabha's role deck, phases and reference guide. */
+.kt .gh-council,.kt [data-revealed-faction="council"]{--gh-accent:#214d89;--gh-edge:#6689b7;--gh-paper:#edf5ff;--gh-tag:#dceafb}
+.kt .gh-circle,.kt [data-revealed-faction="circle"]{--gh-accent:#8d2431;--gh-edge:#b96870;--gh-paper:#fff0ef;--gh-tag:#fadddd}
+.kt .gh-independent,.kt [data-revealed-faction="independent"]{--gh-accent:#454e59;--gh-edge:#77818d;--gh-paper:#f0f2f4;--gh-tag:#e0e4e8}
+.kt .gh-card{display:grid;gap:.62rem;padding:1rem;border:2px solid var(--gh-edge);border-top:.35rem solid var(--gh-accent);border-radius:.75rem;background:var(--gh-paper);min-width:0;overflow-wrap:anywhere}
+.kt .kt-seat[data-revealed-faction]{border:2px solid var(--gh-edge);background:var(--gh-paper)}
+.kt .gh-card-top{display:grid;align-items:center;grid-template-columns:minmax(4rem,26%) 1fr;gap:.78rem}
+.kt .gh-card-top .kt-portrait{border:1px solid var(--gh-edge)}
+.kt .gh-card .gh-script,.kt .gh-card .gh-rank{display:block}
+.kt .gh-card .gh-rank{width:fit-content;padding:.16rem .42rem;border-radius:.32rem;background:var(--gh-tag);color:var(--gh-accent);font-size:.79rem;font-weight:750}
+.kt .gh-timing{font-size:.82rem;color:var(--gh-accent)}
+.kt .gh-card .gh-script{font-size:1.15rem;color:var(--gh-accent);line-height:1.4}
+.kt .gh-card .gh-move{font-weight:700;color:var(--kt-ink)}
+.kt .gh-card dl{margin:.2rem 0 0;border-top:1px solid var(--gh-edge);padding-top:.4rem}
+.kt .gh-card dl dt{font-weight:700;margin-top:.45rem}
+.kt .gh-card dl dd{margin:0}
+.kt .gh-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.8rem}
+.kt .gh-gallery{display:grid;gap:.65rem;margin:1.1rem 0;min-width:0}
+.kt .gh-dialog-close{display:flex;justify-content:flex-end;margin-bottom:.65rem}
+.kt .kt-poster-dialog:has(.gh-card-grid){width:min(69rem,calc(100% - 1rem))}
+.kt .kt-poster-dialog .gh-card{color:var(--kt-ink)}
+.kt .gh-action{border-top:1px solid var(--kt-line);padding-top:.75rem;display:grid;gap:.5rem}
+.kt .gh-action>button{justify-self:start}
+.kt .gh-jyoti{grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr))}
+.kt .gh-verdict{font-weight:800;font-size:1.3rem}
+.kt .gh-guide{display:grid;gap:1rem}
+.kt .gh-guide nav ul{display:flex;flex-wrap:wrap;gap:.65rem;list-style:none;margin:0;padding:0;font-weight:700}
+.kt .gh-guide .gh-article{background:#fff8ea;border:1px solid var(--kt-line);border-radius:.75rem;padding:clamp(.75rem,3vw,2.1rem);min-width:0}
+.kt .gh-article :is(h2,h3,h4){margin-top:1.15em;scroll-margin-top:1.5rem}
+.kt .gh-article p{margin:.65em 0}
+.kt .gh-article li+li{margin-top:.35rem}
+.kt .gh-scroll-table{max-width:100%;overflow-x:auto;outline-offset:2px}
+.kt .gh-article table{width:100%;border-collapse:collapse;margin:.65rem 0;text-align:left}
+.kt .gh-article :is(th,td){padding:.5rem .65rem;vertical-align:top;border-bottom:1px solid #e4d6bb;min-width:6rem}
+.kt .gh-article th{background:#e9dfc8}
+.kt .gh-article tbody tr:nth-child(even){background:#f6eedb}
+.kt :is(.kt-portrait-arjuna,.kt-portrait-nakula,.kt-portrait-jayadratha,.kt-portrait-ghatotkacha,.kt-portrait-shishupala){
+ background-image:url('/gudhasabha-portraits-v2.37.0.webp');background-size:300% 200%
+}
+.kt .kt-portrait-nakula,.kt .kt-portrait-shishupala{--kt-x:50%}
+.kt .kt-portrait-jayadratha{--kt-x:100%}
+.kt .kt-portrait-ghatotkacha,.kt .kt-portrait-shishupala{--kt-y:100%}
+
+.kt .gh-languages{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
+.kt .gh-languages a{background:#fff8ea;border:1px solid var(--kt-line);border-radius:.4rem;padding:.4rem .7rem;color:var(--kt-ink)}
+.kt .gh-languages a[aria-current]{background:#254739;border-color:#a98c52;color:var(--kt-cream);font-weight:700}
+.kt .kt-hero .gh-languages a{background:#18332e;color:var(--kt-cream);border-color:#bca16a}
+.kt .kt-hero .gh-languages a[aria-current]{background:#f9d892;color:var(--kt-ink)}
+.kt :is(.kt-hero-copy,.gh-article):lang(mr),.kt :is(.kt-hero-copy,.gh-article):lang(hi),.kt :is(.kt-hero-copy,.gh-article):lang(sa){
+  font-family:'Noto Sans Devanagari','Kohinoor Devanagari',Mangal,system-ui,sans-serif;line-height:1.65
+}
+.kt :is(.kt-hero-copy,.gh-article):is(:lang(mr),:lang(hi),:lang(sa)) :is(h1,h2,h3){
+  font-family:'Noto Serif Devanagari','Noto Sans Devanagari','Kohinoor Devanagari',Mangal,system-ui,sans-serif;line-height:1.18;letter-spacing:normal
+}

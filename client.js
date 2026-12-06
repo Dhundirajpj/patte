@@ -444,7 +444,7 @@ function home(){
     (game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??queue?.multi):'')+'</div><div class="actions">'+botLevelField('solo-bot-level')+button('Play with bots','solo','primary')+
     button('Find public table','queue')+'<a class="button" href="/ranked?game='+game+'">Ranked play</a><a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div><label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>'+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
-    '</section><section id="social-deduction" class="panel selection cabinet-selection"><div><h2>Social Deduction</h2><p>Kootneeti (Court Intrigue) · 4–25 seats</p></div><a class="button primary" href="/kootneeti">Open Kootneeti</a></section>'+rulebook();
+    '</section><section id="social-deduction" class="panel selection cabinet-selection"><div><h2>Social Deduction</h2><p>Mayasabha · Palace of Illusions · 4–25 seats</p></div><a class="button primary" href="/mayasabha">Open Mayasabha</a></section>'+rulebook();
 }
 function playerLobby(active,invited){
   const accessible=Object.entries(catalog).filter(([,entry])=>entry.available!==false);
