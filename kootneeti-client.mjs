@@ -1,5 +1,5 @@
 import {characters} from './characters.mjs';
-import {characterGuide,distribution,factions,fateRoles,phases,roles,seals,voiceRooms} from './kootneeti-roles.mjs';
+import {allowedByChaos,baseRoles,characterGuide,distribution,factions,fateRoles,maxIndependents,phases,rolePlaces,roles,seatLimits,seatMixes,seals,sides,specialistLimits,voiceRooms} from './kootneeti-roles.mjs';
 
 const query=new URLSearchParams(location.search);
 const group=/^[a-f0-9]{24}$/.test(query.get('group'))?query.get('group'):null;
@@ -19,7 +19,7 @@ const field=(label,inner)=>'<label class="field"><span>'+h(label)+'</span>'+inne
 const number=(key,label,n,min,max)=>field(label,'<input name="'+key+'" type="number" value="'+n+'" min="'+min+'" max="'+max+'" required>');
 const check=(key,label,checked)=>'<label class="kt-check"><input name="'+key+'" type="checkbox"'+(checked?' checked':'')+'>'+h(label)+'</label>';
 const preferredName=()=>localStorage.getItem('patte.nickname')??localStorage.getItem('patteName')??'';
-const defaultConfig={size:7,wild:0,day:90,vote:25,night:30,chaos:true,ghost:false,dice:true,omen:false,pool:Object.keys(roles)};
+const defaultConfig={size:seatLimits.defaultSize,wild:0,day:90,vote:25,night:30,chaos:true,ghost:false,dice:true,omen:false,pool:Object.keys(roles),required:[]};
 let state=null, busy=false, reconnect=false, requested=0, accepted=0, clockBias=0, statusTimer, draft='';
 let password='', animateRoll=false;
 const seatSecret=()=>localStorage.getItem('patte-kootneeti:'+code)??'';
@@ -88,10 +88,10 @@ function hero(active=false){
     (active?'<div class="kt-summary"><p>Table <strong>'+h(state.code)+'</strong> · '+h(match?.label??phases.lobby)+
       (match?' · Round '+match.day:'')+'</p><div class="kt-actions">'+
       (match&&!match.winner?'<strong id="kt-timer" class="kt-timer" aria-label="Phase timer"></strong>':'')+
-      button('Copy invite','invite')+button('Character guide','guide')+'</div></div>':
+      button('Copy invite','invite')+button('Character guide','guide')+button('Role hierarchy','hierarchy')+'</div></div>':
       '<p>Three seals hold the royal court together. Find the Hidden Circle before it breaks them.</p>'+
       '<div class="kt-actions"><a class="button primary" href="'+(code?'#kt-join':'#kt-create')+'">'+(code?'Enter table':'Create a table')+'</a>'+
-      '<a class="button" href="#kt-rules">How to play</a>'+button('Character guide','guide')+'</div>')+'</section>';
+      '<a class="button" href="#kt-story">The story</a><a class="button" href="#kt-rules">How to play</a>'+button('Character guide','guide')+button('Role hierarchy','hierarchy')+'</div>')+'</section>';
 }
 function portrait(id){
   const icon=characterGuide[id].motif;
@@ -100,29 +100,62 @@ function portrait(id){
 function posterLead(id){
   const role=roles[id], guide=characterGuide[id];
   return '<div class="kt-poster-lead '+role.faction+'">'+portrait(id)+'<div><span class="kt-devanagari" lang="hi">'+h(guide.script)+
-    '</span><h3>'+h(role.name)+'</h3><p>'+h(factions[role.faction])+'</p></div></div>';
+    '</span><h3>'+h(role.name)+'</h3><p>'+h(factions[role.faction])+'</p><span class="kt-role-place">'+
+    h(sides[role.faction].label)+' · '+h(rolePlaces[id])+'</span></div></div>';
+}
+function factionHeading(key,side){
+  const count=Object.values(side.groups).flat().length;
+  return '<p class="kt-side-count">'+h(side.label)+' · '+count+' roles</p><h3>'+h(factions[key])+'</h3><p>'+h(side.goal)+'</p>';
 }
 function gallery(){
-  return '<div class="kt-gallery">'+Object.entries(roles).map(([id,role])=>
-    '<button type="button" class="kt-character '+role.faction+'" data-action="poster" data-seat="'+id+'">'+portrait(id)+
-    '<span class="kt-devanagari" lang="hi">'+h(characterGuide[id].script)+'</span><strong>'+h(role.name)+'</strong></button>').join('')+'</div>';
+  return '<div class="kt-sides">'+Object.entries(sides).map(([key,side])=>
+    '<section class="kt-side '+key+'">'+factionHeading(key,side)+'<div class="kt-gallery kt-gallery-explained">'+
+    Object.values(side.groups).flat().map(id=>
+      '<button type="button" class="kt-character '+key+'" data-action="poster" data-seat="'+id+'">'+portrait(id)+
+      '<span class="kt-devanagari" lang="hi">'+h(characterGuide[id].script)+'</span><strong>'+h(roles[id].name)+'</strong>'+
+      '<span class="kt-place-label">'+h(rolePlaces[id])+'</span><span class="kt-role-summary">'+h(characterGuide[id].action)+'</span></button>').join('')+
+    '</div></section>').join('')+'</div>';
 }
-function showPoster(id){
+function hierarchyView(){
+  return '<div class="kt-hierarchy" aria-label="Role hierarchy">'+
+    '<div class="kt-hierarchy-root"><strong>The Royal Court</strong><span>20 characters · 3 sides</span></div>'+
+    '<div class="kt-branches">'+Object.entries(sides).map(([key,side])=>
+      '<section class="kt-branch '+key+'">'+factionHeading(key,side)+'<ul class="kt-role-groups">'+
+      Object.entries(side.groups).map(([place,ids])=>'<li><strong>'+h(place)+'</strong><ul>'+
+        ids.map(id=>'<li>'+button(roles[id].name,'poster',id)+'</li>').join('')+'</ul></li>').join('')+'</ul></section>').join('')+'</div>'+
+    '<p class="kt-muted">The branches show what each character does. Each active player gets one regular council vote.</p></div>';
+}
+function showPoster(id,view){
   const role=Object.hasOwn(roles,id)?roles[id]:null;
   const close='<form method="dialog"><button class="button">Close</button></form>';
-  if(!role){
-    poster.innerHTML='<div class="kt-summary"><h2>Character guide</h2>'+close+'</div>'+gallery();
+  poster.classList.toggle('kt-poster-wide',!role);
+  if(view==='combinations'){
+    poster.innerHTML='<div class="kt-summary"><h2>Seat combinations</h2>'+close+'</div>'+combinations();
+  }else if(!role){
+    const isTree=view==='hierarchy';
+    poster.innerHTML='<div class="kt-summary"><h2>'+(isTree?'Role hierarchy':'Character guide')+'</h2>'+close+'</div>'+
+      '<div class="kt-actions kt-guide-nav">'+button(isTree?'All 20 characters':'Role hierarchy',isTree?'guide':'hierarchy')+'</div>'+
+      (isTree?hierarchyView():gallery());
   }else{
     const guide=characterGuide[id];
-    poster.innerHTML='<div class="kt-summary">'+button('All characters','guide')+close+'</div>'+posterLead(id)+
+    poster.innerHTML='<div class="kt-summary"><div class="kt-actions">'+button('All characters','guide')+
+      button('Role hierarchy','hierarchy')+'</div>'+close+'</div>'+posterLead(id)+
       '<dl class="kt-poster-notes"><div><dt>What to do</dt><dd>'+h(guide.action)+'</dd></div>'+
       '<div><dt>Example</dt><dd>'+h(guide.example)+'</dd></div><div><dt>What can interfere</dt><dd>'+h(role.interaction)+'</dd></div>'+
       '<div><dt>Table talk</dt><dd>'+h(role.bluff)+'</dd></div>'+
       (fateRoles.has(id)?'<div><dt>Optional Fate Die</dt><dd>Save two questions first. You can name a cursed face and roll once per match. It has a 1 in 6 chance to eliminate you and a 5 in 6 chance to add one question.</dd></div>':'')+
-      '</dl><p class="kt-muted">'+h(role.unlock)+'+ seats · '+(role.priority?'Night resolution order '+role.priority:'Day or passive')+'</p>';
+      '</dl><p class="kt-muted">'+h(role.unlock)+'+ seats · '+(role.priority?'Night action':role.target==='day'?'Day action':'Passive role')+'</p>';
   }
   if(!poster.open)poster.showModal();
   poster.scrollTop=0;
+}
+function storyView(){
+  return '<section id="kt-story" class="kt-story kt-panel" aria-labelledby="kt-story-title"><div class="kt-story-copy">'+
+    '<p class="kt-story-kicker">A story inspired by the Mahabharata</p><h2 id="kt-story-title">The Night of the Three Seals</h2>'+
+    '<p>After a game of dice divides the kingdom, the rival houses agree to one last night of talks. Three seals hold their truce together: Accord, Justice and Trust.</p>'+
+    '<p>Someone inside the court wants the truce to fail. By day, citizens question each other and vote. By night, the Hidden Circle moves against the seals. A few guests have plans of their own.</p>'+
+    '<p><strong>Even an ordinary citizen can decide what happens next. One careful question or one vote can change the fate of the court.</strong></p>'+
+    '</div><div class="kt-story-art" aria-hidden="true"><div>◈ <span>✥</span> ❋</div></div></section>';
 }
 function rulesView(){
   return '<section id="kt-rules" class="kt-panel kt-wide"><h2>How to play</h2>'+
@@ -131,21 +164,45 @@ function rulesView(){
     '<p><strong>How do we win?</strong> The Council must unseat the whole Circle. The Circle wins by breaking all three seals or becoming as numerous as everyone else still at the table. Independents can earn their own wins.</p>'+
     '<details><summary>Rules for dice, ties and short tables</summary><p>During the first night, the Circle can target seals. It can remove a seat from the second night. Voting ties and votes without a majority leave things unchanged. A match still unresolved after 15 rounds is a draw.</p>'+
     '<p>With the Fate Die on, Sahadeva and Kripa can safely ask two questions, then risk elimination for a third. With the optional First Night Omen on, 1–3 ward one seal for that night. Faces 4–6 leave all seals as they are.</p></details>'+
-    '<details><summary>Open the 16 character posters</summary>'+gallery()+'</details></section>';
+    '<div class="kt-actions">'+button('All 20 character cards','guide')+button('See the role hierarchy','hierarchy')+
+      button('Seat combinations','combinations')+'</div></section>';
+}
+function combinations(){
+  return '<p>Each row covers one table size. Pick a Neutral column to see how many Good seats remain. The Bad count is fixed.</p>'+
+    '<p class="kt-muted">Four seats start with one Dushasana, two Samanya Jana and one of Vidura or Bhishma. The host can exclude the two protectors for a simpler three-citizen setup.</p>'+
+    '<div class="kt-seat-matrix" role="region" aria-label="All supported seat combinations" tabindex="0"><table><thead><tr>'+
+      '<th scope="col">Seats</th><th scope="col">Bad</th>'+[0,1,2,3].map(wild=>'<th scope="col">Good with '+wild+' Neutral</th>').join('')+
+    '</tr></thead><tbody>'+seatMixes.map(({size,counts})=>
+      '<tr><th scope="row">'+size+'</th><td>'+counts[0].circle+'</td>'+
+        [0,1,2,3].map(wild=>'<td>'+(counts[wild]?.council??'—')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div><p class="kt-muted">Use the same mix for humans and bots. Each player draws one role.</p>';
+}
+function rolePoolFields(config){
+  return Object.entries(sides).map(([faction,side])=>'<fieldset><legend>'+h(side.label)+'</legend>'+
+    '<p class="kt-muted" data-role-limit="'+faction+'"></p><div class="kt-roles kt-role-choices">'+
+    Object.values(side.groups).flat().map(id=>{
+      const role=roles[id], fixed=baseRoles.includes(id);
+      const picked=config.required?.includes(id)?'required':config.pool.includes(id)||role.unlock>config.size?'draw':'excluded';
+      const selection=[['draw','In the draw'],['required','Required'],['excluded','Excluded']];
+      return '<label data-unlock="'+role.unlock+'"><span>'+h(role.name)+'</span>'+(fixed?'<span class="kt-pool-fixed">Always dealt</span>':
+        '<select name="roleChoice" data-role="'+id+'">'+selection.map(([value,label])=>option(value,label,picked)).join('')+'</select>')+'</label>';
+    }).join('')+'</div></fieldset>').join('');
 }
 function configFields(config){
-  const wild=[0,1,2].map(n=>option(String(n),n===0?'Off':String(n),String(config.wild))).join('');
-  return '<div class="kt-controls">'+number('size','Total seats',config.size,5,25)+
+  const wild=[0,1,2,3].map(n=>option(String(n),n===0?'Off':String(n),String(config.wild))).join('');
+  return '<div class="kt-controls">'+number('size','Total seats',config.size,seatLimits.min,seatLimits.max)+
     field('Svapaksha (Independents)','<select name="wild">'+wild+'</select>')+
     number('day','Deliberation (sec)',config.day,20,240)+number('vote','Vote (sec)',config.vote,10,90)+
     number('night','Night (sec)',config.night,10,90)+'</div><div class="kt-counts" data-counts>'+countsText(config)+'</div>'+
+    '<div class="kt-actions">'+button('See all seat combinations','combinations')+'</div>'+
     check('chaos','Allow Visha (Corruption) and Bhranti (Illusion)',config.chaos)+
     check('ghost','Allow one restoration vote from each banished seat',config.ghost)+
     check('dice','Fate Die · Risk your seat for a third question',config.dice)+
     check('omen','First Night Omen · Roll for a public seal ward',config.omen)+
-    '<details><summary>Role pool</summary><fieldset><legend>Eligible roles</legend><div class="kt-roles">'+Object.entries(roles).map(([id,role])=>
-      '<label data-unlock="'+role.unlock+'"><input type="checkbox" name="pool" value="'+id+'"'+
-      (config.pool.includes(id)||role.unlock>config.size?' checked':'')+(['nakula','dushasana'].includes(id)?' disabled':'')+'>'+h(role.name)+'</label>').join('')+'</div></fieldset></details>';
+    '<details class="kt-role-settings"><summary>Choose characters</summary>'+
+    '<p>Required characters are guaranteed a seat. In the draw means they may be dealt. Excluded removes them. The deal still assigns every role at random.</p>'+
+    '<p class="kt-muted">Samanya Jana and Dushasana always appear and fill spare seats on their sides.</p>'+
+    rolePoolFields(config)+'</details>';
 }
 function profileFields(){
   return field('Nickname','<input name="name" autocomplete="nickname" maxlength="24" value="'+h(preferredName())+'" required>')+
@@ -159,7 +216,7 @@ function entrance(){
     (valid?form('watch',field('Room password, if set','<input name="password" type="password" maxlength="64" autocomplete="off">'),'Watch table'):'');
   const create=form('create',(!group?profileFields()+field('Room password (optional)','<input name="password" type="password" minlength="4" maxlength="64" autocomplete="new-password">'):'')+
     configFields(defaultConfig)+check('fill','Fill every spare seat with bots',false),'Create table');
-  app.innerHTML=hero()+'<div class="kt-grid">'+
+  app.innerHTML=hero()+storyView()+'<div class="kt-grid">'+
     (valid?'<div id="kt-join">'+panel('Pravesha (Join table)',join)+'</div>':'')+
     '<div id="kt-create">'+panel(group?'Create a Group table':'Create a private table',create)+'</div>'+
     (!valid&&!group?'<div id="kt-join">'+panel('Pravesha (Join table)',join)+'</div>':'')+rulesView()+'</div>';
@@ -265,8 +322,10 @@ function privateControls(match){
   let controls='';
   if(match.paused!==null)controls='<p>The host has paused the table.</p>';
   else if(phase==='day'&&me.alive){
-    controls='<p class="kt-muted">A claim is public. You can claim your actual role, bluff, or leave it blank.</p>'+
+    controls=me.claimBlocked?'<p class="kt-muted">You may talk and vote this round. The public role-claim control is unavailable.</p>':
+      '<p class="kt-muted">A claim is public. You can claim your actual role, bluff, or leave it blank.</p>'+
       form('claim',field('Public role claim',select('value',match.pool,id=>roles[id].name,match.claims[me.id])),'Publish claim');
+    if(me.canExtend)controls+=button('Ask for 20 more seconds','extendDiscussion');
     if(me.canRestore)controls+=button('Call restoration vote','restoreVote');
   }else if(phase==='vote'&&me.ballots.length){
     controls='<p class="kt-muted">Your choice stays private until the ballot closes.</p>'+
@@ -289,6 +348,7 @@ function ledgerView(match){
   const line=row=>{
     switch(row.type){
       case 'claim':return nameFor(row.seat)+' claims '+roles[row.role].name+'.';
+      case 'extended':return nameFor(row.seat)+' gave the council 20 more seconds to talk.';
       case 'restoreMotion':return nameFor(row.seat)+' called a restoration vote.';
       case 'exiled':return nameFor(row.seat)+' was banished by the Council.';
       case 'removed':return nameFor(row.seat)+' lost their seat overnight.';
@@ -348,11 +408,30 @@ function render(){
 function syncConfig(){
   for(const element of app.querySelectorAll('form')){
     if(!element.elements.size)continue;
-    const size=Number(element.elements.size.value), max=size>=18?2:size>=11?1:0;
+    const size=Number(element.elements.size.value);
+    if(!Number.isInteger(size)||size<seatLimits.min||size>seatLimits.max)continue;
+    const max=maxIndependents(size);
     for(const item of element.elements.wild.options)item.disabled=Number(item.value)>max;
     if(Number(element.elements.wild.value)>max)element.elements.wild.value='0';
-    for(const role of element.querySelectorAll('[data-unlock]'))role.hidden=Number(role.dataset.unlock)>size;
-    element.querySelector('[data-counts]').innerHTML=countsText({size,wild:Number(element.elements.wild.value)});
+    const wild=Number(element.elements.wild.value), chaos=element.elements.chaos.checked;
+    const limits=specialistLimits(size,wild);
+    for(const row of element.querySelectorAll('[data-unlock]'))row.hidden=Number(row.dataset.unlock)>size;
+    const selected={council:0,circle:0,independent:0};
+    for(const choice of element.querySelectorAll('[data-role]')){
+      const id=choice.dataset.role, faction=roles[id].faction;
+      choice.disabled=roles[id].unlock>size||!allowedByChaos(id,chaos);
+      choice.options[1].disabled=limits[faction]===0;
+      if(!choice.disabled&&choice.value==='required'){
+        if(limits[faction]===0)choice.value='draw';
+        else selected[faction]++;
+      }
+    }
+    for(const node of element.querySelectorAll('[data-role-limit]')){
+      const faction=node.dataset.roleLimit;
+      node.textContent=selected[faction]+' of '+limits[faction]+' specialist slots marked Required.';
+      node.classList.toggle('kt-pool-over',selected[faction]>limits[faction]);
+    }
+    element.querySelector('[data-counts]').innerHTML=countsText({size,wild});
   }
 }
 function paintClock(){
@@ -363,9 +442,12 @@ function paintClock(){
   timer.textContent=(paused!==null?'Paused · ':'')+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
 function parseConfig(fields,element){
-  return {size:Number(fields.get('size')),wild:Number(fields.get('wild')),day:Number(fields.get('day')),
+  const size=Number(fields.get('size'));
+  const choices=[...element.querySelectorAll('[data-role]')].filter(choice=>roles[choice.dataset.role].unlock<=size);
+  return {size,wild:Number(fields.get('wild')),day:Number(fields.get('day')),
     vote:Number(fields.get('vote')),night:Number(fields.get('night')),chaos:fields.has('chaos'),ghost:fields.has('ghost'),dice:fields.has('dice'),omen:fields.has('omen'),
-    pool:['nakula','dushasana',...Array.from(element.querySelectorAll('[name=pool]:checked:not([disabled])')).map(input=>input.value)]};
+    pool:[...baseRoles,...choices.filter(choice=>choice.value!=='excluded').map(choice=>choice.dataset.role)],
+    required:choices.filter(choice=>!choice.disabled&&choice.value==='required').map(choice=>choice.dataset.role)};
 }
 async function action(name,extra){
   if(busy)return;
@@ -385,7 +467,7 @@ async function action(name,extra){
   }finally{busy=false;}
 }
 app.addEventListener('input',event=>{
-  if(['size','wild'].includes(event.target.name))syncConfig();
+  if(['size','wild','chaos','roleChoice'].includes(event.target.name))syncConfig();
   if(event.target.form?.dataset.form==='chat')draft=event.target.value;
 });
 app.addEventListener('submit',event=>{
@@ -424,8 +506,8 @@ document.body.addEventListener('click',event=>{
   const el=event.target.closest('button[data-action]');
   if(!el)return;
   const name=el.dataset.action;
-  if(name==='guide'||name==='poster'){
-    showPoster(el.dataset.seat);
+  if(['guide','hierarchy','poster','combinations'].includes(name)){
+    showPoster(el.dataset.seat,name);
   }else if(name==='skipAbility'){
     void action('ability',{value:'pass',phaseId:state.match.phaseId});
   }else if(name==='invite'){

@@ -24,6 +24,7 @@ const assets=new Map([
   ['/kootneeti','kootneeti.html','text/html; charset=utf-8'],
   ['/kootneeti-court-v2.34.0.webp','kootneeti-court-v2.34.0.webp','image/webp'],
   ['/kootneeti-portraits-v2.34.0.webp','kootneeti-portraits-v2.34.0.webp','image/webp'],
+  ['/kootneeti-portraits-v2.35.0.webp','kootneeti-portraits-v2.35.0.webp','image/webp'],
   ['/kootneeti.css','kootneeti.css','text/css; charset=utf-8'],
   ['/kootneeti-client.mjs','kootneeti-client.mjs','text/javascript; charset=utf-8'],
   ['/kootneeti-roles.mjs','kootneeti-roles.mjs','text/javascript; charset=utf-8'],

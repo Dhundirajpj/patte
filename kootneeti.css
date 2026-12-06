@@ -148,3 +148,69 @@
   .kt .kt-two-fields,.kt .kt-call-list{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){.kt .kt-dice.rolled .kt-die{animation:none}}
+
+.kt .kt-story{margin-top:.9rem;padding:0;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:0;overflow:hidden;
+  background:#f9efd8;border-color:#c7a970}
+.kt .kt-story-copy{display:grid;gap:.6rem;padding:clamp(1rem,4vw,2.1rem)}
+.kt .kt-story-kicker{color:#725128;text-transform:uppercase;letter-spacing:.12em;font-size:.72rem;font-weight:750}
+.kt .kt-story-art{display:grid;align-items:end;min-height:9rem;background:linear-gradient(0deg,#162c23d9,transparent 70%),
+  #1d382c url('/kootneeti-court-v2.34.0.webp') 91% 56% / cover no-repeat}
+.kt .kt-story-art>div{justify-self:center;margin-bottom:.8rem;padding:.4rem .9rem;border:1px solid #e0b96f;border-radius:4.5rem;
+  color:#ffe1a0;background:#1f3e33;letter-spacing:.38em;font-size:1.35rem;line-height:1}
+.kt .kt-story-art span{color:#ffebba}
+.kt .kt-poster-dialog.kt-poster-wide{width:min(67.5rem,calc(100% - 1.6rem))}
+.kt .kt-guide-nav{margin-bottom:.72rem}
+.kt .kt-sides{display:grid;gap:1rem}
+.kt .kt-side,.kt .kt-branch{display:grid;align-content:start;gap:.45rem;padding:.8rem;border:1px solid var(--kt-line);border-radius:.55rem;
+  border-top:.24rem solid var(--kt-faction);background:#fff9ed;min-width:0}
+.kt .kt-side-count,.kt .kt-role-place,.kt .kt-place-label{font-size:.75rem;font-weight:750;line-height:1.25}
+.kt .kt-side-count{color:var(--kt-faction);text-transform:uppercase;letter-spacing:.08em}
+.kt .kt-role-place{display:inline-block;margin-top:.38rem;padding:.2rem .45rem;border:1px solid currentColor;border-radius:.35rem}
+.kt .kt-gallery-explained{margin-top:.2rem;grid-template-columns:repeat(4,minmax(0,1fr))}
+.kt .kt-gallery-explained .kt-character{gap:.27rem;padding:.42rem}
+.kt .kt-place-label{color:var(--kt-faction);padding-inline:.13rem}
+.kt .kt-role-summary{font-size:.81rem;font-weight:400;padding:0 .13rem .27rem;color:#504840;line-height:1.36}
+.kt .kt-hierarchy{display:grid;gap:.7rem}
+.kt .kt-hierarchy-root{position:relative;justify-self:center;display:grid;text-align:center;gap:.16rem;padding:.5rem 1.25rem;
+  border:1px solid #ba9c5e;border-radius:.52rem;background:#213e33;color:#ffebbd}
+.kt .kt-hierarchy-root::after{content:"";position:absolute;top:100%;left:50%;height:.76rem;border-left:1px solid #be9d67}
+.kt .kt-hierarchy-root span{font-size:.81rem}
+.kt .kt-branches{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;padding-top:.65rem}
+.kt .kt-branches::before{content:"";position:absolute;top:0;left:16.66%;right:16.66%;border-top:1px solid #be9d67}
+.kt .kt-branch{position:relative}
+.kt .kt-branch::before{content:"";position:absolute;bottom:100%;left:50%;height:.9rem;border-left:1px solid #be9d67}
+.kt .kt-role-groups,.kt .kt-role-groups ul{list-style:none;margin:0;padding:0;display:grid;gap:.3rem}
+.kt .kt-role-groups{margin-top:.25rem;gap:.6rem}
+.kt .kt-role-groups>li{border-left:2px solid #d7bd8c;padding-left:.5rem}
+.kt .kt-role-groups>li>strong{font-size:.88rem;color:var(--kt-faction)}
+.kt .kt-role-groups ul{margin-top:.28rem}
+.kt .kt-role-groups .button{width:100%;padding:.32rem .46rem;text-align:left;font-size:.8rem;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:700px){
+  .kt .kt-story{grid-template-columns:1fr}
+  .kt .kt-story-art{background-position:84% 58%;min-height:7rem}
+  .kt .kt-gallery-explained{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kt .kt-branches{grid-template-columns:1fr;padding-top:0;padding-left:.7rem;border-left:1px solid #be9d67}
+  .kt .kt-hierarchy-root{justify-self:start}
+  .kt .kt-branches::before,.kt .kt-hierarchy-root::after{display:none}
+  .kt .kt-branch::before{top:1.3rem;left:-.72rem;width:.7rem;height:0;border:0;border-top:1px solid #be9d67}
+}
+
+.kt :is(.kt-portrait-samanya,.kt-portrait-vikarna,.kt-portrait-ashwatthama,.kt-portrait-gandhari){
+  background-image:url('/kootneeti-portraits-v2.35.0.webp');background-size:200% 200%
+}
+.kt .kt-portrait-vikarna,.kt .kt-portrait-gandhari{--kt-x:100%}
+.kt .kt-portrait-ashwatthama,.kt .kt-portrait-gandhari{--kt-y:100%}
+
+.kt .kt-role-settings{display:grid;gap:.55rem}
+.kt .kt-role-settings p{margin:.25rem 0}
+.kt .kt-role-settings fieldset{margin-top:.5rem}
+.kt .kt-role-choices label{display:grid;align-content:start;gap:.22rem}
+.kt .kt-role-choices [hidden]{display:none}
+.kt .kt-role-choices label>span{overflow-wrap:anywhere}
+.kt .kt-pool-fixed{padding:.35rem .5rem;background:#e7ebdb;border-radius:.35rem;color:#254236;font-size:.83rem}
+.kt .kt-pool-over{color:#983e33;font-weight:700}
+.kt .kt-seat-matrix{overflow:auto;max-height:55vh;margin:.68rem 0;border:1px solid var(--kt-line);border-radius:.55rem}
+.kt .kt-seat-matrix table{width:100%;min-width:30rem;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.kt .kt-seat-matrix th,.kt .kt-seat-matrix td{padding:.4rem .55rem;text-align:center;border-bottom:1px solid var(--kt-line)}
+.kt .kt-seat-matrix thead th{position:sticky;top:0;background:#254538;color:#fff2d1;font-size:.82rem}
+.kt .kt-seat-matrix tbody tr:nth-child(even){background:#f0e8d4}
