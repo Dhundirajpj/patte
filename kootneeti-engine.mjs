@@ -1,0 +1,268 @@
+import {randomInt,randomUUID} from 'node:crypto';
+import {distribution,phases,roleFor,roles,seals} from './kootneeti-roles.mjs';
+
+export const reject=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
+const number=(value,min,max,message)=>{
+  if(!Number.isInteger(value)||value<min||value>max)reject(message);
+  return value;
+};
+const roleIds=Object.keys(roles);
+const repeat=['nakula','dushasana'];
+export function settings(input={}){
+  const size=number(input.size??7,5,25,'Choose 5 to 25 seats.');
+  const wild=number(input.wild??0,0,size>=18?2:size>=11?1:0,'Independents unlock at 11 and 18 seats.');
+  const eligible=roleIds.filter(id=>roles[id].unlock<=size);
+  const supplied=input.pool??eligible;
+  if(!Array.isArray(supplied)||supplied.some(id=>!roleFor(id)))reject('Choose a valid role pool.');
+  const pool=eligible.filter(id=>supplied.includes(id));
+  if(!repeat.every(id=>pool.includes(id)))reject('Nakula and Dushasana are required to fill seats.');
+  if(pool.filter(id=>roles[id].faction==='independent').length<wild)reject('Enable enough Independent roles.');
+  return {size,wild,pool,day:number(input.day??90,20,240,'Set deliberation to 20–240 seconds.'),
+    vote:number(input.vote??25,10,90,'Set voting to 10–90 seconds.'),
+    night:number(input.night??30,10,90,'Set night actions to 10–90 seconds.'),
+    chaos:input.chaos!==false,ghost:input.ghost===true};
+}
+function shuffle(values,draw){
+  const list=[...values];
+  for(let i=list.length-1;i>0;i--){
+    const j=draw(i+1);
+    [list[i],list[j]]=[list[j],list[i]];
+  }
+  return list;
+}
+export function newMatch(config,roster,now,draw=randomInt){
+  if(roster.length!==config.size)reject('Fill every seat before starting.');
+  const counts=distribution(roster.length,config.wild);
+  const selected=['council','circle','independent'].flatMap((faction,index)=>{
+    const candidates=shuffle(config.pool.filter(id=>roles[id].faction===faction&&!repeat.includes(id)&&
+      (config.chaos||!['shakuni','dushala'].includes(id))),draw);
+    const limit=faction==='independent'?counts[faction]:counts[faction]-1;
+    const chosen=candidates.slice(0,limit);
+    while(chosen.length<counts[faction])chosen.push(repeat[index]);
+    return chosen;
+  });
+  const deal=shuffle(selected,draw);
+  return {id:randomUUID(),config:{...config},phase:'day',phaseId:1,deadline:now+config.day*1000,paused:null,
+    day:1,cards:roster.map((seat,index)=>({id:seat.id,role:deal[index],alive:true,used:false,ghostUsed:false,vishaUntil:0,past:[],notes:[]})),
+    seals:[true,true,true],ledger:[],publicChat:[],circleChat:[],claims:{},claimants:{},votes:{},night:{},
+    lastBallot:[],restores:0,restoreOnly:false,winner:null,personal:[],logSeq:0};
+}
+const seatOf=(game,id)=>game.cards.find(seat=>seat.id===id);
+const factionOf=seat=>roles[seat.role].faction;
+const living=game=>game.cards.filter(row=>row.alive);
+export function event(game,type,fields={}){
+  game.ledger.push({id:++game.logSeq,day:game.day,type,...fields});
+  if(game.ledger.length>160)game.ledger.shift();
+}
+const note=(seat,day,text,evidence)=>seat.notes.push({day,text,evidence});
+function stage(game,phase,now,seconds){
+  game.phase=phase;
+  game.phaseId++;
+  game.deadline=now+1000*seconds;
+}
+function finish(game,now){
+  const live=living(game), circle=live.filter(seat=>factionOf(seat)==='circle').length;
+  let winner=null;
+  if(!circle)winner='council';
+  else if(game.seals.every(seal=>!seal)||circle>=live.length-circle)winner='circle';
+  else if(game.day>=15&&game.phase==='night')winner='draw';
+  if(!winner)return false;
+  game.personal=live.filter(seat=>(seat.role==='shalya'&&game.restores>=2)||
+    (seat.role==='karna'&&Object.values(game.claimants).some(ids=>ids.length>=2))).map(seat=>seat.id);
+  game.winner=winner;
+  game.endedAt=now;
+  stage(game,'result',now,0);
+  event(game,'result',{winner,personal:game.personal});
+  return true;
+}
+export function ballot(game,seat){
+  if(game.phase!=='vote'||(!seat.alive&&(!game.config.ghost||seat.ghostUsed)))return [];
+  return [...game.seals.flatMap((open,i)=>open?[]:['restore:'+i]),...(!game.restoreOnly&&seat.alive?
+    living(game).filter(target=>target.id!==seat.id).map(target=>'exile:'+target.id):[]),'pass'];
+}
+export function actions(game,seat){
+  if(game.phase!=='night'||!seat.alive)return {};
+  const role=roles[seat.role], other=living(game).filter(target=>target!==seat).map(target=>target.id);
+  const allSeals=game.seals.map((_,i)=>'seal:'+i);
+  const intact=allSeals.filter((_,i)=>game.seals[i]);
+  const moves={};
+  if(role.faction==='circle')moves.plot=[...intact,...(game.day>1?living(game)
+    .filter(target=>factionOf(target)!=='circle').map(target=>'remove:'+target.id):[]),'pass'];
+  if(role.limited&&seat.used)return moves;
+  let ability=[];
+  switch(role.target){
+    case 'seal':ability=intact;break;
+    case 'anySeal':ability=allSeals;break;
+    case 'other':ability=other.filter(id=>!['bhishma','dushala'].includes(seat.role)||seat.past.at(-1)!==id);break;
+    case 'pair':ability=other;break;
+    case 'audit':ability=game.lastBallot.some(row=>row.choice.startsWith('exile:'))?['audit']:[];break;
+    case 'signal':ability=other;break;
+    case 'claim':ability=other.filter(id=>game.claims[id]);break;
+    case 'veil':ability=[...other,...allSeals];break;
+  }
+  if(ability.length)moves.ability=ability;
+  return moves;
+}
+function actionChoice(game,seat,action,value){
+  const choices=actions(game,seat)[action];
+  if(!choices)reject('This action is unavailable.');
+  if(value==='pass')return value;
+  if(action==='ability'&&seat.role==='sahadeva'){
+    if(!Array.isArray(value)||value.length!==2||value[0]===value[1]||value.some(id=>!choices.includes(id)))reject('Choose two different seats.');
+    const pair=[...value].sort().join('|');
+    if(seat.past.includes(pair))reject('You already checked this pair.');
+    return pair;
+  }
+  if(action==='ability'&&seat.role==='sanjaya'){
+    if(!choices.includes(value?.id)||!['Trust','Doubt','Compare Claims'].includes(value.signal))reject('Choose a seat and a signal.');
+    return {id:value.id,signal:value.signal};
+  }
+  if(!choices.includes(value))reject('Choose an eligible target.');
+  return value;
+}
+export function play(game,id,action,value,now){
+  const seat=seatOf(game,id);
+  if(!seat||game.paused!==null)reject('The round is paused or the seat is unavailable.',409);
+  if(action==='claim'){
+    if(game.phase!=='day'||!seat.alive||!game.config.pool.includes(value))reject('Role claims belong in deliberation.');
+    if(game.claims[id]===value)return;
+    game.claims[id]=value;
+    if(!repeat.includes(value)&&(!['shakuni','dushala'].includes(value)||game.config.chaos)){
+      const ids=game.claimants[value]??=[];
+      if(!ids.includes(id))ids.push(id);
+    }
+    event(game,'claim',{seat:id,role:value});
+    return;
+  }
+  if(action==='restoreVote'){
+    if(game.phase!=='day'||!seat.alive||seat.role!=='yudhishthira'||seat.used||game.seals.every(Boolean))reject('Restoration vote unavailable.');
+    game.restoreOnly=true;seat.used=true;
+    event(game,'restoreMotion',{seat:id});
+    stage(game,'vote',now,game.config.vote);
+    return;
+  }
+  if(action==='vote'){
+    if(!ballot(game,seat).includes(value))reject('That ballot choice is unavailable.');
+    game.votes[id]=value;return;
+  }
+  if(game.phase!=='night'||!['plot','ability'].includes(action))reject('Night actions are closed.');
+  const choice=actionChoice(game,seat,action,value);
+  (game.night[id]??={})[action]=choice;
+}
+function tally(rows){
+  const counts=new Map();
+  for(const value of rows)if(value!=='pass')counts.set(value,(counts.get(value)??0)+1);
+  return [...counts].sort(([a,x],[b,y])=>y-x||a.localeCompare(b));
+}
+function resolveVote(game){
+  const size=living(game).length;
+  const rows=Object.entries(game.votes).map(([seat,choice])=>({seat,choice}));
+  for(const row of rows)if(row.choice!=='pass'&&!seatOf(game,row.seat).alive)seatOf(game,row.seat).ghostUsed=true;
+  game.lastBallot=rows;
+  event(game,'ballot',{rows});
+  const [top,second]=tally(rows.map(row=>row.choice));
+  if(!top||top[1]<=size/2||second?.[1]===top[1]){event(game,'noDecision');return;}
+  const [type,target]=top[0].split(':');
+  if(type==='restore'){
+    game.seals[Number(target)]=true;game.restores++;
+    event(game,'restored',{seal:Number(target)});return;
+  }
+  seatOf(game,target).alive=false;
+  event(game,'exiled',{seat:target});
+}
+function resolveNight(game){
+  const active=living(game);
+  const submitted=active.filter(seat=>game.night[seat.id]?.ability&&game.night[seat.id].ability!=='pass')
+    .sort((a,b)=>roles[a.role].priority-roles[b.role].priority||a.id.localeCompare(b.id));
+  const plot=tally(active.filter(seat=>factionOf(seat)==='circle').map(seat=>game.night[seat.id]?.plot??'pass'))[0]?.[0];
+  const [kind,destination]=(plot??'').split(':');
+  const ward=new Set(), protectedSeats=new Set(), cleansed=new Set(), veiled=new Set(), jammed=new Set();
+  const visha=new Set(active.filter(seat=>seat.vishaUntil>=game.day).map(seat=>seat.id));
+  let changed=false;
+  function circleMove(){
+    if(kind==='seal'&&(!ward.has(plot)||jammed.has(plot))){
+      game.seals[Number(destination)]=false;changed=true;event(game,'broken',{seal:Number(destination)});
+    }
+    if(kind==='remove'&&!protectedSeats.has(destination)){
+      seatOf(game,destination).alive=false;changed=true;event(game,'removed',{seat:destination});
+    }
+  }
+  for(const seat of submitted.filter(seat=>roles[seat.role].priority<50)){
+    const value=game.night[seat.id].ability;
+    const blocked=visha.has(seat.id);
+    if(roles[seat.role].limited)seat.used=true;
+    if(['bhishma','dushala'].includes(seat.role))seat.past=[value];
+    if(blocked)continue;
+    switch(seat.role){
+      case 'kunti':
+        visha.delete(value);seatOf(game,value).vishaUntil=0;cleansed.add(value);break;
+      case 'dushala':
+        if(!cleansed.has(value)){visha.add(value);seatOf(game,value).vishaUntil=game.day+1;}
+        break;
+      case 'shakuni':veiled.add(value);break;
+      case 'vidura':ward.add(value);break;
+      case 'bhishma':protectedSeats.add(value);break;
+      case 'duryodhana':jammed.add(value);break;
+    }
+  }
+  circleMove();
+  for(const seat of submitted.filter(seat=>roles[seat.role].priority>50)){
+    const choice=game.night[seat.id].ability, blocked=visha.has(seat.id);
+    if(roles[seat.role].limited)seat.used=true;
+    const report=(truth,label,evidence)=>note(seat,game.day,label+(truth!==blocked?' Yes.':' No.'),
+      evidence?{...evidence,yes:truth!==blocked}:undefined);
+    switch(seat.role){
+      case 'kripa':report(plot===choice&&!veiled.has(choice),seals[Number(choice.slice(5))]+' targeted?');break;
+      case 'sahadeva':{
+        const ids=choice.split('|');
+        seat.past.push(choice);
+        report(ids.some(id=>(factionOf(seatOf(game,id))==='circle')!==veiled.has(id)),'Hidden Circle in the selected pair?',{kind:'pair',ids});
+        break;
+      }
+      case 'yuyutsu':{
+        const ids=game.lastBallot.filter(row=>row.choice.startsWith('exile:')).map(row=>row.seat);
+        report(ids.some(id=>factionOf(seatOf(game,id))==='circle'),'Hidden Circle among banishment voters?',{kind:'pair',ids});break;
+      }
+      case 'draupadi':report(seatOf(game,choice).role===game.claims[choice]||veiled.has(choice),'Selected claim matches the dealt role?',
+        {kind:'claim',ids:[choice],role:game.claims[choice]});break;
+      case 'sanjaya':if(!blocked)note(seatOf(game,choice.id),game.day,'A private envoy signal: '+choice.signal);break;
+    }
+  }
+  if(!changed)event(game,'quiet');
+}
+export function advance(game,now){
+  if(game.paused!==null||!game.deadline||now<game.deadline||game.phase==='result')return false;
+  if(game.phase==='day'){stage(game,'vote',now,game.config.vote);return true;}
+  if(game.phase==='vote'){
+    resolveVote(game);
+    if(!finish(game,now))stage(game,'night',now,game.config.night);
+    return true;
+  }
+  if(game.phase==='night'){
+    resolveNight(game);
+    if(!finish(game,now))stage(game,'dawn',now,5);
+    return true;
+  }
+  game.day++;
+  game.restoreOnly=false;game.votes={};game.night={};
+  stage(game,'day',now,game.config.day);
+  return true;
+}
+export function projection(game,roster,id,now){
+  const me=seatOf(game,id), reveal=game.phase==='result';
+  const circle=me&&factionOf(me)==='circle';
+  return {phase:game.phase,label:phases[game.phase],phaseId:game.phaseId,day:game.day,seals:game.seals,
+    serverNow:now,ghost:game.config.ghost,deadline:reveal?null:game.deadline,paused:game.paused,restoreOnly:game.restoreOnly,
+    seats:game.cards.map(card=>{
+      const person=roster.find(row=>row.id===card.id);
+      return {id:card.id,name:person.name,alive:card.alive,bot:person.bot,
+        ...(reveal?{role:card.role,faction:factionOf(card)}:{})};
+    }),
+    counts:distribution(game.cards.length,game.config.wild),claims:game.claims,
+    pool:game.config.pool.filter(key=>game.config.chaos||!['shakuni','dushala'].includes(key)),
+    ledger:game.ledger.slice(-100),chat:game.publicChat, winner:game.winner,personal:game.personal,
+    ...(me?{me:{id,role:me.role,alive:me.alive,past:me.past,notes:me.notes,choices:actions(game,me),
+      ballots:ballot(game,me),picked:game.night[id]??{},vote:game.votes[id]??null,
+      canRestore:game.phase==='day'&&me.alive&&me.role==='yudhishthira'&&!me.used&&game.seals.includes(false),
+      ...(circle?{allies:game.cards.filter(row=>factionOf(row)==='circle').map(row=>row.id),circleChat:me.alive?game.circleChat:[]}:{})}}:{})};
+}
