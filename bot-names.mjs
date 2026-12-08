@@ -1,0 +1,1 @@
+export const botNames=Object.freeze(['Aloo','Bunty','Chikki','Doodle','Elaichi','Fizz','Gappu','Halwa','Imli','Jaadu','Kaju','Ladoo','Momo','Nimbu','Oreo','Piku','Quack','Rascal','Samosa','Toffee','Ullu','Vada','Waffle','Xylo','Yoyo','Zuzu']);

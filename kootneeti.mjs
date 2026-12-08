@@ -2,7 +2,8 @@ import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:cry
 import {promisify} from 'node:util';
 import {Worker} from 'node:worker_threads';
 import {characters} from './characters.mjs';
-import {advance,circleAccess,event,newMatch,play,projection,reject,settings} from './kootneeti-engine.mjs';
+import {botNames} from './bot-names.mjs';
+import {advance,circleAccess,event,newMatch,play,projection,reject,settings,skipTime} from './kootneeti-engine.mjs';
 import {distribution,roles,title,titleSubtitle,voiceRooms} from './kootneeti-roles.mjs';
 
 const away=30000, idle=2*3600000, heartbeat=2400, maxRooms=20;
@@ -14,7 +15,6 @@ const identity=(value,min,max,label)=>{
 const derivePassword=promisify(scrypt);
 const randomToken=()=>randomBytes(24).toString('base64url');
 const digest=value=>createHash('sha256').update(value).digest('hex');
-const alphabet=['Abhimanyu','Arjuna','Bhima','Drona','Ekalavya','Gandhari','Ghatotkacha','Iravan','Jayadratha','Kichaka','Madri','Pandu','Parikshit','Prativindhya','Satyaki','Satyavati','Subhadra','Sudeshna','Suparshwa','Uttara','Vasudeva','Virata','Vyasa','Aniruddha'];
 function voiceLinks(input={}){
   return Object.fromEntries(Object.keys(voiceRooms).flatMap(key=>{
     const value=typeof input?.[key]==='string'?input[key].trim():'';
@@ -95,11 +95,13 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
     if(input.fill===true)fill(room);
     return {room,player,credential};
   }
+  function addBot(room){
+    const taken=new Set(room.roster.map(player=>player.name.toLowerCase()));
+    const name=botNames.find(candidate=>!taken.has(candidate.toLowerCase()));
+    addPerson(room,{name,bot:true});
+  }
   function fill(room){
-    while(room.roster.length<room.config.size){
-      const name=alphabet.find(candidate=>!room.roster.some(row=>row.bot&&row.name===candidate));
-      addPerson(room,{name,bot:true});
-    }
+    while(room.roster.length<room.config.size)addBot(room);
   }
   function complete(room){
     const game=room.game;
@@ -108,9 +110,8 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
     const result={id:game.id,game:'kootneeti',at:game.endedAt,session:{id:room.session,startedAt:room.created},
       setup:{game:'kootneeti',...room.config,fill:room.roster.some(row=>row.bot)},
       players:game.cards.map(card=>{
-        const seat=room.roster.find(row=>row.id===card.id),faction=roles[card.role].faction;
-        return {member:seat.member??null,name:seat.name,bot:seat.bot,place:game.winner==='draw'||game.winner===faction||
-          game.personal.includes(card.id)?1:2,points:game.winner===faction||game.personal.includes(card.id)?1:0};
+        const seat=room.roster.find(row=>row.id===card.id),faction=card.allegiance??roles[card.role].faction;
+        return {member:seat.member??null,name:seat.name,bot:seat.bot,place:game.winner===faction?1:2,points:game.winner===faction?1:0};
       }),assisted:room.roster.some(row=>row.bot||row.assisted),draw:game.winner==='draw',awards:[],rounds:[],roundCount:game.day};
     record(room.group,result);
   }
@@ -196,7 +197,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
       return {...snapshot(room,player,manager),...(fresh?{credential:fresh}:{}),...(watchCredential?{watchCredential}:{})};
     }
     if(!player&&!manager)reject('Join the room before taking an action.',403);
-    if(['settings','fill','addBot','remove','start','replay','pause','replace','voice','cohost'].includes(action)){
+    if(['settings','fill','addBot','remove','start','replay','pause','skipTime','replace','voice','cohost'].includes(action)){
       if(!manager)reject('Only the host or co-host can do that.',403);
       const target=room.roster.find(row=>row.id===body.seat);
       switch(action){
@@ -211,7 +212,7 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
         case 'addBot':{
           requireLobby(room);
           if(room.roster.length>=room.config.size)reject('There are no open seats.');
-          addPerson(room,{name:alphabet.find(candidate=>!room.roster.some(row=>row.bot&&row.name===candidate)),bot:true});break;
+          addBot(room);break;
         }
         case 'remove':
           requireLobby(room);
@@ -238,6 +239,16 @@ export function makeKootneeti({memberFor,record,canOpen,now=Date.now}){
           room.roster=room.roster.filter(row=>!row.kicked);
           room.roster.forEach(row=>{row.assisted=false;});
           break;
+        case 'skipTime':{
+          const game=room.game;
+          if(!game||game.winner)reject('There is no active timer to skip.',409);
+          if(body.matchId!==game.id||body.phaseId!==game.phaseId)reject('The phase has already changed.',409);
+          skipTime(game,now(),body.scope);
+          pending.delete(room.batchKey);
+          room.batchKey=null;
+          complete(room);
+          break;
+        }
         case 'pause':
           if(!room.game||room.game.winner)reject('There is no match to pause.');
           if(room.game.paused===null)room.game.paused=Math.max(0,room.game.deadline-now());
