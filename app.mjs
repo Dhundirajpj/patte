@@ -18,6 +18,7 @@ import {adminControls,expiresOf,ruleLimit,switches} from './admin-controls.mjs';
 import {characters} from './characters.mjs';
 import {createGroups,localGroupStore} from './groups.mjs';
 import {makeKootneeti} from './kootneeti.mjs';
+import {botNames} from './bot-names.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
 const assets=new Map([
@@ -26,6 +27,11 @@ const assets=new Map([
   ['/mayasabha','kootneeti.html','text/html; charset=utf-8'],
   ['/gudhasabha-guide','mayasabha-guide.html','text/html; charset=utf-8'],
   ['/mayasabha-guide','mayasabha-guide.html','text/html; charset=utf-8'],
+  ['/Mayasabha-Rulebook-v2.37.6.pdf','Mayasabha-Rulebook-English.pdf','application/pdf'],
+  ['/Mayasabha-Rulebook-English.pdf','Mayasabha-Rulebook-English.pdf','application/pdf'],
+  ['/Mayasabha-Rulebook-Hindi.pdf','Mayasabha-Rulebook-Hindi.pdf','application/pdf'],
+  ['/Mayasabha-Rulebook-Marathi.pdf','Mayasabha-Rulebook-Marathi.pdf','application/pdf'],
+  ['/Mayasabha-Rulebook-Sanskrit.pdf','Mayasabha-Rulebook-Sanskrit.pdf','application/pdf'],
   ['/gudhasabha-guide.mjs','mayasabha-guide.mjs','text/javascript; charset=utf-8'],
   ['/mayasabha-guide.mjs','mayasabha-guide.mjs','text/javascript; charset=utf-8'],
   ['/gudhasabha-rulebook.md','Mayasabha-Guide.md','text/markdown; charset=utf-8'],
@@ -38,15 +44,18 @@ const assets=new Map([
   ['/mayasabha-rulebook-sa.md','Mayasabha-Guide.sa.md','text/markdown; charset=utf-8'],
   ['/mayasabha-language.mjs','mayasabha-language.mjs','text/javascript; charset=utf-8'],
   ['/mayasabha-palace-v2.37.3.webp','mayasabha-palace-v2.37.3.webp','image/webp'],
+  ['/mayasabha-independents-v2.37.5.webp','mayasabha-independents-v2.37.5.webp','image/webp'],
   ['/gudhasabha-portraits-v2.37.0.webp','gudhasabha-portraits-v2.37.0.webp','image/webp'],
   ['/kootneeti-court-v2.34.0.webp','kootneeti-court-v2.34.0.webp','image/webp'],
   ['/kootneeti-portraits-v2.34.0.webp','kootneeti-portraits-v2.34.0.webp','image/webp'],
   ['/kootneeti-portraits-v2.35.0.webp','kootneeti-portraits-v2.35.0.webp','image/webp'],
   ['/kootneeti.css','kootneeti.css','text/css; charset=utf-8'],
   ['/kootneeti-client.mjs','kootneeti-client.mjs','text/javascript; charset=utf-8'],
+  ['/mayasabha-stage.mjs','mayasabha-stage.mjs','text/javascript; charset=utf-8'],
   ['/kootneeti-roles.mjs','kootneeti-roles.mjs','text/javascript; charset=utf-8'],
   ['/gudhasabha-cards.mjs','mayasabha-cards.mjs','text/javascript; charset=utf-8'],
   ['/mayasabha-cards.mjs','mayasabha-cards.mjs','text/javascript; charset=utf-8'],
+  ['/mayasabha-card-copy.mjs','mayasabha-card-copy.mjs','text/javascript; charset=utf-8'],
   ['/groups','site.html','text/html; charset=utf-8'],
   ['/group-client.js','group-client.js','text/javascript; charset=utf-8'],
   ['/groups.css','groups.css','text/css; charset=utf-8'],
@@ -261,7 +270,6 @@ const access=game=>{
 };
 const publicEnabled=game=>controls.allowed('publicMatching')&&access(game).enabled&&access(game).public;
 const seatName=(seat,i=0)=>seat?.name||'Seat '+(i+1);
-const botNames=['Aloo','Bunty','Chikki','Doodle','Elaichi','Fizz','Gappu','Halwa','Imli','Jaadu','Kaju','Ladoo','Momo','Nimbu','Oreo','Piku','Quack','Rascal','Samosa','Toffee','Ullu','Vada','Waffle','Xylo','Yoyo','Zuzu'];
 const selectableBots=room=>room.mode==='private'||room.mode==='solo';
 function botDifficulty(value='medium'){
   if(typeof value!=='string'||!Object.hasOwn(casualBotLevels,value))fail('Choose Easy, Medium or Pro.');

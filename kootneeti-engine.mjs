@@ -16,7 +16,8 @@ const card=(game,id)=>game.cards.find(row=>row.id===id);
 const active=game=>game.cards.filter(row=>row.alive);
 const find=(game,role)=>game.cards.find(row=>row.role===role);
 const acting=(game,role)=>{const row=find(game,role);return row?.alive?row:null;};
-const side=row=>roles[row.role].faction;
+const side=row=>row.allegiance??roles[row.role].faction;
+const external=row=>roles[row.role].faction==='external';
 const choice=(items,draw)=>items.length?items[draw(items.length)]:null;
 const lit=game=>game.lights.flatMap((on,i)=>on?[i]:[]);
 const majority=n=>Math.floor(n/2)+1;
@@ -30,20 +31,25 @@ function begin(g,at){
  g.hearth=g.redirect=g.corrupted=g.blocked=g.locked=g.hint=null;
  phase(g,'support',at);
 }
-export function newMatch(config,roster,at,draw=randomInt){
+export function newMatch(config,roster,at,draw=randomInt,budget){
  if(config.size!==roster.length)reject('Fill all seats first.');
- const setup=setupFor(config.size),deal=setup.deal.slice();
+ const setup=setupFor(config.size,budget),deal=setup.deal.slice();
  for(let i=deal.length-1;i>0;i--){const j=draw(i+1);[deal[i],deal[j]]=[deal[j],deal[i]];}
  const cards=roster.map(({id},i)=>({id,role:deal[i],alive:true,note:[],shranta:0,used:false,last:null}));
+ for(const row of cards)if(external(row))row.allegiance=draw(2)===0?'council':'circle';
  const game={id:randomUUID(),config:{...config},setup,day:1,cards,phaseId:0,paused:null,logSeq:0,
   lights:Array(setup.flames).fill(true),rekindles:setup.rekindles,wards:setup.wards,strikes:setup.strikes,
   nextStrike:2,duryFell:0,dussFell:0,shotCharge:1,shotMiss:0,
-  hearthCharges:config.size<=14?1:2,ashShield:true,shishShield:true,karnaArmor:true,ember:false,
+  hearthCharges:config.size<=14?1:2,ashShield:true,rukmiShield:true, shishuShield:true,karnaArmor:true,ember:false,
   ledger:[],publicChat:[],circleChat:[],personal:[],winner:null,saved:false};
- const kunti=find(game,'kunti');
- if(kunti)kunti.bonds=[
-  choice(cards.filter(row=>side(row)==='council'&&row.role!=='samanya'),draw).id,
-  choice(cards.filter(row=>side(row)==='circle'&&!['duryodhana','dushasana'].includes(row.role)),draw).id
+ const kunti=find(game,'kunti'),balarama=find(game,'balarama');
+ if(kunti){
+  const family=choice(cards.filter(row=>row!==kunti&&!external(row)&&side(row)==='council'&&row.role!=='samanya'),draw);
+  note(game,kunti,'Your kinship confirms this player is on the Council.',{seats:[family.id],evidence:'Council'});
+ }
+ if(balarama)balarama.bonds=[
+  choice(cards.filter(row=>!external(row)&&side(row)==='council'&&row.role!=='samanya'),draw).id,
+  choice(cards.filter(row=>!external(row)&&side(row)==='circle'&&!['duryodhana','dushasana'].includes(row.role)),draw).id
  ];
  begin(game,at);return game;
 }
@@ -53,7 +59,7 @@ export function event(g,type,detail={}){
 }
 const note=(g,row,text,detail={})=>row.note.push({day:g.day,text,...detail});
 export function circleAccess(g,row){
- return Boolean(row?.alive&&side(row)==='circle'&&(row.role!=='dushasana'||g.duryFell));
+ return Boolean(row?.alive&&!external(row)&&side(row)==='circle'&&(row.role!=='dushasana'||g.duryFell));
 }
 function allies(g,row){
  return circleAccess(g,row)?active(g).filter(target=>target!==row&&circleAccess(g,target)).map(target=>target.id):[];
@@ -61,14 +67,13 @@ function allies(g,row){
 const strikeLeader=g=>acting(g,'duryodhana')||(g.duryFell&&g.duryFell<g.day?acting(g,'dushasana'):null);
 const flameActor=g=>acting(g,'dushasana')||(!find(g,'dushasana')||g.dussFell&&g.dussFell<g.day?acting(g,'duryodhana'):null);
 const strikeAvailable=g=>g.day>=g.nextStrike&&(g.strikes===null||g.strikes>0)&&Boolean(strikeLeader(g));
-const surge=g=>active(g).filter(row=>side(row)==='council').length>=4*g.setup.counts.circle&&lit(g).length>=2;
+const surge=g=>active(g).filter(row=>side(row)==='council').length>=4*g.cards.filter(row=>side(row)==='circle').length&&lit(g).length>=2;
 const tired=(g,row,night=false)=>Boolean(row?.shranta&&row.shranta===g.day-(night?0:1));
 const route=(g,id)=>g.redirect?.includes(id)?g.redirect.find(item=>item!==id):id;
 function wins(g,winner,reason,at){
  g.winner=winner;g.reason=reason;g.endedAt=at;
- const kunti=acting(g,'kunti');
- g.personal=winner==='shishupala'?[find(g,'shishupala').id]:
-  kunti?.bonds.some(id=>card(g,id)?.alive)?[kunti.id]:[];
+ if(!['council','circle'].includes(winner))throw new Error('Invalid faction winner');
+ g.personal=[];
  phase(g,'result',at);
  event(g,'result',{winner,reason});
 }
@@ -81,8 +86,11 @@ function capture(g,row,cause){
  if(row.role==='ashwatthama'&&cause==='banishment'&&g.ashShield){
   g.ashShield=false;row.revealed=true;event(g,'shield',{seat:row.id,role:row.role});return;
  }
- if(row.role==='shishupala'&&g.shishShield&&(cause==='banishment'||cause==='strike')){
-  g.shishShield=false;
+ if(row.role==='shishupala'&&cause==='banishment'&&g.shishuShield){
+  g.shishuShield=false;row.revealed=true;event(g,'shield',{seat:row.id,role:row.role});return;
+ }
+ if(row.role==='rukmi'&&g.rukmiShield&&(cause==='banishment'||cause==='strike')){
+  g.rukmiShield=false;
   if(cause==='banishment'){row.revealed=true;event(g,'shield',{seat:row.id,role:row.role});}
   else note(g,row,'Your immunity shield stopped the Strike.');
   return;
@@ -113,7 +121,7 @@ function actions(g,row){
   }
  }
  if(g.phase==='intel'&&!tired(g,row)){
-  if(['sahadeva','nakula'].includes(role)&&targets.length>=2)result.pair=spec('Compare two seats',targets,'seat',2);
+  if(['sahadeva','nakula'].includes(role)&&targets.length>=2)result.pair=spec(role==='sahadeva'?'Count Council players in two seats':'Compare two seats',targets,'seat',2);
   if(role==='samanya'&&!row.used&&targets.length){
    const ring=active(g),i=ring.indexOf(row);
    result.omen=spec('Read a living neighbor',[...new Set([ring[(i+ring.length-1)%ring.length].id,ring[(i+1)%ring.length].id])]);
@@ -138,7 +146,7 @@ function actions(g,row){
   if(role==='vidura'&&lit(g).length)result.ward=spec('Ward a Jyoti',lit(g),'jyoti');
   if(role==='bhishma'){
    const eligible=targets.filter(id=>!(row.last?.day===g.day-1&&row.last.id===id));
-   if(eligible.length)result.escort=spec('Escort a seat',eligible);
+   if(eligible.length)result.escort=spec('Protect a player',eligible);
   }
   if(role==='draupadi'&&g.hearthCharges&&!g.hearth)result.recharge=spec('Recharge an exhausted ally',targets);
  }
@@ -185,7 +193,12 @@ function resolveIntel(g,draw){
    else {
     const destinations=input.pair.map(id=>route(g,id)).sort((a,b)=>g.cards.findIndex(s=>s.id===a)-g.cards.findIndex(s=>s.id===b));
     const [a,b]=destinations.map(id=>perceived(g,card(g,id),true));
-    note(g,row,a===b?'Pair reading · Same faction.':'Pair reading · Different factions.',{seats:input.pair,evidence:a===b?'same':'different'});
+    if(row.role==='sahadeva'){
+     const councilCount=[a,b].filter(faction=>faction==='council').length;
+     note(g,row,`Council reading · ${councilCount} of 2 appear to be Council.`,{seats:input.pair,councilCount});
+    }else{
+     note(g,row,a===b?'Pair reading · Same faction.':'Pair reading · Different factions.',{seats:input.pair,evidence:a===b?'same':'different'});
+    }
    }
   }
   if(input.omen){
@@ -195,7 +208,7 @@ function resolveIntel(g,draw){
     const target=card(g,route(g,input.omen)),face=die(g,row,draw);
     if(face===1)result=side(target)==='council'?'Evil':side(target)==='circle'?'Council':'No result';
     else if(face<=3)result=target.role==='samanya'?'Citizen':'Specialist';
-    else result={council:'Council',circle:'Evil',independent:'Independent'}[perceived(g,target,true)];
+    else result={council:'Council',circle:'Evil'}[perceived(g,target,true)];
    }
    note(g,row,`Omen · ${result}.`,{seats:[input.omen],evidence:result});
   }
@@ -224,8 +237,8 @@ function resolveVotes(g,draw){
  }
  const gandhari=acting(g,'gandhari'),[top,runner]=lanes.banish.totals;
  if(gandhari&&top&&top[1]!==runner?.[1]){
-  const evil=lanes.banish.rows.filter(([id,target])=>target===top[0]&&side(card(g,id))==='circle').length;
-  note(g,gandhari,`Banishment leader · ${evil} Evil vote(s) of ${top[1]}.`,{seats:[top[0]]});
+  const council=lanes.banish.rows.filter(([id,target])=>target===top[0]&&side(card(g,id))==='council').length;
+  note(g,gandhari,`Banishment leader · ${council} of ${top[1]} vote(s) from the Council.`,{seats:[top[0]],councilVotes:council});
  }
  const [rekindle]=lanes.rekindle.totals;
  if(rekindle?.[1]>=required){
@@ -287,8 +300,7 @@ function dawn(g,at){
  else if(flames===1&&evil*2>living.length)wins(g,'circle','majority',at);
  else if(!living.some(row=>side(row)==='council'))wins(g,'circle','elimination',at);
  else if(g.day>=g.setup.rounds){
-  if(acting(g,'shishupala')&&!g.shishShield)wins(g,'shishupala','solo',at);
-  else wins(g,'council','endurance',at);
+  wins(g,'council','endurance',at);
  }
 }
 export function advance(g,at,draw=randomInt){
@@ -303,16 +315,28 @@ export function advance(g,at,draw=randomInt){
  }
  return true;
 }
+export function skipTime(g,at,scope,draw=randomInt){
+ if(!['phase','round'].includes(scope))reject('Choose a phase or round to skip.');
+ if(g.winner)reject('This match is already finished.',409);
+ const round=g.day, paused=g.paused!==null;
+ event(g,'timeSkipped',{scope,phase:g.phase});
+ g.paused=null;
+ do{
+  g.deadline=at;
+  advance(g,at,draw);
+ }while(scope==='round'&&!g.winner&&g.day===round);
+ if(paused&&!g.winner)g.paused=g.deadline-at;
+}
 export function projection(g,roster,viewer,at){
- const row=card(g,viewer),kunti=row?.role==='kunti';
+ const row=card(g,viewer),balarama=row?.role==='balarama';
  return {id:g.id,day:g.day,maxRounds:g.setup.rounds,phase:g.phase,phaseId:g.phaseId,deadline:g.deadline,
   serverAt:at,paused:g.paused,lights:g.lights,rekindles:g.rekindles,majority:majority(active(g).length),
   winner:g.winner,reason:g.reason,personal:g.personal,chat:g.publicChat,
-  seats:g.cards.map(seat=>({id:seat.id,alive:seat.alive,...(g.winner||seat.revealed?{role:seat.role}:{})})),
+  seats:g.cards.map(seat=>({id:seat.id,alive:seat.alive,...(g.winner||seat.revealed?{role:seat.role}:{}) ,...(g.winner?{allegiance:side(seat)}:{})})),
   ledger:g.ledger.map(event=>event.type==='ballot'&&row?.role==='gandhari'?{...event,rows:undefined}:event),
-  ...(row?{me:{id:row.id,role:row.role,alive:row.alive,choices:actions(g,row),picked:g.input[row.id]??{},
+  ...(row?{me:{id:row.id,role:row.role,allegiance:side(row),alive:row.alive,choices:actions(g,row),picked:g.input[row.id]??{},
    notes:row.note,allies:allies(g,row),...(circleAccess(g,row)?{circleChat:g.circleChat}:{}),
-   ...(kunti?{bonds:row.bonds}:{}),...(row.role==='vidura'?{wards:g.wards,hint:g.phase==='ward'?g.hint:null}:{}),
+   ...(balarama?{bonds:row.bonds}:{}),...(row.role==='vidura'?{wards:g.wards,hint:g.phase==='ward'?g.hint:null}:{}),
    ...(row.role==='draupadi'?{hearthCharges:g.hearthCharges}:{}),
    ...(row.role==='arjuna'?{shotCharge:g.shotCharge}:{}),
    ...(row.role==='duryodhana'&&g.strikes!==null?{strikes:g.strikes}:{})}}:{})};
