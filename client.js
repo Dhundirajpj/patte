@@ -273,6 +273,13 @@ const gameGuides = {
     'Patte plays Ace high only. 10–J–Q–K–A is a straight. A–2–3–4–5 counts as high card unless another hand category applies. Queue Check/Fold while waiting to check if you can or fold if you face a bet.',
     'At the result, use the buttons below your cards to muck, show one or show both. The previous hand’s offer stays available briefly after the next deal. Reveals are optional. Cards stay private at showdown and bots keep theirs private. The next hand is dealt after five seconds unless the host pauses, a game is queued, or the match is over.'
   ],
+  fillFifteen: [
+    'Start with fifteen empty slots and a random number from 1 to the chosen highest number (1,000 by default). Place it in a highlighted slot. Values must rise from left to right, leaving enough distinct integers for the blanks between them. On narrow screens, continue at the left of the next row.',
+    'Passing offers the same number to the next player. If nobody takes it, discard it. A new draw starts one seat after the previous draw’s opener. If the number is already on your board or cannot fit, the game passes for you.',
+    'When you play alone, you have two skips per round, including automatic skips. If the next number cannot fit after both skips are used, the round ends and you get zero points.',
+    'The first to fill all fifteen ends the round and earns the chosen highest number minus their spread (highest placed number minus lowest). For example, with a range of 1,000 and a spread of 970, they get 30 points.',
+    'Other players with a placed number use the same formula and divide by ten times the number of empty slots. An empty board earns zero. The match target is one fifth of the highest number. If several players pass it together, the highest total wins and exact ties share first place.'
+  ],
   sixSafe: [
     'Start with one face-up number each. There are 62 cards: one 1, two 2s, and so on through ten 10s, plus one of each of the seven specials.',
     'Hit to draw, or Stay to skip just this turn. Any Hit resets the passes, so you’ll get another chance to draw. If you have no numbers left, you must draw before you can Stay. A duplicate busts you for zero unless you have Second Life.',
@@ -397,10 +404,29 @@ function playerFilters(count){
     '" aria-pressed="'+(catalogSeats===n)+'">'+(n?String(n):ui('Any size'))+'</button>').join('');
   return '<div class="catalog-toolbar"><div class="player-filter" role="group" aria-label="'+t('Filter by player count')+
     '"><span>'+ui('Players at your table')+'</span><div class="filter-counts">'+choices+'</div></div>'+
-    '<span class="catalog-count" role="status">'+h(catalogSeats?tr(count===1?'{0} game':'{0} games',count):say('12 games · friends & bots'))+'</span></div>';
+    '<span class="catalog-count" role="status">'+h(catalogSeats?tr(count===1?'{0} game':'{0} games',count):tr('{0} games · friends & bots',count))+'</span></div>';
 }
 const botLevels={easy:'Easy',medium:'Medium',pro:'Pro'};
 let preferredBotLevel='medium';
+let fillFifteenRangeDraft,quickSoloSeats;
+function fillFifteenField(id,value){
+  const game=catalog.fillFifteen, range=game?.fields?.range;
+  const initial=value??game?.defaults?.range??range?.value??1000;
+  return '<label class="field">'+ui('Highest number')+'<input id="'+id+'" data-fill-range type="number" step="1" min="'+
+    (range?.min??15)+'" max="'+(range?.max??1000000)+'" value="'+h(initial)+'" required></label>';
+}
+function fillBotLabel(seats){
+  return seats===1?'Play solo':'Play with bots';
+}
+function fillBotSeats(seats){
+  return seats>1?tr(seats===2?'You and {0} bot':'You and {0} bots',seats-1):say('Just you');
+}
+function fillFifteenSettings(key,inputId){
+  if(key!=='fillFifteen')return {};
+  const field=document.getElementById(inputId);
+  if(!field?.reportValidity())throw Error('Check Highest number.');
+  return {range:field.valueAsNumber};
+}
 function botLevelSelect(value,attributes){
   return '<select '+attributes+'>'+Object.entries(botLevels).map(([key,label])=>
     '<option value="'+key+'"'+(key===value?' selected':'')+'>'+t(label)+'</option>').join('')+'</select>';
@@ -417,7 +443,7 @@ function zhabbuVariant(id,multi=false){
 function home(){
   const active=catalog[game];
   const games=matchingGames(catalogSeats);
-  const coverSuits={poker:'♣',sixSafe:'6',saat:'♠',pach:'♣',badaam:'♥',rummy:'♦',mendhi:'♣',bluff:'♦',bhikar:'♠',zhabbu:'♠',gulam:'♦',ladis:'♥'};
+  const coverSuits={poker:'♣',sixSafe:'6',fillFifteen:'15',saat:'♠',pach:'♣',badaam:'♥',rummy:'♦',mendhi:'♣',bluff:'♦',bhikar:'♠',zhabbu:'♠',gulam:'♦',ladis:'♥'};
   const tiles=games.map(([key,g],i)=>'<button class="tile '+(key===game?'active':'')+
     '" data-action="game" data-game="'+key+'" aria-pressed="'+(key===game)+'"><span class="suit-mark" data-cover="'+(coverSuits[key]??symbols[i%4])+'" data-motif="'+key+'" aria-hidden="true">'+(coverSuits[key]??symbols[i%4])+
     '</span><h3>'+ui(g.name)+'</h3><small>'+t(g.type)+' · '+sizeText(g.sizes)+'</small></button>').join('');
@@ -441,8 +467,16 @@ function home(){
     playerFilters(games.length)+'<div class="catalog">'+tiles+'</div></section>'+
     '<section id="selection" class="panel selection cabinet-selection" tabindex="-1"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+
     '<p>'+(language==='en'?h(active.rules):h(patteGuides[game][languageIndex()][0]))+'</p><div class="actions">'+sizes(game,size)+
-    (game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??queue?.multi):'')+'</div><div class="actions">'+botLevelField('solo-bot-level')+button('Play with bots','solo','primary')+
-    button('Find public table','queue')+'<a class="button" href="/ranked?game='+game+'">Ranked play</a><a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div><label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>'+
+    (game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??queue?.multi):'')+
+    (game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft):'')+'</div><div class="actions">'+
+    (game==='fillFifteen'&&size===1?'':botLevelField('solo-bot-level'))+
+    button(game==='fillFifteen'?fillBotLabel(size):'Play with bots','solo','primary')+
+    (game==='fillFifteen'?'<span class="ff-bot-count">'+h(fillBotSeats(size))+'</span>':'')+
+    (game==='fillFifteen'&&size===1?'':button('Find public table','queue'))+
+    (active.rankedAvailable===false||game==='fillFifteen'?'':'<a class="button" href="/ranked?game='+game+'">Ranked play</a>')+
+    '<a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div>'+
+    (game==='fillFifteen'?'<p class="subtle ff-setup-hint">'+t('Choose 2–10 seats to play against bots.')+'</p>':'')+
+    (game==='fillFifteen'&&size===1?'':'<label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>')+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
     '</section><section id="social-deduction" class="panel selection cabinet-selection"><div><h2>Social Deduction</h2><p>Mayasabha · Palace of Illusions · 4–25 seats</p></div><a class="button primary" href="/mayasabha">Open Mayasabha</a></section>'+rulebook();
 }
@@ -454,7 +488,9 @@ function playerLobby(active,invited){
   const rankedChoice=rankedGames.some(([key])=>key===preferred)?preferred:rankedGames[0]?.[0];
   const optionsFor=(current,entries=accessible)=>entries.map(([key,entry])=>'<option value="'+key+'"'+(key===current?' selected':'')+'>'+h(entry.name)+'</option>').join('');
   const soloGame=accessible.some(([key])=>key===soloChoice)?soloChoice:chosen;
-  const soloSizes=(catalog[soloGame]?.sizes??[]).map(count=>'<option value="'+count+'">'+count+'</option>').join('');
+  const sizes=catalog[soloGame]?.sizes??[];
+  const soloSeats=sizes.includes(quickSoloSeats)?quickSoloSeats:sizes[0];
+  const soloSizes=sizes.map(count=>'<option value="'+count+'"'+(count===soloSeats?' selected':'')+'>'+count+'</option>').join('');
   const rankedLink=publicName?'/ranked'+(rankedChoice?'?game='+rankedChoice+'&amp;play=1':''):'/profile';
   const rankedResume=/^[0-9A-F]{8}$/.test(signedPlayer.dataset.ranked??'')?
     '<a class="button player-gold" href="/?ranked='+signedPlayer.dataset.ranked+'">'+ui('Resume ranked match')+'</a>':'';
@@ -473,7 +509,10 @@ function playerLobby(active,invited){
     '<div class="player-solo-fields"><label class="field">'+ui('Game')+'<select id="solo-choice"'+(soloGame?'':' disabled')+'>'+
     optionsFor(soloGame)+'</select></label><label class="field">'+ui('Seats')+'<select id="solo-size"'+(soloGame?'':' disabled')+'>'+
     soloSizes+'</select></label></div><div id="quick-zhabbu-variant"'+(soloGame==='zhabbu'?'':' hidden')+'>'+
-    zhabbuVariant('quick-zhabbu-choice',multiZhabbu)+'</div>'+botLevelField('quick-bot-level')+button('Play with bots','quickSolo','',soloGame?'':'disabled')+'</section>'+
+    zhabbuVariant('quick-zhabbu-choice',multiZhabbu)+'</div><div id="quick-fill-range-field"'+(soloGame==='fillFifteen'?'':' hidden')+'>'+
+    fillFifteenField('quick-fill-range',fillFifteenRangeDraft)+'<p class="subtle" id="quick-fill-bot-count">'+
+    h(fillBotSeats(soloSeats))+'</p></div>'+botLevelField('quick-bot-level')+
+    button(soloGame==='fillFifteen'?fillBotLabel(soloSeats):'Play with bots','quickSolo','','id="quick-solo-button"'+(soloGame?'':' disabled'))+'</section>'+
     '<section class="player-lane player-friends"><h2>'+ui('Play with friends')+'</h2><p>'+ui('Create a private room or join with an invite code.')+'</p>'+
     nameField+(invited?button('Join invited table','invite','primary'):resume?button('Resume table','resume','primary'):'')+
     button('Create private room','create')+
@@ -587,7 +626,7 @@ function tableTarget(state){
 function roomHead(){
   const invite=room.group?button('Back to group','groupBack'):room.mode==='private'?(room.lobby?inviteCard():button('Copy invite','copy')):'';
   return '<div class="room-head"><div class="room-identity"><h1 class="room-title">'+ui(catalog[room.game]?.name||'Private room')+'</h1><p class="subtle">'+
-    (room.mode==='private'?(room.game?t('Private room')+' ':t('Room code')+' ')+room.code:room.mode==='solo'?t('Playing with bots'):room.ranked?'Ranked table':t('Public table'))+
+    (room.mode==='private'?(room.game?t('Private room')+' ':t('Room code')+' ')+room.code:room.mode==='solo'?t(room.game==='fillFifteen'&&room.size===1?'Play solo':'Playing with bots'):room.ranked?'Ranked table':t('Public table'))+
     ' · '+room.seats.length+(room.game?'/'+room.size+' '+t('players'):' '+t(room.seats.length===1?'player joined':'players joined'))+
     (room.game==='zhabbu'?' · '+t(room.multi?'Gadderi Zhabbu (Group)':'Single Zhabbu'):'')+
     (room.gameState?.roundLimit?' · '+h(tr('Round {0} of {1}',room.gameState.history.length+
@@ -620,7 +659,8 @@ function gamePicker(showCards=false){
   const members=chosen?'<fieldset class="lineup-picker"><legend>'+ui('Who’s playing?')+'</legend>'+waiting+
     '<div class="lineup-options">'+room.roster.map(member=>'<label><input type="checkbox" name="lineup" value="'+h(member.pick)+'"'+
       (picks.includes(member.pick)?' checked':'')+'><span>'+h(member.name)+'</span></label>').join('')+'</div></fieldset>':'';
-  const variant=game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??room.multi):'';
+  const variant=game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??room.multi):
+    game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft??room.fillFifteenRange):'';
   const cards=showCards?'<details id="lobby-game-cards" class="lobby-game-cards"><summary>'+ui('Browse games')+'</summary>'+
     '<div class="lobby-card-options">'+eligible.map(([key,entry])=>'<button type="button" class="lobby-game-card" data-action="chooseLobbyGame" data-game="'+key+'" id="lobby-choice-'+key+
     '" aria-pressed="'+(key===game)+'"><strong>'+t(entry.name)+'</strong><small>'+sizeText(entry.sizes)+'</small></button>').join('')+'</div></details>':'';
@@ -650,7 +690,7 @@ function nextSeatsPanel(){
     '<div class="actions">'+button('Cancel queued seats','cancelSeats')+'</div></div>';
 }
 const newMatchLabel=g=>g.matchWinners.length||room.nextSeats?.afterHand?'New match':
-  ['sixSafe','zhabbu'].includes(g.key)?'Next round':g.key==='poker'?'Deal next hand':'Next hand';
+  ['sixSafe','fillFifteen','zhabbu'].includes(g.key)?'Next round':g.key==='poker'?'Deal next hand':'Next hand';
 function roomControls(showNext=true){
   if(room.mode!=='private')return '';
   return '<details id="room-controls" class="panel room-controls"><summary>'+ui('Room and games')+'</summary>'+
@@ -719,7 +759,7 @@ function spectatorPanel(g){
   const trick=g.center?.length?g.center:g.lastTrick?.plays;
   const plays=trick?.length?'<div class="spectator-plays">'+trick.map(({seat,card:value})=>
     '<div>'+card(value)+'<small>'+player(seat)+'</small></div>').join('')+'</div>':'';
-  const board=g.board?'<p>'+t('Total pot')+' · '+g.pot+'</p>'+faces(g.board):
+  const board=g.boards?(!result?'<p>'+t('Drawn number')+' · <strong>'+h(g.number)+'</strong></p>':'')+fillFifteenActivity(g):g.board?'<p>'+t('Total pot')+' · '+g.pot+'</p>'+faces(g.board):
     g.layout?sequenceBoard({layout:g.layout,options:{}}):g.discard?'<p>'+t('Discard pile')+'</p>'+faces([g.discard]):
     g.pileCount?'<p>'+h(tr('{0} cards',g.pileCount))+' · '+t('Cards on the table')+'</p>':plays;
   const seats=room.seats.map((seat,i)=>{
@@ -727,8 +767,8 @@ function spectatorPanel(g){
     return '<li'+(!result&&i===g.turn?' class="spectator-turn"':'')+'><strong>'+
       (seat.avatar?'<span aria-hidden="true">'+h(avatarIcon(seat))+'</span> ':'')+player(i)+'</strong>'+botMark(seat)+
       (teamGame(room.game)?'<small>'+h(teamName(i%2))+'</small>':'')+
-      '<span>'+score+' '+t(poker?'chips':penaltyGames.has(room.game)?'Lost lives':'pts')+extra+'</span>'+
-      (g.covered?.[i]?.length?faces(g.covered[i]):g.lines?'<div class="cards">'+g.lines[i].map(value=>numberCard(value)).join('')+'</div>':
+      '<span>'+(g.boards?fillPoints(score):score)+' '+t(poker?'chips':penaltyGames.has(room.game)?'Lost lives':'pts')+extra+'</span>'+
+      (g.boards?fillFifteenBoard(g.boards[i]):g.covered?.[i]?.length?faces(g.covered[i]):g.lines?'<div class="cards">'+g.lines[i].map(value=>numberCard(value)).join('')+'</div>':
         Number.isInteger(g.counts?.[i])?'<small>'+h(tr('{0} cards',g.counts[i]))+'</small>':'')+'</li>';
   }).join('');
   return '<details id="watch-match" class="spectator-panel"><summary class="button">'+ui('Watch ongoing match')+'</summary>'+
@@ -866,6 +906,7 @@ function visibleTable(g,status){
       tableStatus(status)+'</section>'+debt;
   }
   if(g.phase==='result')return clearedBoard(status,g);
+  if(g.key==='fillFifteen')return fillFifteenTurn(g);
   const board={badaam:sequenceBoard,rummy:rummyTable,bluff:bluffTable,gulam:gulamTable,bhikar:bhikarTable,sixSafe:numberTable};
   return board[g.key](g)+tableStatus(status);
 }
@@ -1097,12 +1138,12 @@ function scoreHistory(g){
   const headers=teamGame(g.key)?[0,1].map(team=>h(teamName(team))):room.seats.map((_,i)=>player(i));
   const rows=g.history.map((entry,i)=>{
     const detail=scoreBreakdown(g,entry,i===g.history.length-1);
-    const label=t(g.key==='sixSafe'?'Round':'Hand')+' '+(i+1);
+    const label=t(['sixSafe','fillFifteen'].includes(g.key)?'Round':'Hand')+' '+(i+1);
     return '<tr><th scope="row">'+(detail?'<details id="score-hand-'+i+'"><summary>'+label+'</summary>'+detail+'</details>':label)+
       '</th>'+entry.delta.map(amount=>'<td class="'+(penalty?penaltyClass(amount,entry.delta):'')+'">'+signed(amount)+'</td>').join('')+'</tr>';
   }).join('');
   return '<details id="score-history" class="panel history scorebook"><summary>'+ui(g.key==='poker'?'Chip history':penalty?'Lost lives':'Scorecard')+
-    '</summary><table><thead><tr><th>'+t(g.key==='sixSafe'?'Round':'Hand')+'</th>'+headers.map(label=>'<th>'+label+'</th>').join('')+
+    '</summary><table><thead><tr><th>'+t(['sixSafe','fillFifteen'].includes(g.key)?'Round':'Hand')+'</th>'+headers.map(label=>'<th>'+label+'</th>').join('')+
     '</tr></thead><tbody>'+rows+'</tbody></table>'+(penalty?'<p class="subtle">'+t('Fewest lost lives wins')+'</p>':'')+'</details>';
 }
 function pokerSettings(){
@@ -1159,6 +1200,8 @@ function roundResult(g,words=say){
     const six=g.history.at(-1)?.six;
     return six==null?words('Round complete · scores banked'):line('{0} reached six · scores banked',seatName(six));
   }
+  if(g.key==='fillFifteen'&&!g.matchWinners.length)
+    return g.handWinners.length?line('{0} filled all 15 slots',seatName(g.handWinners[0])):words(g.notice);
   const seats=g.matchWinners.length?g.matchWinners:g.handWinners;
   if(!seats.length)return g.loser!=null?line('{0} lost a life',seatName(g.loser)):words('Round complete');
   const names=teamGame(g.key)&&!matchDraw(g)&&room.teamNames?.[seats[0]%2]?
@@ -1426,7 +1469,79 @@ function mendhiTable(g) {
   });
 }
 
+function fillFifteenBoard(board,legal=[],number=null,turnId=''){
+  const forced=legal.length===1;
+  return '<ol class="ff-board" tabindex="0" aria-label="'+t('Number slots')+'">'+board.map((value,index)=>{
+    const slot='<small>'+(index+1)+'</small><b>'+(value===null?'·':h(value))+'</b>';
+    const playable=legal.includes(index);
+    return '<li data-ff-slot="'+index+'">'+(playable?
+      '<button type="button" class="ff-slot ff-legal'+(forced?' ff-only':'')+'" data-action="move" data-move="placeNumber" data-value="'+index+
+        '" data-turn-id="'+h(turnId)+'" aria-label="'+h(tr('Place {0} in slot {1}',number,index+1))+'">'+slot+'</button>':
+      '<span class="ff-slot'+(value===null?'':' ff-filled')+'">'+slot+'</span>')+'</li>';
+  }).join('')+'</ol>';
+}
+const fillPoints=value=>(Math.floor(value*1000+1e-7)/1000).toLocaleString('en-IN',{maximumFractionDigits:3});
+function fillFifteenScoring(g){
+  const entry=g.history.at(-1);
+  if(!entry)return '';
+  return '<div class="ff-round-scores">'+entry.scores.map(({spread,free,divisor},i)=>{
+    const formula=!entry.winners.length||spread===null?'':divisor===1?g.range+' − '+spread:
+      '('+g.range+' − '+spread+') ÷ '+divisor;
+    return '<div><span>'+player(i)+'</span><small>'+h(formula||tr('{0} open slots',free))+'</small><strong>+'+fillPoints(entry.delta[i])+' '+t('pts')+'</strong></div>';
+  }).join('')+'</div>';
+}
+function fillFifteenTurn(g){
+  const mine=g.turn===room.seat;
+  return '<div class="ff-draw"><span class="eyebrow">'+t('Drawn number')+'</span><strong data-fill-draw data-number-card="'+g.number+'">'+h(g.number)+'</strong></div>'+
+    '<div class="turn-status '+(mine?'your-turn':'')+'" role="status"><span class="turn-dot"></span><strong>'+
+    h(mine?say('Your turn'):tr('{0}’s turn',seatName(g.turn)))+'</strong></div>';
+}
+function fillFifteenActivity(g){
+  const notes=[];
+  if(g.repeatedDraw!==null&&g.repeatedDraw!==undefined){
+    notes.push(tr('{0} already on your board · forced pass',g.repeatedDraw));
+  }
+  const repeats=g.repeatPasses??[];
+  if(repeats.length)notes.push(tr('Repeat number · {0} must pass',repeats.map(seatName).join(', ')));
+  const blocked=g.forced?.filter(seat=>!repeats.includes(seat))??[];
+  if(blocked.length)notes.push(tr('Forced pass · {0}',blocked.map(seatName).join(', ')));
+  if(g.skippedDraws>0)notes.push(tr(room.size===1?'Skipped draws · {0}':'{0} numbers skipped by everyone',g.skippedDraws));
+  const action=g.lastAction;
+  if(room.size>1&&g.phase!=='result'&&action&&action.slot===undefined)
+    notes.push(action.discarded?tr('Everyone passed on {0}',action.number):tr('{0} passed on {1}',seatName(action.seat),action.number));
+  return notes.length?'<p class="ff-activity" role="status">'+notes.map(h).join(' · ')+'</p>':'';
+}
+function fillFifteenTable(g){
+  const ended=g.phase==='result', mine=g.turn===room.seat, legal=g.options.placeNumber??[];
+  const title=ended?(g.handWinners.length?roundResult(g):say(g.notice)):
+    mine?say(legal.length===1?'Only one slot fits':'Choose a highlighted slot'):say('Numbers rise from left to right');
+  const boards=room.seats.map((seat,i)=>{
+    if(i===room.seat)return '';
+    return '<details class="ff-opponent" id="ff-seat-'+i+'"><summary'+(g.turn===i?' class="ff-current"':'')+'>'+
+      '<strong>'+player(i)+botMark(seat)+'</strong><span>'+g.counts[i]+'/15</span><b>'+fillPoints(g.points[i])+' '+t('pts')+'</b></summary>'+
+      fillFifteenBoard(g.boards[i])+'</details>';
+  }).join('');
+  const next=ended?(mayManageRoom()?button(nextGameReady()?'Open next game':newMatchLabel(g),nextGameReady()?'openNext':'start','primary'):
+    '<p>'+h(tr('Waiting for {0} to start the next round',room.hostName))+'</p>'):'';
+  const skip=mine&&g.options.passNumber?button('Pass number','move','',
+    'data-move="passNumber" data-turn-id="'+h(g.turnId)+'"'):'';
+  const solo=g.skipsLeft!==null&&!ended?'<span class="ff-skips">'+h(tr('Skips left · {0}',g.skipsLeft))+'</span>':'';
+  const own='<section class="ff-own" data-player-index="'+room.seat+'"><header><div><span class="eyebrow">'+t('Your board')+' · '+g.counts[room.seat]+'/15</span>'+
+    '<strong>'+h(title)+'</strong></div><div class="ff-own-total">'+fillPoints(g.points[room.seat])+' <small>'+t('pts')+'</small></div></header>'+
+    fillFifteenBoard(g.boards[room.seat],legal,g.number,g.turnId)+
+    '<div class="actions ff-actions">'+skip+solo+next+'</div><small class="ff-order">'+t('Read each row left to right, then move down.')+'</small></section>';
+  const tableKey=room.code+':'+g.key+':'+language;
+  mountTable(roomHead()+roomControls()+'<section class="table-stage game-fillFifteen" data-layout="'+h(tableKey)+
+    '" data-size="'+room.size+'" aria-label="Game table"><div class="ff-felt"><div class="ff-round"><span class="eyebrow">'+
+    t('Round')+' '+(g.history.length+(ended?0:1))+' · 1–'+fillPoints(g.range)+'</span>'+
+    (ended?'<h2>'+h(title)+'</h2>'+fillFifteenActivity(g)+fillFifteenScoring(g):fillFifteenTurn(g)+fillFifteenActivity(g))+'</div>'+
+    own+(boards?'<div class="ff-opponents">'+boards+'</div>':'')+'</div>'+chatPanel()+
+    '<div class="table-motion" aria-hidden="true"></div></section>'+scoreHistory(g)+
+    '<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+ruleSteps(g.key)+'</details>',tableKey);
+}
+
 function table(){
+  if(room.gameState.key==='fillFifteen')return fillFifteenTable(room.gameState);
   if(room.gameState.key==='mendhi')return mendhiTable(room.gameState);
   const g=room.gameState,o=g.options,mine=g.turn===room.seat,flip=g.key==='sixSafe',poker=g.key==='poker';
   const penalty=penaltyGames.has(g.key);
@@ -1584,6 +1699,13 @@ function mountTable(html,layout){
     if(tableFullscreen)placePokerHand(next,true);
     const scrollPositions=[];
     const scrolling=tableFullscreen?['.table-arena','.felt-hand','.play-rail','.mk-felt']:[];
+    if(current.classList.contains('game-fillFifteen')){
+      if(tableFullscreen)scrolling.push('.ff-felt');
+      for(const details of current.querySelectorAll('.ff-opponent[open]')){
+        const replacement=next.querySelector('#'+details.id);
+        if(replacement)replacement.open=true;
+      }
+    }
     if(current.classList.contains('game-gulam'))scrolling.push('.seat-draw .draw-fan');
     if(tableFullscreen&&current.matches('.game-sixSafe,.game-mendhi'))scrolling.push('.opponent-seats');
     if(tableFullscreen&&current.classList.contains('game-poker'))
@@ -1773,6 +1895,7 @@ function update(out,{newSolo=false}={}){
     celebrateMatch(previous,out.gameState);
   }
   const current=out.gameState;
+  syncFillFifteenResult(current);
   if(current?.key==='mendhi'&&previous?.tableDeal?.id===current.tableDeal?.id&&previous?.key===current.key){
     if(previous.phase!=='result'&&current.phase==='result'){
       const entry=current.history.at(-1);
@@ -1810,6 +1933,39 @@ function roomDialog(title,html){
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);
   return dialog;
+}
+let fillResultDialog,shownFillRound;
+function syncFillFifteenResult(g){
+  if(g?.key!=='fillFifteen'||g.phase!=='result'){
+    if(fillResultDialog?.open)fillResultDialog.close();
+    return;
+  }
+  if(shownFillRound===g.roundId||document.querySelector('dialog[open]'))return;
+  shownFillRound=g.roundId;
+  const summary='<p>'+h(roundResult(g))+'</p>'+fillFifteenActivity(g)+fillFifteenScoring(g);
+  const queued=nextGameReady();
+  const controls=mayManageRoom()?'<button type="button" class="button primary" data-fill-next>'+
+    ui(queued?'Open next game':newMatchLabel(g))+'</button>':
+    '<p>'+h(tr('Waiting for {0} to start the next round',room.hostName))+'</p>';
+  const dialog=roomDialog(g.matchWinners.length?'Match complete':'Round complete',summary+controls);
+  fillResultDialog=dialog;
+  dialog.classList?.add('ff-result-dialog');
+  dialog.querySelector('[data-fill-next]')?.addEventListener('click',event=>{
+    if(room?.gameState?.roundId!==g.roundId||locked)return;
+    const start=event.currentTarget;
+    start.disabled=true;
+    void operate(async()=>{
+      try{
+        const out=await api(queued?'openNext':'start',{roundId:g.roundId});
+        dialog.close();
+        update(out);
+      }catch(error){
+        dialog.querySelector('.change-error').textContent=say(error.message);
+        start.disabled=false;
+      }
+    });
+  });
+  dialog.showModal();
 }
 function showAvatarPicker(){
   const code=room?.code;
@@ -1983,6 +2139,7 @@ function renderChangeGame(focus='switch-game'){
     '<label class="field">'+ui('Game')+'<select id="switch-game">'+options(games.map(k=>[k,say(catalog[k].name)]),key)+'</select></label>'+
     '<label class="field">'+ui('Seats')+'<select id="switch-size">'+options(catalog[key].sizes.map(n=>[n,n]),size)+'</select></label>'+
     (key==='zhabbu'?zhabbuVariant('switch-variant',multi):'')+
+    (!room.group&&key==='fillFifteen'?fillFifteenField('switch-fill-range',changeDraft.rules.range):'')+
     '</div>'+(room.group&&Object.keys(catalog[key].fields).length?
       '<fieldset class="group-rule-fields"><legend>'+ui('Game rules')+'</legend>'+groupRuleInputs(key,changeDraft.rules)+'</fieldset>':'')+
     lineup+(queued&&!room.group?'<p>'+t('Keep playing and queue the next game, or switch now.')+'</p>':'')+
@@ -2042,6 +2199,11 @@ function handleChangeGame(action){
   const error=changeDialog.querySelector('.change-error');
   if(action==='back'){draft.review=false;renderChangeGame();return;}
   if([...changeDialog.querySelectorAll('input[name^="rule-"]')].some(input=>!input.reportValidity()))return;
+  if(draft.key==='fillFifteen'&&!room.group&&action==='review'){
+    const input=changeDialog.querySelector('#switch-fill-range');
+    if(!input.reportValidity())return;
+    draft.rules.range=input.valueAsNumber;
+  }
   if(!draft.players.length||draft.players.length>draft.size){error.textContent=say('Choose one or more people for the available seats.');return;}
   if(action==='review'){
     draft.review=true;
@@ -2053,7 +2215,7 @@ function handleChangeGame(action){
     try{
       const out=await api(action==='queue'?'queueGame':'switchGame',{
         game:draft.key,size:draft.size,players:draft.players,multi:draft.multi,expectedDeal:draft.expectedDeal,
-        ...(room.group?{rules:draft.rules}:{})
+        ...(room.group?{rules:draft.rules}:draft.key==='fillFifteen'?{range:draft.rules.range}:{})
       });
       changeDialog.close();
       update(out);
@@ -2102,13 +2264,24 @@ app.addEventListener('change',event=>{
     const seats=document.getElementById('solo-size');
     if(seats)seats.replaceChildren(...catalog[soloChoice].sizes.map(count=>new Option(count,count)));
     document.getElementById('quick-zhabbu-variant').hidden=soloChoice!=='zhabbu';
+    const rangeField=document.getElementById('quick-fill-range-field');
+    if(rangeField)rangeField.hidden=soloChoice!=='fillFifteen';
+    quickSoloSeats=Number(seats?.value);
+  }
+  if(el.id==='solo-size')quickSoloSeats=Number(el.value);
+  if(el.id==='solo-choice'||el.id==='solo-size'){
+    const chosen=document.getElementById('solo-choice')?.value;
+    const play=document.getElementById('quick-solo-button');
+    if(play)play.innerHTML=ui(chosen==='fillFifteen'?fillBotLabel(quickSoloSeats):'Play with bots');
+    const count=document.getElementById('quick-fill-bot-count');
+    if(count&&chosen==='fillFifteen')count.textContent=fillBotSeats(quickSoloSeats);
   }
   if(el.id==='ranked-choice'){
     try{localStorage.setItem('patte-ranked-game',el.value);}catch{}
     const link=document.getElementById('lobby-ranked');
     if(publicName&&link)link.href='/ranked?game='+encodeURIComponent(el.value)+'&play=1';
   }
-  if(el.id==='size'){size=Number(el.value);if(room)render();}
+  if(el.id==='size'){size=Number(el.value);if(room||game==='fillFifteen')render();}
   if(el.id==='zhabbu-variant'||el.id==='quick-zhabbu-choice'){
     multiZhabbu=el.value==='multi';
     for(const field of app.querySelectorAll('#zhabbu-variant, #quick-zhabbu-choice'))field.value=el.value;
@@ -2136,6 +2309,7 @@ app.addEventListener('input',event=>{
     if(musicGain)musicGain.gain.value=musicMuted?0:musicVolume;
   }
   if(el.id==='nickname')name=el.value;
+  if(el.dataset.fillRange!==undefined)fillFifteenRangeDraft=el.value;
   if(el.id==='bet-slider'||el.id==='bet-amount')syncBet(el.value,el.id==='bet-slider');
 });
 app.addEventListener('submit',event=>{
@@ -2261,7 +2435,7 @@ app.addEventListener('click',event=>{
     game=el.dataset.game;
     const sizes=catalog[game].sizes;
     if(!sizes.includes(catalogSeats))catalogSeats=0;
-    size=catalogSeats||(sizes.includes(4)?4:sizes[0]);
+    size=catalogSeats||(game==='fillFifteen'?1:sizes.includes(4)?4:sizes[0]);
     render();
     const selection=document.querySelector('#selection');
     selection.focus({preventScroll:true});
@@ -2319,11 +2493,12 @@ app.addEventListener('click',event=>{
       const selectedGame=document.getElementById('solo-choice').value;
       const seats=Number(document.getElementById('solo-size').value);
       const multi=selectedGame==='zhabbu'&&document.getElementById('quick-zhabbu-choice').value==='multi';
-      await signGuest();out=await api('solo',{game:selectedGame,size:seats,difficulty:preferredBotLevel,multi});
+      const settings=fillFifteenSettings(selectedGame,'quick-fill-range');
+      await signGuest();out=await api('solo',{game:selectedGame,size:seats,difficulty:preferredBotLevel,multi,...settings});
     }else if(['solo','create','queue','invite'].includes(action)){
       await signGuest();
       if(action==='invite'){await joinPrivate(invite);return;}
-      out=action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true});
+      out=action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true,...fillFifteenSettings(game,'fill-range')});
     }else if(action==='addBot'){
       out=await api('addBot',{difficulty:preferredBotLevel});
     }else if(action==='resume'){
@@ -2340,7 +2515,7 @@ app.addEventListener('click',event=>{
       if(verandaPlay)verandaPending(el,value);
       try{
         out=await api('move',{move:el.dataset.move,value,
-          ...(room.game==='badaam'?{turnId:room.gameState?.turnId}:{})});selected=[];zhabbuKeep=null;
+          ...(room.game==='badaam'?{turnId:room.gameState?.turnId}:room.game==='fillFifteen'?{turnId:el.dataset.turnId}:{})});selected=[];zhabbuKeep=null;
         if(verandaPlay){update(out);return;}
       }finally{
         if(isCard)el.classList.remove('sending-card');
@@ -2348,7 +2523,7 @@ app.addEventListener('click',event=>{
       }
     }else if(['settings','queueGame','switchGame'].includes(action)){
       if(action==='switchGame'&&!confirm(say('End this hand? It won’t count toward the match.')))return;
-      out=await api(action,{game,size,players:selectedPlayers(),multi:multiZhabbu??room.multi});
+      out=await api(action,{game,size,players:selectedPlayers(),multi:multiZhabbu??room.multi,...fillFifteenSettings(game,'fill-range')});
       if(action!=='queueGame')tablePicks=null;
     }else if(action==='pokerAuto'){
       out=await api('pokerAuto',{paused:!room.pokerPaused});

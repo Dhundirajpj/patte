@@ -2151,3 +2151,69 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 .avatar-choice.button { flex-direction: column; gap: 4px; padding: 8px; white-space: normal; }
 .avatar-choice > span[aria-hidden] { font-size: 1.65rem; line-height: 1.2; }
 .avatar-choice[aria-pressed="true"] { outline: 2px solid #9b753d; background: #e9e3ce; }
+
+/* FillFifteen shares the table shell and wraps its numbered board on narrow tables. */
+.game-fillFifteen{min-width:0;min-height:0;container-type:inline-size}
+.ff-felt{display:grid;align-content:start;gap:1rem;padding:clamp(.65rem,2vw,1.4rem);min-width:0;color:#fbefcd}
+.ff-round{display:grid;justify-items:center;gap:.55rem;text-align:center}
+.ff-round h2,.ff-activity{margin:0}
+.ff-activity{font-size:.84rem;color:#dbcfa6}
+.ff-draw{display:grid;gap:.18rem;place-items:center}
+.ff-draw strong{display:grid;place-items:center;min-width:5.6rem;min-height:4rem;padding:.4rem .85rem;border:1px solid #dcb785;border-radius:.7rem;background:#fbefcd;color:#263a31;font-family:var(--display,Georgia);font-variant-numeric:tabular-nums;font-size:clamp(1.6rem,4vw,2.65rem)}
+.ff-own,.ff-opponent{min-width:0;border:1px solid #a48554;border-radius:.75rem;background:#16382e}
+.ff-own{padding:.7rem}
+.ff-own header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem;margin-bottom:.55rem}
+.ff-own header strong,.ff-own header .eyebrow{display:block}
+.ff-own-total{font-size:1.45rem;font-variant-numeric:tabular-nums}
+.ff-own-total small{font-size:.78rem}
+.ff-board{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:.28rem;list-style:none;margin:0;padding:.2rem .16rem .45rem}
+.ff-board li{min-width:0}
+.ff-slot{display:grid;place-items:center;gap:.08rem;min-height:2.85rem;width:100%;border-radius:.32rem;border:1px dashed #a89269;background:#1a4539;color:#fbefce;font-variant-numeric:tabular-nums}
+.ff-slot small{font-size:.66rem;color:inherit;opacity:.78}
+.ff-slot b{font-size:clamp(.72rem,1.2cqi,.96rem);white-space:nowrap}
+.ff-slot.ff-filled{border-style:solid;border-color:#d7b17d;background:#f8eac8;color:#20352d}
+.ff-slot.ff-legal{border:1px solid #ffd788;background:#285f46;color:#fff2d5;cursor:pointer}
+.ff-slot.ff-legal:hover,.ff-slot.ff-legal:focus-visible{background:#f5d995;color:#21362b}
+.ff-slot.ff-only{box-shadow:0 0 0 2px #ffe0a8,0 0 15px #f2cb6966;background:#f5d995;color:#21362b}
+.ff-actions{align-items:center;margin:.3rem 0 0}
+.ff-skips{font-size:.9rem;color:#fbefce}
+.ff-opponents{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.42rem;min-width:0}
+.ff-opponent summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.5rem;padding:.48rem .6rem;cursor:pointer}
+.ff-opponent summary strong{overflow-wrap:anywhere}
+.ff-opponent summary.ff-current{outline:1px solid #ffd788;outline-offset:-2px;border-radius:.72rem}
+.ff-opponent .ff-board{margin:.12rem .5rem .25rem}
+.ff-round-scores{display:grid;gap:.35rem;width:min(100%,38rem);margin:.4rem auto .75rem;text-align:left}
+.ff-round-scores>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.45rem;padding:.4rem .5rem;border:1px solid #ae946766;border-radius:.4rem}
+.ff-round-scores strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.spectator-board .ff-board{background:#16382e;border-radius:.4rem}
+.ff-opponent .ff-board,.spectator-board .ff-board{grid-template-columns:repeat(5,minmax(0,1fr))}
+.ff-order{display:none;color:#e0d2aa;margin-top:.35rem}
+.ff-bot-count{font-weight:650}
+.ff-setup-hint{margin:.2rem 0 .55rem}
+.ff-flight-number{display:inline-block;background:#f8eac8;color:#20352d;border:1px solid #d7b17d;
+  padding:.35rem .65rem;border-radius:.38rem;font-weight:750;font-variant-numeric:tabular-nums}
+.table-fullscreen .table-stage.game-fillFifteen .ff-felt{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.change-game-dialog .ff-activity,.spectator-board .ff-activity{color:var(--ink,#20352d)}
+@container (max-width: 870px){
+  .ff-own .ff-board{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .ff-order{display:block}
+}
+@media (prefers-reduced-motion: no-preference){
+  :root:not(.table-motion-off) .ff-result-dialog[open]{animation:ff-dialog-in 225ms ease-out both}
+}
+@keyframes ff-dialog-in{
+  from{opacity:.15;transform:translateY(8px) scale(.98)}
+  to{opacity:1;transform:none}
+}
+.table-stage.game-fillFifteen:fullscreen{overflow:auto}
+@media(max-width:520px){
+  .ff-felt{gap:.65rem}
+  .ff-own{padding:.55rem}
+  .ff-own .ff-slot{min-height:2.85rem}
+  .ff-draw strong{min-height:3.2rem}
+  .ff-own .ff-board{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .ff-order{display:block}
+  .ff-round-scores>div{grid-template-columns:minmax(0,1fr) auto}
+  .ff-round-scores small{grid-column:1;grid-row:2}
+  .ff-round-scores strong{grid-column:2;grid-row:1 / 3}
+}

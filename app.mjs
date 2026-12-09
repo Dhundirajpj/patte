@@ -18,6 +18,7 @@ import {adminControls,expiresOf,ruleLimit,switches} from './admin-controls.mjs';
 import {characters} from './characters.mjs';
 import {createGroups,localGroupStore} from './groups.mjs';
 import {makeKootneeti} from './kootneeti.mjs';
+import {fillFifteenTurnId} from './fill-fifteen.mjs';
 import {botNames} from './bot-names.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
@@ -210,12 +211,12 @@ function trackResult(room,game,action){
   const result=action();
   if(game.lastTrick&&game.lastTrick!==trick)game.lastTrick.previewUntil=Date.now()+trickPreviewDuration;
   if(before!=='result'&&game.phase==='result'){
-    game.recapUntil=game.lastTrick!==trick&&game.lastTrick?game.lastTrick.previewUntil:Date.now()+handPreviewDuration;
+    game.recapUntil=game.key==='fillFifteen'?0:game.lastTrick!==trick&&game.lastTrick?game.lastTrick.previewUntil:Date.now()+handPreviewDuration;
     finishSessionHand(room,game);
   }
   return result;
 }
-const cardActions=new Set(['play','hide','return','keep','draw','discard','show','claim','challenge','flip','take','hit']);
+const cardActions=new Set(['play','hide','return','keep','draw','discard','show','claim','challenge','flip','take','hit','placeNumber']);
 function applyMove(room,game,seat,action,value) {
   trackResult(room,game,()=>move(game,seat,action,value));
   if(cardActions.has(action))game.cardSerial=(game.cardSerial??0)+1;
@@ -268,6 +269,11 @@ const access=game=>{
   const row=controls.current.availability[game];
   return {enabled:row?.enabled??true,public:row?.public??true,ranked:row?.ranked??row?.public??true};
 };
+function fillFifteenRange(value=rulesFor('fillFifteen').range){
+  const {min,max,label}=catalog.fillFifteen.fields.range;
+  if(!Number.isInteger(value)||value<min||value>max)fail('Check '+label+'.');
+  return value;
+}
 const publicEnabled=game=>controls.allowed('publicMatching')&&access(game).enabled&&access(game).public;
 const seatName=(seat,i=0)=>seat?.name||'Seat '+(i+1);
 const selectableBots=room=>room.mode==='private'||room.mode==='solo';
@@ -346,6 +352,7 @@ function applyGroupSetup(room,setup){
   room.autoFill=setup.autoFill;
   room.botDifficulty=setup.difficulty;
   room.groupRules=setup.rules;
+  if(setup.game==='fillFifteen')room.fillFifteenRange=setup.rules.range;
   if(setup.game==='poker')room.pokerSettings=Object.fromEntries(Object.keys(catalog.poker.fields).map(key=>[key,setup.rules[key]]));
 }
 function closeGroupTable(code){
@@ -523,6 +530,7 @@ function view(room,id){
       nextAt:room.ranked.nextAt??null,turnUntil:room.ranked.turnUntil??null,
       forfeited:room.ranked.forfeit??false,savingRetry:Boolean(room.ranked.savingRetry),
       result:room.ranked.changes?.filter(row=>row.uid===member.uid).map(({before,change,after,place,result})=>({before,change,after,place,result}))[0]??null}}:{}),
+    ...(room.game==='fillFifteen'?{fillFifteenRange:room.fillFifteenRange??rulesFor('fillFifteen').range}:{}),
     pokerSettings:{...(room.ranked?rankedRules('poker'):rulesFor('poker')),...room.pokerSettings},dealAt:room.dealAt,pokerPaused:Boolean(room.pokerPaused),
     autoFill:autoFill(room),seatingLocked:Boolean(room.seatingLocked),multi:Boolean(room.multi),
     nextGame:room.nextGame&&{game:room.nextGame.game,size:room.nextGame.size,...(room.nextGame.afterMatch?{afterMatch:true}:{})},
@@ -554,7 +562,8 @@ function tableSelection(room,body){
   if(!Array.isArray(picks)||!picks.length||picks.length>size||new Set(picks).size!==picks.length||
     !picks.every(pick=>roster.some(p=>selectionId(p)===pick))) fail('Choose one or more people for the available seats.');
   const bots=room.seats.filter(p=>p.bot).slice(0,size-picks.length).map(selectionId);
-  return {game,size,players:picks,bots,multi:game==='zhabbu'&&body.multi===true};
+  return {game,size,players:picks,bots,multi:game==='zhabbu'&&body.multi===true,
+    ...(game==='fillFifteen'?{range:fillFifteenRange(body.range??(room.game===game?room.fillFifteenRange:undefined))}:{})};
 }
 const switchReady=(room,g)=>Boolean(room.nextGame&&(!room.nextGame.afterMatch||!g||completed(g)));
 function seatWaiting(room,replaceBots=false){
@@ -576,6 +585,7 @@ function applySelection(room,selection){
   room.seats=previous.filter(p=>players.includes(p)||bots.includes(p));
   room.waiting=roster.filter(p=>!players.includes(p));
   room.game=selection.game;room.size=selection.size;room.multi=selection.multi;
+  if(selection.game==='fillFifteen')room.fillFifteenRange=selection.range;
   room.nextGame=null;room.nextSeats=null;room.groupSwitchAt=null;room.lobby=true;room.seatingLocked=false;
   if(selection.setup)applyGroupSetup(room,selection.setup);
   if(autoFill(room))fillBots(room);
@@ -596,7 +606,9 @@ function start(room,{fastForward=false,includeWaiting=false}={}){
   const seated=lineup(room);
   if(room.mode==='private'&&!room.seats.some(p=>!p.bot&&!p.left)) fail('Choose at least one person to play.');
   const sameSeats=last?.lineup===undefined?last?.n===room.size:last.lineup===seated;
-  const sameVariant=room.game!=='zhabbu'||Boolean(last?.config?.multi)===Boolean(room.multi);
+  const range=room.game==='fillFifteen'?room.fillFifteenRange??last?.range??rulesFor('fillFifteen').range:null;
+  const sameVariant=room.game==='fillFifteen'?last?.range===range:
+    room.game!=='zhabbu'||Boolean(last?.config?.multi)===Boolean(room.multi);
   const updatedRules=room.game!=='mendhi'||Boolean(last?.maxTricks);
   const previous=last?.phase==='result'&&sameSeats&&sameVariant&&updatedRules?last:undefined;
   if(!access(room.game).enabled&&(!previous||previous.matchWinners.length))fail('New matches for this game are temporarily paused.',503);
@@ -604,7 +616,7 @@ function start(room,{fastForward=false,includeWaiting=false}={}){
   const config=room.ranked?rankedRules(room.game):continuing?{...defaults(room.game),...previous.config}:{...rulesFor(room.game),...room.groupRules};
   room.previousRound=previous&&!previous.matchWinners.length?previous:null;
   room.pokerShowUntil=room.game==='poker'&&room.previousRound?Date.now()+8000:null;
-  room.matches[room.game]=newGame(room.game,room.size,room.game==='poker'?{...config,...room.pokerSettings}:
+  room.matches[room.game]=newGame(room.game,room.size,room.game==='fillFifteen'?{...config,range}:room.game==='poker'?{...config,...room.pokerSettings}:
     room.game==='zhabbu'?{...config,multi:Boolean(room.multi)}:config,previous);
   current(room).lineup=seated;
   if(room.groupId){
@@ -646,12 +658,13 @@ function matchQueue(id){
   if(!publicEnabled(entry.game)){queues.delete(id);return {};}
   const now=Date.now();
   entry.seen=now;
-  const group=[...queues.entries()].filter(([,q])=>q.game===entry.game&&q.size===entry.size&&Boolean(q.multi)===Boolean(entry.multi)&&now-q.seen<15000).slice(0,entry.size);
+  const group=[...queues.entries()].filter(([,q])=>q.game===entry.game&&q.size===entry.size&&Boolean(q.multi)===Boolean(entry.multi)&&q.range===entry.range&&now-q.seen<15000).slice(0,entry.size);
   const fill=group.length<entry.size&&group.every(([,q])=>q.allowBots&&now-q.since>=20000);
   if(group.length===entry.size||fill){
     const seats=group.map(([guest])=>person(guest,guests.get(guest).name,guests.get(guest).avatar));
     const room=makeRoom(entry.game,entry.size,seats,'public');
     room.multi=Boolean(entry.multi);
+    if(entry.game==='fillFifteen')room.fillFifteenRange=entry.range;
     fillBots(room);
     group.forEach(([guest])=>queues.delete(guest));
     start(room);save();
@@ -692,7 +705,8 @@ async function gameAPI(body,req){
   if(action==='queue'){
     checkGame(game,size);
     if(!publicEnabled(game)) fail('Public matching for this game is paused.',503);
-    queues.set(id,{game,size,multi:game==='zhabbu'&&body.multi===true,allowBots:body.allowBots===true,since:Date.now(),seen:Date.now()});
+    if(game==='fillFifteen'&&size<2)fail('Choose at least two seats for public play.');
+    queues.set(id,{game,size,...(game==='fillFifteen'?{range:fillFifteenRange(body.range)}:{}),multi:game==='zhabbu'&&body.multi===true,allowBots:body.allowBots===true,since:Date.now(),seen:Date.now()});
     return matchQueue(id);
   }
   if(action==='status') return matchQueue(id);
@@ -702,10 +716,12 @@ async function gameAPI(body,req){
     const pending=action==='create'&&game==null&&size==null;
     if(!pending) checkGame(game,size);
     const difficulty=action==='solo'?botDifficulty(body.difficulty):null;
+    const range=game==='fillFifteen'?fillFifteenRange(body.range):null;
     queues.delete(id);
     const room=makeRoom(pending?null:game,pending?8:size,[person(id,guest.name,guest.avatar)],action==='solo'?'solo':'private');
     if(difficulty)room.botDifficulty=difficulty;
     if(game==='zhabbu')room.multi=body.multi===true;
+    if(game==='fillFifteen')room.fillFifteenRange=range;
     if(!pending)fillBots(room);
     if(action==='solo')start(room);
     save();return view(room,id);
@@ -837,6 +853,7 @@ async function gameAPI(body,req){
     if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
     if(fastForwardSeats.has(room))fail('Stop fast forward to play a card.',409);
     if(room.ranked&&ranked.tick(room,g,Date.now())){save();fail('This ranked match has ended.',409);}
+    if(g.key==='fillFifteen'&&body.turnId!==fillFifteenTurnId(g))return view(room,id);
     if(g.key==='badaam'&&body.turnId!==undefined&&body.turnId!==badaamTurnId(g))return view(room,id);
     if(tickRoom(room,g)){
       syncDeal(room,g);save();
@@ -896,6 +913,7 @@ async function gameAPI(body,req){
       if(room.nextSeats)start(room,{includeWaiting:true});
       else {delete room.matches.poker;start(room);}
     }else if(action==='start') {
+      if(body.roundId&&g?.key==='fillFifteen'&&g.roundId!==body.roundId)return view(room,id);
       if((room.groupId||!room.lobby)&&switchReady(room,g))fail('Open or cancel the queued game first.');
       start(room);
     }
@@ -1239,7 +1257,7 @@ const server=http.createServer(async(req,res)=>{
     try{body=JSON.parse(data);}catch{fail('Invalid JSON.');}
     if(!body||typeof body!=='object'||Array.isArray(body)) fail('Invalid request.');
     const result=path==='/api/catalog'?Object.fromEntries(Object.entries(catalog).map(([key,g])=>[key,{...g,rules:rulesFor(key).help,defaults:rulesFor(key),available:access(key).enabled,
-        rankedAvailable:access(key).enabled&&access(key).ranked&&controls.allowed('rankedMatching')}])):
+        rankedAvailable:Object.hasOwn(formats,key)&&access(key).enabled&&access(key).ranked&&controls.allowed('rankedMatching')}])):
       adminPost?await adminAPI(req,res,body):path==='/api/ranked'?await ranked.api(req,res,body):
       path==='/api/premium'?await commerce.api(req,res,body):path==='/api/groups'?await groups.api(req,res,body):path==='/api/kootneeti'?await kootneeti.api(req,body):await gameAPI(body,req);
     if(path==='/api/ranked'&&(commerce.billingEnabled||commerceConfig.ads)&&['login','logout'].includes(body.action))
