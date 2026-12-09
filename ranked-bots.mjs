@@ -1,3 +1,4 @@
+import {fillFifteenBot} from './fill-fifteen.mjs';
 import {randomInt} from 'node:crypto';
 import {botMove,options,rank,suit,trickStrength} from './games.mjs';
 import {bestHand,pokerOptions} from './poker.mjs';
@@ -10,6 +11,7 @@ const choose=(values,score,level)=>values.map(value=>({value,merit:score(value)+
   .reduce((best,next)=>next.merit>best.merit?next:best).value;
 
 export function rankedBotMove(game,seat,level){
+  if(game.key==='fillFifteen')return fillFifteenBot(game,seat,level);
   if(game.key==='bhikar'||game.key==='gulam')return botMove(game,seat);
   if(game.key==='poker'){
     const o=pokerOptions(game,seat);

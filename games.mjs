@@ -1,3 +1,4 @@
+import {newFillFifteen,fillFifteenOptions,fillFifteenMove,fillFifteenView,fillFifteenBot,fillFifteenMax} from './fill-fifteen.mjs';
 import { randomInt, randomUUID } from 'node:crypto';
 import { analyseRummy } from './rummy.mjs';
 import {newPoker,pokerOptions,pokerMove,pokerTick,pokerView,pokerBot} from './poker.mjs';
@@ -14,6 +15,7 @@ const toggle = (label,value) => ({label,value});
 export const catalog = {
   poker: {name:"Texas Hold’em",native:'No-limit · play chips',sizes:[2,3,4,5,6,7,8],type:'Poker',rules:'Two private cards, five shared cards. Make your best five-card hand, or win when everyone folds. Check, bet, call, raise or fold. Raises use the total you are betting this street. Ace is high only. An ace can complete 10–J–Q–K–A. All-ins and side pots settle automatically. Queue Check/Fold before your turn to check when possible, or fold if facing a bet. The timer uses the same rule. Cards stay private unless you choose to show them. The next hand deals after three seconds while auto-deal is on. Play chips only.',fields:{chips:field('Starting chips per player',1000,100,1000000),smallBlind:field('Small blind',5,1,100000),bigBlind:field('Big blind',10,2,200000),seconds:field('Seconds per turn',30,10,120),hands:field('Hand limit (0 = until one player remains)',0,0,500)}},
   sixSafe: {name:'Six & Safe',native:'Runs and risk',sizes:[2,3,4,5,6,7,8],type:'Push your luck',rules:'Each round starts with one face-up number per player. The 62-card deck has one 1, two 2s, and so on through ten 10s, plus seven specials. Hit draws a card. A duplicate busts you for zero unless Second Life saves it. Stay passes just this turn. Any Hit resets the passes and lets you take another turn. Freeze locks the current score for the rest of the round. Flip 3 makes the chosen player draw up to three cards, resolving specials along the way. Stop on a bust, Freeze, or six distinct numbers. Second Life discards itself and your first duplicate, and that draw still counts. Steal and Help transfer one number without making a duplicate. Add face values and +4 per consecutive pair, then apply 2× or Half and round down. The first player to six distinct numbers immediately ends the round and earns +6 after modifiers. Other players score their current totals; busted players get zero. Otherwise the round ends once all eligible players pass consecutively and all effects have resolved, or the deck is empty. Highest total at or above 150 wins by default.',fields:{goal:field('Points to win',150,50,1000)}},
+  fillFifteen: {name:'FillFifteen',native:'15 slots · ascending numbers',sizes:[1,2,3,4,5,6,7,8,9,10],type:'Number placement',rules:'Pick a highlighted slot for the shared number. Values must rise strictly from left to right, with room to fill any gaps. If the number is already on your board, you must pass. A pass offers the same number to the next player. If everyone passes, discard it. Every new draw opens one seat later than the previous one. In solo, you get two skips per round, including forced ones. A third forced skip ends the round without points. The first to fill fifteen ends the round. They score the range minus their spread (highest minus lowest). Each other player with numbers scores their own range minus spread divided by ten times the empty slots. An empty board gets zero. Match target is one fifth of the range.',fields:{range:field('Highest number',1000,15,fillFifteenMax)}},
   saat: {name:'Saat-Aath',native:'सात-आठ',sizes:[2],type:'Trick taking',rules:'Choose Hukum from five cards. Follow suit using your hand or exposed cards. The dealer needs seven tricks and the other player needs eight. Each extra trick earns one point. Cards rank Ace high and seven low within each suit. The optional permanent-sevens house rule ranks 7♥ first and 7♠ second.',fields:{goal:field('Points to win',10,1,50),topSeven:toggle('Make 7♥ and 7♠ permanent top trumps',false)}},
   pach: {name:'Pach-Teen-Do',native:'पाच-तीन-दोन',sizes:[3],type:'Trick taking',rules:'Choose Hukum after the first five cards. Follow suit. Your quotas rotate between five, three, and two. Earn one point per trick above your quota. The next hand starts without any card exchange.',fields:{goal:field('Points to win',10,1,50),topSeven:toggle('Make 7♥ and 7♠ permanent trumps',false)}},
   badaam: {name:'Badaam Saat',native:'बदाम सात',sizes:[3,4,5,6],type:'Sequences',rules:'Open with 7♥, then open other suits with their seven or extend a suit by one rank. Pass only when blocked. When anyone reaches the penalty limit, the lowest total wins.',fields:{goal:field('Penalty limit',100,20,500)}},
@@ -62,6 +64,7 @@ function openingDeal(game,counts=game.hands.map(hand=>hand.length)){
 export const zhabbuRounds=5;
 export function newGame(key,n,config,previous) {
   if(key==='poker')return openingDeal(newPoker(n,config,previous,shuffle));
+  if(key==='fillFifteen')return openingDeal(newFillFifteen(n,config,previous),Array(n).fill(0));
   if(key==='sixSafe')return openingDeal(newSix(n,config,previous,shuffle),Array(n).fill(1));
   const repeat=previous && !previous.matchWinners.length &&
     !(key==='mendhi'&&!previous.maxTricks) && !(key==='zhabbu'&&!previous.exitOrder);
@@ -392,6 +395,7 @@ function rummyPlay(g,move,value){
 }
 export function options(g,seat) {
   if(g?.key==='poker')return pokerOptions(g,seat);
+  if(g?.key==='fillFifteen')return fillFifteenOptions(g,seat);
   if(g?.key==='sixSafe')return sixOptions(g,seat);
   if(!g||g.phase==='result') return {};
   if(g.phase==='challenge') return seat===g.lastClaim.seat?{}:{challenge:true};
@@ -435,6 +439,7 @@ function scheduleBadaamTurn(g,now,legal=options(g,g.turn)){
 export const badaamTurnId=g=>g.tableDeal?.id+':'+(g.moves??0);
 export function move(g,seat,action,value,now=Date.now()) {
   if(g.key==='poker')return pokerMove(g,seat,action,value);
+  if(g.key==='fillFifteen')return fillFifteenMove(g,seat,action,value);
   if(g.key==='sixSafe')return sixMove(g,seat,action,value);
   const available=options(g,seat), allowed=available[action];
   if(action==='play'&&available.revealHukum)throw Error('Reveal Hukum before playing a card.');
@@ -511,6 +516,7 @@ function matchTarget({key,config,initial}){
   if(key==='rummy'||key==='gulam')return {
     label:hands===1?'Lowest total after {0} hand':'Lowest total after {0} hands',value:hands
   };
+  if(key==='fillFifteen')return {label:'{0} points to win',value:config.range/5};
   if(key==='zhabbu')return {label:'Highest total after {0} rounds',value:zhabbuRounds};
   if(key==='mendhi')return {label:'Lead with {0}+ team points',value:goal};
   if(key==='ladis')return {label:goal===1?'{0} clearance to win':'{0} clearances to win',value:goal};
@@ -520,6 +526,7 @@ function matchTarget({key,config,initial}){
 export function gameView(g,seat){
   const target=matchTarget(g);
   if(g.key==='poker')return {...pokerView(g,seat),tableDeal:g.tableDeal,target};
+  if(g.key==='fillFifteen')return {...fillFifteenView(g,seat),tableDeal:g.tableDeal,target};
   if(g.key==='sixSafe')return {...sixView(g,seat),tableDeal:g.tableDeal,target};
   const {key,phase,turn,dealer,points,matchWinners,handWinners,loser,notice,config}=g;
   const history=key==='badaam'?g.history.map(({leftoverRanks,...entry})=>
@@ -544,6 +551,10 @@ export function spectatorView(g){
     counts:g.hands?.map((hand,i)=>key==='poker'&&g.folded[i]?0:hand.length)};
   if(key==='poker')return {...view,board:g.board,pot:total(g.contributed)};
   if(key==='sixSafe')return {...view,lines:g.lines};
+  if(key==='fillFifteen'){
+    const {forced,repeatPasses,repeatedDraw,lastAction,skippedDraws}=fillFifteenView(g,-1);
+    return {...view,boards:g.boards,number:g.number,range:g.range,forced,repeatPasses,repeatedDraw,lastAction,skippedDraws};
+  }
   if(key==='badaam')return {...view,layout:g.layout};
   if(key==='rummy')return {...view,discard:g.discard.at(-1)};
   if(key==='bluff')return {...view,pileCount:g.center.length,claim:g.claim};
@@ -554,6 +565,7 @@ export function spectatorView(g){
 }
 export function botMove(g,seat){
   if(g.key==='poker')return pokerBot(g,seat);
+  if(g.key==='fillFifteen')return fillFifteenBot(g,seat);
   if(g.key==='sixSafe')return sixBot(g,seat);
   const o=options(g,seat), hand=g.hands[seat];
   if(o.hukum||o.hide){

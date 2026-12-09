@@ -39,7 +39,7 @@ function captureTableMotion(){
   const tricks=new Map([...stage.querySelectorAll('[data-trick-seat]')]
     .map(el=>[Number(el.dataset.trickSeat),tablePoint(el.firstElementChild)]));
   const piles=[...stage.querySelectorAll('.table-center .card-pile')].map(tablePoint);
-  return {hand,tricks,piles};
+  return {hand,tricks,piles,fillDraw:tablePoint(stage.querySelector('[data-fill-draw]'))};
 }
 function travelCard(layer,markup,from,to,{duration=235,delay=0,collect=false,packet=false,visibleArrival=false}={}){
   if(!from||!to||Math.max(from.y,to.y)<0||Math.min(from.y,to.y)>window.innerHeight)return;
@@ -175,11 +175,38 @@ function showZhabbuFinishes(previous,current){
   stage.append(announcements);
   setTimeout(()=>announcements.remove(),1450);
 }
+function animateFillFifteen(previous,out,geometry,stage,layer){
+  const g=out.gameState;
+  const sameRound=g.roundId===previous?.roundId;
+  const draw=stage.querySelector('[data-fill-draw]');
+  if(draw&&(!sameRound||g.drawId!==previous.drawId)){
+    draw.animate([{opacity:.35,transform:'translateY(-9px) scale(.94)'},{opacity:1,transform:'none'}],
+      {duration:235,easing:'ease-out'});
+  }
+  const action=g.lastAction;
+  if(!sameRound||g.turnId===previous.turnId||!action)return;
+  if(action.slot!==undefined){
+    const player=stage.querySelector(action.seat===out.seat?'.ff-own':'#ff-seat-'+action.seat);
+    const slot=player?.querySelector('[data-ff-slot="'+action.slot+'"] .ff-slot');
+    const at=tablePoint(slot);
+    const destination=at?slot:player?.querySelector('summary');
+    travelCard(layer,'<span class="ff-flight-number">'+h(action.number)+'</span>',
+      geometry?.fillDraw??tablePoint(draw),at??tablePoint(destination),{duration:290,visibleArrival:true});
+    destination?.animate([{filter:'brightness(1)'},{filter:'brightness(1.4)',offset:.67},{filter:'brightness(1)'}],
+      {duration:430,easing:'ease-out'});
+  }else if(draw&&g.drawId===previous.drawId){
+    draw.animate([{transform:'translateX(-5px)'},{transform:'none'}],{duration:200,easing:'ease-out'});
+  }
+  if(g.forced?.length||g.skippedDraws||action.slot===undefined){
+    stage.querySelector('.ff-activity')?.animate([{opacity:.32},{opacity:1}],{duration:250});
+  }
+}
 function animateTable(previous,out,geometry,fresh){
   const g=out.gameState;
   if(!g||!tableMotionEnabled())return;
   const stage=app.querySelector('.table-stage'),layer=stage?.querySelector('.table-motion');
   if(!layer?.animate)return;
+  if(g.key==='fillFifteen'){animateFillFifteen(previous,out,geometry,stage,layer);return;}
   const center=stage.querySelector('.mk-board,.table-center');
   const origin=tablePoint(stage.querySelector('.mk-deal-origin'))??tablePoint(center);
   const seat=i=>stage.querySelector('[data-player-index="'+i+'"]');
