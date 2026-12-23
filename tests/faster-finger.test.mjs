@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {catalog,defaults,newGame,move,gameView,spectatorView,botMove,tick} from '../games.mjs';
-import {fffAcceptedAnswer,fffQuestionDifficulty,fffRotationEnded,fffWordDifficulty,fffClueDifficulty,normalizeQuizSettings,FFF_GENRE_MASK} from '../faster-finger-settings.mjs';
-import {questionBank,categories} from '../faster-finger-questions.mjs';
+import {fffAcceptedAnswer,fffQuestionDifficulty,fffRotationEnded,fffWordDifficulty,fffClueDifficulty,normalizeQuizSettings,FFF_GENRE_MASK,FFF_DEFAULT_GENRE_MASK} from '../faster-finger-settings.mjs';
+import {questionBank,categories,wordCategories,playableQuestionBank,archivedQuestionCount,answerKeys,isPlayableQuestion} from '../faster-finger-questions.mjs';
 const make=(n=4,category=0,previous)=>newGame('fasterFinger',n,{...defaults('fasterFinger'),category},previous);
 const next=g=>make(g.n,g.config.category,g);
 const answer=g=>questionBank[g.question].answer;
@@ -11,20 +11,27 @@ const reveal=g=>move(g,g.giver,'release',0,100);
 const vote=(g,action)=>contestants(g).forEach(seat=>move(g,seat,action,undefined,200));
 const buzz=(g,seat=contestants(g)[0])=>move(g,seat,'buzz',undefined,1000);
 const submit=(g,value,at=2000)=>move(g,g.buzzSeat,'answer',value,at);
-test('3000 unique answers with matching openings, distinct hints, and 17 genres',()=>{
- assert.equal(questionBank.length,3000);
- assert.equal(new Set(questionBank.map(q=>q.id)).size,3000);
- assert.equal(new Set(questionBank.map(q=>q.answer.toLowerCase().replace(/[^a-z0-9]/g,''))).size,3000);
+test('450 authored everyday riddles, 3000 archived IDs, valid openings and tier coverage',()=>{
+ assert.equal(archivedQuestionCount,3000);assert.equal(questionBank.length,3450);
+ assert.equal(new Set(questionBank.map(q=>q.id)).size,3450);
+ assert.equal(new Set(playableQuestionBank.map(q=>answerKeys(q)[0])).size,playableQuestionBank.length);
  for(const q of questionBank){
   const a=q.answer.toUpperCase(),[,kind,letters]=q.opening.match(/^(Starts with|Ends with|Contains) “([A-Z]+)”$/);
   assert.ok(kind==='Starts with'?a.startsWith(letters):kind==='Ends with'?a.endsWith(letters):a.includes(letters),q.answer);
   assert.ok(q.category>0&&q.category<categories.length);
   assert.equal(q.hints.length,3);assert.equal(new Set(q.hints).size,3);
-  assert.ok(q.hints.every(h=>h.length>15&&!h.toLowerCase().includes(q.answer.toLowerCase())),q.answer);
+  if(q.kind==='aha-riddle'){
+   const leak=new RegExp('\\b'+q.answer.toLowerCase().replace(/ /g,'[ -]')+'(?:s|es|ed|ing)?\\b','i');
+   assert.ok(q.hints.every(h=>h.length>=20&&h.length<=160&&!leak.test(h)),q.answer);
+   assert.equal(q.wordDifficulty,0);assert.equal(fffQuestionDifficulty(q),q.clueDifficulty);
+   assert.ok(wordCategories.includes(q.category));assert.notEqual(q.inflect,false);
+  }else assert.ok(q.hints.every(h=>h.length>15&&!h.toLowerCase().includes(q.answer.toLowerCase())),q.answer);
  }
- assert.equal(categories.length-1,17);
- for(let c=1;c<categories.length;c++)for(let d=0;d<3;d++)assert.ok(questionBank.filter(q=>q.category===c&&fffQuestionDifficulty(q)===d).length>=30,categories[c]+' tier '+d);
- for(const q of questionBank.slice(1000)){assert.ok([0,1,2].includes(q.wordDifficulty));assert.ok([0,1,2].includes(q.clueDifficulty));assert.equal(fffQuestionDifficulty(q),q.difficulty);assert.equal(fffWordDifficulty(q),q.wordDifficulty);assert.equal(fffClueDifficulty(q),q.clueDifficulty);}
+ assert.equal(categories.length-1,26);assert.equal(wordCategories.length,10);
+ assert.equal(playableQuestionBank.filter(q=>q.kind==='aha-riddle').length,450);
+ for(const c of wordCategories)for(let d=0;d<3;d++)assert.equal(playableQuestionBank.filter(q=>q.category===c&&fffQuestionDifficulty(q)===d).length,15);
+ for(const q of questionBank.slice(1000,3000))assert.equal(fffQuestionDifficulty(q),q.difficulty);
+ assert.ok(questionBank.slice(0,3000).filter(q=>q.category===1).every(q=>!isPlayableQuestion(q)));
 });
 test('private answer never in contestant or spectator view, 2–25 seats',()=>{
  assert.equal(catalog.fasterFinger.privateOnly,true);assert.equal(catalog.fasterFinger.quizBotLevels,true);
@@ -103,10 +110,14 @@ test('rotation, category filtering, distinct questions, 20-point winner and new 
  assert.ok(g.matchWinners.includes(g.buzzSeat));assert.ok(g.points[g.buzzSeat]>=20);
  const reset=next(g);assert.deepEqual(reset.points,[0,0]);assert.equal(reset.passesLeft,undefined);assert.equal(reset.round,1);
 });
-test('General starts with one question from each of the 17 genres',()=>{
- let g=make(2);const cats=new Set();
- for(let i=0;i<categories.length-1;i++){cats.add(questionBank[g.question].category);reveal(g);buzz(g);submit(g,answer(g));g=next(g);}
- assert.equal(cats.size,categories.length-1);
+test('General uses only familiar English answers, every word theme and requested tier',()=>{
+ for(const difficulty of [0,1,2]){
+  let g=newGame('fasterFinger',2,{goal:50,questionDifficulty:difficulty});const cats=new Set();
+  assert.equal(g.deck.length+1,150);
+  for(const i of [g.question,...g.deck]){const q=questionBank[i];assert.equal(q.kind,'aha-riddle');assert.equal(fffQuestionDifficulty(q),difficulty);assert.ok(wordCategories.includes(q.category));}
+  for(let i=0;i<wordCategories.length;i++){cats.add(questionBank[g.question].category);reveal(g);vote(g,'votePass');g=newGame('fasterFinger',2,g.config,g);}
+  assert.equal(cats.size,wordCategories.length);
+ }
 });
 
 test('curated root/inflection and compact-word matching, without fuzzy spelling',()=>{
@@ -140,8 +151,10 @@ test('custom goal is authoritative, depleted pools pause rather than repeat',()=
  assert.equal(g.poolExhausted,true);assert.equal(g.exhausted,false);assert.throws(()=>newGame('fasterFinger',2,g.config,g),/No unused/);
 });
 
-test('legacy General migrates to the complete genre mask, explicit selections stay fixed',()=>{
- assert.equal(normalizeQuizSettings({genreMask:31}).genreMask,FFF_GENRE_MASK);
+test('legacy General migrates to everyday words; explicit trivia selections stay fixed',()=>{
+ assert.equal(normalizeQuizSettings({genreMask:31}).genreMask,FFF_DEFAULT_GENRE_MASK);
+ assert.equal(normalizeQuizSettings({genreMask:131071,genreSchema:2}).genreMask,FFF_DEFAULT_GENRE_MASK);
+ assert.equal(normalizeQuizSettings({genreMask:131071,genreSchema:3}).genreMask,131071);
  assert.equal(normalizeQuizSettings({genreMask:31,genreSchema:2}).genreMask,31);
  assert.equal(normalizeQuizSettings({category:4}).genreMask,8);
  const g=newGame('fasterFinger',2,{genreMask:1<<16,genreSchema:2,questionDifficulty:2});
@@ -151,9 +164,9 @@ test('legacy General migrates to the complete genre mask, explicit selections st
 test('old game deck migrates without marking newly added questions used',()=>{
  const g=make(2);g.question=0;g.deck=[];delete g.usedQuestions;delete g.bankSize;delete g.difficultyRevision;
  g.config={genreMask:31,questionDifficulty:1,goal:20};reveal(g);vote(g,'votePass');
- const n=newGame('fasterFinger',2,{genreMask:FFF_GENRE_MASK,questionDifficulty:1,goal:20},g);
- assert.equal(n.bankSize,3000);assert.equal(n.usedQuestions.length,1001);
- assert.ok(n.question>=1000);assert.deepEqual(n.points,g.points);
+ const n=newGame('fasterFinger',2,{genreMask:FFF_DEFAULT_GENRE_MASK,questionDifficulty:1,goal:20},g);
+ assert.equal(n.bankSize,3450);assert.equal(n.usedQuestions.length,1001);
+ assert.ok(n.question>=3000);assert.deepEqual(n.points,g.points);
 });
 test('word difficulty and clue challenge both determine the overall tier',()=>{
  for(const [word,clue,overall] of [[0,0,0],[0,1,0],[0,2,1],[1,1,1],[2,0,1],[2,1,2],[2,2,2]]){
@@ -167,4 +180,20 @@ test('selected difficulty is strict and never falls back to another band',()=>{
  const g=newGame('fasterFinger',2,{genreMask:1<<16,genreSchema:2,questionDifficulty:2,goal:50});
  assert.ok(g.deck.length>10);
  for(const i of [g.question,...g.deck]){assert.equal(questionBank[i].category,17);assert.equal(fffQuestionDifficulty(questionBank[i]),2);}
+});
+
+test('specialist trivia is opt-in, old answers remain stable, and revised variants do not repeat',()=>{
+ const old=questionBank.findIndex(q=>q.answer==='Deadline'&&q.kind!=='aha-riddle');
+ const replacement=questionBank.findIndex(q=>q.answer==='Deadline'&&q.kind==='aha-riddle');
+ assert.ok(old>=0&&replacement>=3000);
+ const g=newGame('fasterFinger',2,{questionDifficulty:2});
+ g.question=old;g.usedQuestions=[old];g.bankSize=3000;g.difficultyRevision=2;g.config={genreMask:131071,genreSchema:2,goal:20,questionDifficulty:2};
+ reveal(g);vote(g,'votePass');
+ const n=newGame('fasterFinger',2,g.config,g);
+ assert.equal(n.config.genreMask,FFF_DEFAULT_GENRE_MASK);assert.ok([n.question,...n.deck].every(i=>i>=3000&&i!==replacement));
+ const trivia=newGame('fasterFinger',2,{genreMask:1<<10,questionDifficulty:1});
+ assert.ok([trivia.question,...trivia.deck].every(i=>questionBank[i].category===11&&questionBank[i].kind!=='aha-riddle'));
+ assert.ok(fffAcceptedAnswer(questionBank.find(q=>q.kind==='aha-riddle'&&q.answer==='Torch'),'flashlight'));
+ assert.ok(fffAcceptedAnswer(questionBank.find(q=>q.kind==='aha-riddle'&&q.answer==='Lift'),'elevator'));
+ assert.ok(!fffAcceptedAnswer(questionBank.find(q=>q.kind==='aha-riddle'&&q.answer==='Nerve'),'neuron'));
 });

@@ -1,7 +1,7 @@
 // Configurable quiz bot simulation. Decisions are deterministic per round/stage/seat
 // so a poll/restart cannot repeatedly reroll the bot's knowledge or reaction time.
 import {createHash} from 'node:crypto';
-import {questionBank} from './faster-finger-questions.mjs';
+import {questionBank,playableQuestionBank} from './faster-finger-questions.mjs';
 import {fffAcceptedAnswer,normalizeQuizSettings} from './faster-finger-settings.mjs';
 import {fffOptions,FFF_SECONDS} from './faster-finger.mjs';
 
@@ -13,8 +13,9 @@ function wrongGuess(g,seat){
   const question=questionBank[g.question];
   const [,kind,letters]=question.opening.match(/^(Starts with|Ends with|Contains) “([A-Z]+)”$/);
   const valid=q=>{const a=q.answer.toUpperCase();return (kind==='Starts with'?a.startsWith(letters):kind==='Ends with'?a.endsWith(letters):a.includes(letters))&&!fffAcceptedAnswer(question,q.answer);};
-  const sameCategory=questionBank.filter(q=>q.category===question.category&&valid(q));
-  const choices=sameCategory.length?sameCategory:questionBank.filter(valid);
+  const domain=playableQuestionBank.filter(q=>(q.kind==='aha-riddle')===(question.kind==='aha-riddle'));
+  const sameCategory=domain.filter(q=>q.category===question.category&&valid(q));
+  const choices=sameCategory.length?sameCategory:domain.filter(valid);
   if(!choices.length)return 'I am not sure';
   return choices[Math.floor(sample(g,seat,'guess')*choices.length)].answer;
 }

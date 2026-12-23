@@ -20,7 +20,7 @@ import {createGroups,localGroupStore} from './groups.mjs';
 import {makeKootneeti} from './kootneeti.mjs';
 import {fillFifteenTurnId} from './fill-fifteen.mjs';
 import {fffBotTurn} from './faster-finger-bots.mjs';
-import {normalizeQuizSettings,genreMaskForCategory,FFF_GENRE_MASK,fffRotationEnded,fffBotSkill} from './faster-finger-settings.mjs';
+import {normalizeQuizSettings,genreMaskForCategory,FFF_GENRE_MASK,FFF_GENRE_SCHEMA,fffRotationEnded,fffBotSkill} from './faster-finger-settings.mjs';
 import {botNames} from './bot-names.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
@@ -283,7 +283,7 @@ function readQuizSettings(input={},base=quizConfig(null)){
     if(!Number.isInteger(input[key])||input[key]<min||input[key]>max)fail('Check '+catalog.fasterFinger.fields[key].label+'.');
     next[key]=input[key];
   }
-  if(Object.hasOwn(input,'genreMask')){next.category=0;next.genreSchema=2;}
+  if(Object.hasOwn(input,'genreMask')){next.category=0;next.genreSchema=FFF_GENRE_SCHEMA;}
   else if(Object.hasOwn(input,'category')){
     if(!Number.isInteger(input.category)||input.category<0||input.category>catalog.fasterFinger.fields.genreMask.genres.length)fail('Choose a question genre.');
     next.category=input.category;next.genreMask=genreMaskForCategory(input.category);
@@ -1129,7 +1129,7 @@ function validatedRules(game,input){
     rules[key]=value;
   }
   if(game==='poker')pokerConfig(rules);
-  if(game==='fasterFinger')rules.genreSchema=2;
+  if(game==='fasterFinger')rules.genreSchema=FFF_GENRE_SCHEMA;
   return rules;
 }
 setInterval(()=>{
