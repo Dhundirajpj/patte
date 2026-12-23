@@ -134,6 +134,8 @@ test('Shared client renders every game and result without dropping controls',()=
     assert.match(app.innerHTML,/Your private answer/);
     assert.match(app.innerHTML,/data-quiz-move="release"/);
     assert.match(app.innerHTML,/class="quiz-scores"/);
+    assert.match(app.innerHTML,/data-action="quizRules"/);
+    assert.match(app.innerHTML,/Unanimous pass/);
     assert.doesNotMatch(publicBoard,/Your private answer|Private hint/);
     move(g,g.giver,'release',0);
     ctx.snapshot.gameState=gameView(g,1);ctx.snapshot.seat=1;
@@ -340,7 +342,7 @@ test('Chip values sum exactly and sound cues follow deals, card plays, bets and 
  ctx.after={...ctx.before,phase:'result',payouts:[0,25,0]};
  assert.deepEqual(read('tableSoundCues(before,after,false)'),[['chip',.29],['win',.39]]);
  assert.deepEqual(read('tableSoundCues(after,after,false)'),[]);
- for(const key of Object.keys(catalog).filter(key=>key!=='poker'&&!catalog[key].humanOnly)){
+ for(const key of Object.keys(catalog).filter(key=>key!=='poker'&&!catalog[key].timedBots)){
   ctx.before={key,phase:'play',cardSerial:1,tableDeal:{id:'deal-1',stage:'opening'}};
   ctx.after={...ctx.before,cardSerial:2};
   assert.deepEqual(read('tableSoundCues(null,before,true)').map(([kind])=>kind),['card','card','card'],key);

@@ -1,4 +1,4 @@
-// Faster Finger First — authoritative, serializable human-only question rounds.
+// Faster Finger First — authoritative, serializable human and bot question rounds.
 import {randomUUID,randomInt} from 'node:crypto';
 import {questionBank,categories} from './faster-finger-questions.mjs';
 export {categories};
@@ -19,7 +19,7 @@ function pool(category){
   return deck.reverse();
 }
 export function newFasterFinger(n,config={},previous){
-  if(!fffSizes.includes(n))throw Error('Choose 2–25 human players.');
+  if(!fffSizes.includes(n))throw Error('Choose 2–25 players.');
   const category=Number.isInteger(config.category)&&config.category>=0&&config.category<categories.length?config.category:0;
   const continuing=previous?.phase==='result'&&previous.n===n&&!previous.matchWinners.length&&!previous.exhausted&&previous.config.category===category;
   const deck=continuing?[...previous.deck]:pool(category);
@@ -28,7 +28,7 @@ export function newFasterFinger(n,config={},previous){
   const giver=continuing?(previous.giver+1)%n:0;
   const question=deck.pop();
   return {key:'fasterFinger',n,config:{...config,category,goal:FFF_GOAL},deck,question,giver,turn:giver,
-    phase:'hint',stageId:0,roundId:randomUUID(),round:continuing?previous.round+1:1,points:continuing?[...previous.points]:Array(n).fill(0),
+    phase:'hint',phaseAt:Date.now(),stageId:0,roundId:randomUUID(),round:continuing?previous.round+1:1,points:continuing?[...previous.points]:Array(n).fill(0),
     passesLeft:continuing?previous.passesLeft:n+1,passLimit:n+1,released:[],votes:Array(n).fill(null),
     buzzSeat:null,deadline:null,clueAt:null,history:continuing?[...previous.history]:[],
     matchWinners:[],handWinners:[],notice:'',outcome:null};
@@ -61,10 +61,10 @@ export function fffMove(g,seat,action,value,now=Date.now()){
   if(!o[action])throw Error('This action is not available.');
   if(action==='release'){
     if(!o.release.includes(value))throw Error('Choose an unreleased hint.');
-    g.released.push(value);g.clueAt=now;g.phase='buzz';g.stageId++;g.votes.fill(null);g.turn=g.giver;return;
+    g.released.push(value);g.clueAt=now;g.phase='buzz';g.phaseAt=now;g.stageId++;g.votes.fill(null);g.turn=g.giver;return;
   }
   if(action==='buzz'){
-    g.buzzSeat=seat;g.turn=seat;g.deadline=now+FFF_SECONDS*1000;g.phase='answer';g.stageId++;g.votes.fill(null);return;
+    g.buzzSeat=seat;g.turn=seat;g.deadline=now+FFF_SECONDS*1000;g.phase='answer';g.phaseAt=now;g.stageId++;g.votes.fill(null);return;
   }
   if(action==='answer'){
     if(typeof value!=='string'||!norm(value)||value.length>160)throw Error('Type an answer of up to 160 characters.');
@@ -73,7 +73,7 @@ export function fffMove(g,seat,action,value,now=Date.now()){
   }
   g.votes[seat]=action==='clearVote'?null:action==='voteHint'?'hint':'pass';
   const contestants=g.votes.filter((_,i)=>i!==g.giver);
-  if(contestants.every(v=>v==='hint')){g.phase='extra';g.stageId++;g.votes.fill(null);g.turn=g.giver;}
+  if(contestants.every(v=>v==='hint')){g.phase='extra';g.phaseAt=now;g.stageId++;g.votes.fill(null);g.turn=g.giver;}
   else if(contestants.every(v=>v==='pass'))settle(g,'passed');
 }
 export function fffTick(g,now=Date.now()){

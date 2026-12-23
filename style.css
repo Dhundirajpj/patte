@@ -2290,3 +2290,11 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 }
 .table-fullscreen #app > .table-stage.game-fasterFinger { overflow:auto; overscroll-behavior:contain; }
 .table-fullscreen .game-fasterFinger .quiz-felt { flex:1 1 auto; min-height:0; overflow:auto; padding-bottom:max(.65rem,env(safe-area-inset-bottom)); }
+
+/* Faster Finger First: rules and scoring remain readable on tablets and phones. */
+.quiz-rules-link { display:flex; justify-content:flex-end; margin:.5rem 0; }
+.quiz-rules { scroll-margin-top:1rem; }
+.quiz-rule-table { overflow-x:auto; }
+.quiz-rule-table table { width:100%; border-collapse:collapse; text-align:left; }
+.quiz-rule-table th,.quiz-rule-table td { padding:.65rem .5rem; border-bottom:1px solid rgba(150,150,150,.25); }
+.quiz-rule-table th:nth-child(n+2),.quiz-rule-table td:nth-child(n+2) { text-align:center; white-space:nowrap; }

@@ -23,8 +23,8 @@ test('1000 unique answers with matching opening strings, distinct hints, and fiv
  }
  for(let c=1;c<categories.length;c++)assert.ok(questionBank.filter(q=>q.category===c).length>=60);
 });
-test('private answer never in contestant or spectator view, human-only 2–25 seats',()=>{
- assert.equal(catalog.fasterFinger.humanOnly,true);
+test('private answer never in contestant or spectator view, 2–25 seats',()=>{
+ assert.equal(catalog.fasterFinger.privateOnly,true);assert.equal(catalog.fasterFinger.fixedBotLevel,"medium");
  for(let n=2;n<=25;n++){
   const g=make(n);assert.equal(g.passesLeft,n+1);assert.equal(g.giver,0);
   assert.equal(gameView(g,0).privateAnswer,answer(g));assert.equal(gameView(g,0).choices.length,3);

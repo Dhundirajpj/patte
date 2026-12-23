@@ -131,7 +131,7 @@ test('Odd chip goes first clockwise from the button',()=>{
 });
 test('Poker timer safely checks or folds',()=>{const g=pokerState();assert.equal(tick(g,Infinity),true);assert.equal(g.actions[0],'Check');pokerMove(g,1,'bet',20);tick(g,Infinity);assert.equal(g.actions[2],'Fold');});
 test('Every game and table size completes with bots; poker chips and number cards conserved',()=>{
- for(const [key,def]of Object.entries(catalog))if(!def.humanOnly)for(const n of def.sizes){
+ for(const [key,def]of Object.entries(catalog))if(!def.timedBots)for(const n of def.sizes){
   let g=newGame(key,n,{...defaults(key),...(key==='zhabbu'?{multi:n%2===0}:{})});let steps=0;
   for(let round=0;round<(key==='sixSafe'||key==='poker'?12:1);round++){
    while(g.phase!=='result'&&steps++<25000){
