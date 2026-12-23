@@ -276,7 +276,8 @@ const gameGuides = {
     'Contestants buzz to win the exclusive right to submit within ten seconds. Answers ignore case but must match the spelling.',
     'All contestants must agree to another hint (maximum two released) or a pass. Votes can be changed while the buzzer is open.',
     'One hint: correct +2, incorrect or timeout −1 and hint-giver +1. Two hints: correct +1, incorrect or timeout −1 and hint-giver +2.',
-    'A unanimous pass costs one shared pass (players + 1 per match) and awards no points. Rotate the hint-giver after every question. First to 20 wins.'
+    'A unanimous pass costs one shared pass (players + 1 per match) and awards no points. Rotate the hint-giver after every question. First to 20 wins.',
+    'Play with 2–25 seats. Add average bots to a private room or play solo. Bots take the same hint-giving, buzzing, voting and scoring turns as humans. They may guess incorrectly.'
   ],
   poker: [
     'Every player receives two private cards. The two blinds put chips into the pot before the first betting round. The dealer button moves after each hand.',
@@ -488,15 +489,15 @@ function home(){
     '<p>'+(language==='en'?h(active.rules):h(patteGuides[game]?.[languageIndex()]?.[0]??active.rules))+'</p><div class="actions">'+sizes(game,size)+
     (game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??queue?.multi):'')+
     (game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft):game==='fasterFinger'?quizCategoryField('quiz-category',quizCategoryDraft):'')+'</div><div class="actions">'+
-    (active.humanOnly?button('Create quiz room','createQuiz','primary'):
+    (active.timedBots?button('Create quiz room','createQuiz','primary')+button('Play with bots','solo'):
     (game==='fillFifteen'&&size===1?'':botLevelField('solo-bot-level'))+
     button(game==='fillFifteen'?fillBotLabel(size):'Play with bots','solo','primary')+
     (game==='fillFifteen'?'<span class="ff-bot-count">'+h(fillBotSeats(size))+'</span>':'')+
     (game==='fillFifteen'&&size===1?'':button('Find public table','queue')))+
-    (active.humanOnly||active.rankedAvailable===false||game==='fillFifteen'?'':'<a class="button" href="/ranked?game='+game+'">Ranked play</a>')+
+    (active.privateOnly||active.rankedAvailable===false||game==='fillFifteen'?'':'<a class="button" href="/ranked?game='+game+'">Ranked play</a>')+
     '<a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div>'+
     (game==='fillFifteen'?'<p class="subtle ff-setup-hint">'+t('Choose 2–10 seats to play against bots.')+'</p>':'')+
-    (active.humanOnly||game==='fillFifteen'&&size===1?'':'<label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>')+
+    (active.privateOnly||game==='fillFifteen'&&size===1?'':'<label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>')+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
     '</section><section id="social-deduction" class="panel selection cabinet-selection"><div><h2>Social Deduction</h2><p>Mayasabha · Palace of Illusions · 4–25 seats</p></div><a class="button primary" href="/mayasabha">Open Mayasabha</a></section>'+rulebook();
 }
@@ -507,7 +508,7 @@ function playerLobby(active,invited){
   const preferred=localStorage.getItem('patte-ranked-game')||chosen;
   const rankedChoice=rankedGames.some(([key])=>key===preferred)?preferred:rankedGames[0]?.[0];
   const optionsFor=(current,entries=accessible)=>entries.map(([key,entry])=>'<option value="'+key+'"'+(key===current?' selected':'')+'>'+h(entry.name)+'</option>').join('');
-  const soloGames=accessible.filter(([,entry])=>!entry.humanOnly);
+  const soloGames=accessible;
   const soloGame=soloGames.some(([key])=>key===soloChoice)?soloChoice:soloGames.some(([key])=>key===chosen)?chosen:soloGames[0]?.[0];
   const sizes=catalog[soloGame]?.sizes??[];
   const soloSeats=sizes.includes(quickSoloSeats)?quickSoloSeats:sizes[0];
@@ -532,7 +533,7 @@ function playerLobby(active,invited){
     soloSizes+'</select></label></div><div id="quick-zhabbu-variant"'+(soloGame==='zhabbu'?'':' hidden')+'>'+
     zhabbuVariant('quick-zhabbu-choice',multiZhabbu)+'</div><div id="quick-fill-range-field"'+(soloGame==='fillFifteen'?'':' hidden')+'>'+
     fillFifteenField('quick-fill-range',fillFifteenRangeDraft)+'<p class="subtle" id="quick-fill-bot-count">'+
-    h(fillBotSeats(soloSeats))+'</p></div>'+botLevelField('quick-bot-level')+
+    h(fillBotSeats(soloSeats))+'</p></div><div id="quick-quiz-category-field"'+(soloGame==='fasterFinger'?'':' hidden')+'>'+quizCategoryField('quick-quiz-category',quizCategoryDraft)+'</div><div id="quick-bot-level-field"'+(soloGame==='fasterFinger'?' hidden':'')+'>'+botLevelField('quick-bot-level')+'</div>'+
     button(soloGame==='fillFifteen'?fillBotLabel(soloSeats):'Play with bots','quickSolo','','id="quick-solo-button"'+(soloGame?'':' disabled'))+'</section>'+
     '<section class="player-lane player-friends"><h2>'+ui('Play with friends')+'</h2><p>'+ui('Create a private room or join with an invite code.')+'</p>'+
     nameField+(invited?button('Join invited table','invite','primary'):resume?button('Resume table','resume','primary'):'')+
@@ -746,7 +747,7 @@ function lobby(){
   const slots=Array.from({length:seatsToShow},(_,i)=>{
     const seat=room.seats[i];
     const changes=host&&room.roomLobby&&!room.seatingLocked&&seat&&room.game?(seat.bot?button('Remove bot','removeBot','','data-index="'+i+'"'):'')+
-      (seat.bot?botLevelSelect(seat.difficulty??'medium',
+      (seat.bot&&!catalog[room.game]?.fixedBotLevel?botLevelSelect(seat.difficulty??'medium',
         'data-bot-level-seat="'+i+'" aria-label="'+h(tr('Bot level for {0}',seat.name))+'"'):'')+
       (i<room.seats.length-1?button('Swap down','swap','','data-index="'+i+'"'):''):'';
     return '<div class="lobby-seat"><span>'+(seat?h(seat.name):t('Open seat'))+
@@ -754,7 +755,7 @@ function lobby(){
   }).join('');
   const ready=room.game&&room.seats.length===room.size;
   const startControls=room.game&&room.roomLobby?'<div class="actions hand">'+(club?'':button('Start hand','start','primary',ready?'':'disabled'))+
-    (!room.seatingLocked&&!catalog[room.game]?.humanOnly?(!ready?botLevelField('add-bot-level'):'')+button('Add bot','addBot','',ready?'disabled':'')+
+    (!room.seatingLocked?(!ready&&!catalog[room.game]?.fixedBotLevel?botLevelField('add-bot-level'):'')+button('Add bot','addBot','',ready?'disabled':'')+
       '<label class="auto-fill"><input type="checkbox" id="auto-fill" '+(room.autoFill?'checked':'')+'>'+ui('Fill empty seats with bots')+'</label>':'')+'</div>':'';
   const boards=Object.entries(room.scorecards).map(([k,p])=>h(catalog[k].name)+' · '+p.join(' / ')).join(' | ');
   const instruction=room.seatingLocked&&room.roomLobby?'The current match keeps its seats. Use Room settings to queue waiting players.':!room.roomLobby?'You’re in the room. The host can seat you for the next match.':room.game?tr('{0} of {1} seats filled',room.seats.length,room.size):
@@ -768,7 +769,7 @@ function lobby(){
     nextGamePanel()+nextSeatsPanel()+(host&&!room.group?gamePicker(club):'')+
     (room.roomLobby?(club?(host&&room.game&&!room.seatingLocked?'<details id="lobby-seating" class="club-seating"><summary>'+ui('Manage seats')+'</summary>'+seatList+'</details>':''):seatList):'')+
     (boards?'<p class="subtle">'+boards+'</p>':'')+(host?startControls:room.roomLobby&&!club?'<p>'+h(waiting)+'</p>':'')+
-    '</section>'+(room.mode==='private'?'<section class="lobby-chat">'+chatPanel()+'</section>':'')+pokerSettings();
+    '</section>'+(room.mode==='private'?'<section class="lobby-chat">'+chatPanel()+'</section>':'')+pokerSettings()+(room.game==='fasterFinger'?quizRulesPanel():'');
 }
 function spectatorPanel(g){
   if(room.game==='fasterFinger')return '<details id="watch-match" class="spectator-panel"><summary class="button">'+ui('Watch ongoing match')+'</summary><div class="quiz-public">'+quizPublic(g)+quizScores(g)+'</div></details>';
@@ -1564,6 +1565,15 @@ function fillFifteenTable(g){
     '<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+ruleSteps(g.key)+'</details>',tableKey);
 }
 
+function quizRulesContent(){
+  return ruleSteps('fasterFinger')+'<div class="quiz-rule-table"><table><thead><tr><th>Result</th><th>Contestant</th><th>Hint-giver</th></tr></thead><tbody>'+
+    '<tr><td>Correct · 1 hint</td><td>+2</td><td>0</td></tr><tr><td>Wrong / timeout · 1 hint</td><td>−1</td><td>+1</td></tr>'+
+    '<tr><td>Correct · 2 hints</td><td>+1</td><td>0</td></tr><tr><td>Wrong / timeout · 2 hints</td><td>−1</td><td>+2</td></tr>'+
+    '<tr><td>Unanimous pass</td><td>0</td><td>0</td></tr></tbody></table></div>';
+}
+function quizRulesPanel(open=false){
+  return '<details id="game-help" class="panel quiz-rules"'+(open?' open':'')+'><summary>'+ui('How to play')+' · '+ui('Faster Finger First')+'</summary>'+quizRulesContent()+'</details>';
+}
 function quizMoveButton(label,action,g,variant='',value,pressed=false){
   const attrs='data-quiz-move="'+action+'" data-round-id="'+h(g.roundId)+'" data-stage-id="'+g.stageId+'"'+
     (value===undefined?'':' data-value="'+h(JSON.stringify(value))+'"')+
@@ -1575,7 +1585,7 @@ function quizScores(g){
     g.points.map((score,i)=>{
       const seat=room.seats[i],winner=g.matchWinners.includes(i),giver=i===g.giver,answering=g.phase==='answer'&&g.buzzSeat===i;
       const change=g.outcome?.delta?.[i]??0;
-      return '<li class="quiz-score'+(giver?' quiz-giver':'')+(i===room.seat?' quiz-self':'')+(winner?' quiz-winner':'')+'"><div class="quiz-score-name"><strong>'+h(seat?.name??seatName(i))+(i===room.seat?' · '+t('you'):'')+'</strong><small>'+
+      return '<li class="quiz-score'+(giver?' quiz-giver':'')+(i===room.seat?' quiz-self':'')+(winner?' quiz-winner':'')+'"><div class="quiz-score-name"><strong>'+h(seat?.name??seatName(i))+(seat?.bot?' · Bot':'')+(i===room.seat?' · '+t('you'):'')+'</strong><small>'+
         (winner?'Match winner':answering?'Answering':giver?'Hint-giver':seat?.away?'Offline':'Contestant')+'</small></div><div class="quiz-number">'+score+(change?' <small class="'+(change>0?'quiz-positive':'quiz-negative')+'">'+signed(change)+'</small>':'')+'</div>'+
         '<div class="quiz-progress"><i class="quiz-progress-fill" data-pct="'+Math.max(0,Math.min(20,score))+'"></i></div></li>';
     }).join('')+'</ol></section>';
@@ -1602,8 +1612,8 @@ function quizTable(g){
       (g.matchWinners.length?'<h2>Winner · '+h(seatName(g.matchWinners[0]))+'</h2>':
         g.exhausted?'<h2>Question pool exhausted</h2>':'<p>Next hint-giver: <b>'+h(seatName((g.giver+1)%g.n))+'</b></p>')+
       (mayManageRoom()?button(nextGameReady()?'Open next game':g.matchWinners.length||g.exhausted?'New match':'Next question',nextGameReady()?'openNext':'start','gold')+
-        button('Back to lobby','lobby'):'')+
-      (!g.matchWinners.length&&!g.exhausted&&!nextGameReady()?' <small>The next question starts automatically when all players are connected.</small>':'')+'</div>';
+        (room.mode==='private'?button('Back to lobby','lobby'):''):'')+
+      (!g.matchWinners.length&&!g.exhausted&&!nextGameReady()?' <small>The next question starts automatically when all human players are connected.</small>':'')+'</div>';
   }else if(giver){
     controls='<section class="quiz-private"><h3>Your private answer: '+h(g.privateAnswer)+'</h3>'+
       (o.release?.length?'<p>Select '+(g.phase==='extra'?'one remaining hint':'the first hint')+' to release.</p>':'<p>Wait while the contestants decide.</p>')+
@@ -1619,10 +1629,10 @@ function quizTable(g){
     !result&&g.clueAt?'<span class="quiz-clock" data-elapsed="'+g.clueAt+'">0s</span>':'';
   const meta='<div class="quiz-meta"><div><small>First to</small><strong>20 pts</strong></div><div><small>Passes left</small><strong>'+g.passesLeft+'/'+g.passLimit+'</strong></div><div><small>Hints</small><strong>'+g.clues.length+'/2</strong></div>'+ (clock?'<div><small>'+(g.phase==='answer'?'Answer time':'Elapsed')+'</small>'+clock+'</div>':'')+'</div>';
   const tableKey=room.code+':'+g.key+':'+language;
-  mountTable(roomHead()+roomControls()+'<section class="table-stage game-fasterFinger" data-layout="'+h(tableKey)+'" data-size="'+room.size+'" aria-label="Game table"><div class="quiz-felt"><div class="quiz-main">'+meta+quizPublic(g)+
+  mountTable(roomHead()+roomControls()+'<section class="table-stage game-fasterFinger" data-layout="'+h(tableKey)+'" data-size="'+room.size+'" aria-label="Game table"><div class="quiz-felt"><div class="quiz-main">'+meta+'<div class="quiz-rules-link">'+button('How to play','quizRules')+'</div>'+quizPublic(g)+
     (!result?'<div class="quiz-stakes"><span>Correct +'+(second?1:2)+'</span><span>Wrong −1 · hint-giver +'+(second?2:1)+'</span></div>':'')+
     controls+'</div>'+quizScores(g)+'</div>'+chatPanel()+'<div class="table-motion" aria-hidden="true"></div></section>'+
-    scoreHistory(g)+'<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+ruleSteps(g.key)+'</details>',tableKey);
+    scoreHistory(g)+quizRulesPanel(result&&(g.matchWinners.length>0||g.exhausted)),tableKey);
 }
 
 function table(){
@@ -2287,7 +2297,7 @@ function renderChangeGame(focus='switch-game'){
 function showChangeGame(){
   if(room.mode==='public'){showSessionRecap(true);return;}
   if(!mayManageRoom()){toast('Only the host can change the game.');return;}
-  const games=Object.keys(catalog).filter(key=>(room.group||key!==room.game)&&catalog[key].available!==false&&(room.mode!=='solo'||!catalog[key].humanOnly));
+  const games=Object.keys(catalog).filter(key=>(room.group||key!==room.game)&&catalog[key].available!==false);
   if(!games.length){toast('No other games are available.');return;}
   const key=room.group&&games.includes(room.game)?room.game:games[0],sizes=catalog[key].sizes;
   const seats=sizes.find(n=>n>=room.size)??sizes.at(-1);
@@ -2403,6 +2413,8 @@ app.addEventListener('change',event=>{
     document.getElementById('quick-zhabbu-variant').hidden=soloChoice!=='zhabbu';
     const rangeField=document.getElementById('quick-fill-range-field');
     if(rangeField)rangeField.hidden=soloChoice!=='fillFifteen';
+    const quizField=document.getElementById('quick-quiz-category-field'),levelField=document.getElementById('quick-bot-level-field');
+    if(quizField)quizField.hidden=soloChoice!=='fasterFinger';if(levelField)levelField.hidden=soloChoice==='fasterFinger';
     quickSoloSeats=Number(seats?.value);
   }
   if(el.id==='solo-size')quickSoloSeats=Number(el.value);
@@ -2500,6 +2512,7 @@ app.addEventListener('click',event=>{
   if(!el||el.disabled)return;
   const action=el.dataset.action;
   if(groupsView&&handleGroupAction(action,el))return;
+  if(action==='quizRules'){roomDialog('Faster Finger First · How to play',quizRulesContent()).showModal();return;}
   if(action==='chatClose'){
     document.getElementById('table-chat').open=false;
     document.getElementById('chat-toggle').focus();
@@ -2643,12 +2656,12 @@ app.addEventListener('click',event=>{
       const selectedGame=document.getElementById('solo-choice').value;
       const seats=Number(document.getElementById('solo-size').value);
       const multi=selectedGame==='zhabbu'&&document.getElementById('quick-zhabbu-choice').value==='multi';
-      const settings=fillFifteenSettings(selectedGame,'quick-fill-range');
+      const settings={...fillFifteenSettings(selectedGame,'quick-fill-range'),...quizSettings(selectedGame,'quick-quiz-category')};
       await signGuest();out=await api('solo',{game:selectedGame,size:seats,difficulty:preferredBotLevel,multi,...settings});
     }else if(['solo','create','queue','invite'].includes(action)){
       await signGuest();
       if(action==='invite'){await joinPrivate(invite);return;}
-      out=action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true,...fillFifteenSettings(game,'fill-range')});
+      out=action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true,...fillFifteenSettings(game,'fill-range'),...quizSettings(game,'quiz-category')});
     }else if(action==='start'&&room.gameState?.key==='fasterFinger'){
       out=await api('start',{roundId:room.gameState.roundId});
     }else if(action==='addBot'){

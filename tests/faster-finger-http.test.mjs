@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stale moves',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'patte-quiz-http-'));
- const original=http.createServer;
+ const original=http.createServer,originalInterval=globalThis.setInterval,realNow=Date.now;
+ let sweep;globalThis.setInterval=(fn,ms,...args)=>ms===250?(sweep=()=>fn(...args),{unref(){return this;}}):originalInterval(fn,ms,...args);
  let handler;
  http.createServer=fn=>{handler=fn;return {listen(){return this;},address(){return {port:0};},close(){}};};
  process.env.PATTE_DATA=directory;process.env.PATTE_FIREBASE_WEB_CONFIG='';process.env.PATTE_FIREBASE_SERVICE_ACCOUNT='';
@@ -25,15 +26,19 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   const post=(body,path='/api',cookie)=>request(path,body,'POST',cookie);
   const catalog=(await post({action:'get'},'/api/catalog')).data;assert.equal(catalog.fasterFinger.rankedAvailable,false);
   assert.equal((await request('/faster-finger-questions.mjs',{},'GET')).status,404);
-  assert.equal((await request('/api/version',{},'GET')).data.version,'2.39.0');
+  assert.equal((await request('/api/version',{},'GET')).data.version,'2.39.1');
+  assert.equal((await request('/faster-finger-bots.mjs',{},'GET')).status,404);
   const ids=[];for(const name of ['Host','Asha','Meera','Tara','Viewer'])ids.push((await post({action:'guest',name})).data.id);
   const call=(action,fields={},seat=0)=>post({action,id:ids[seat],...fields});
-  assert.equal((await call('solo',{game:'fasterFinger',size:4})).status,400);
+  const solo=await call('solo',{game:'fasterFinger',size:2,category:4,difficulty:'pro'},4);assert.equal(solo.status,200);
+  assert.equal(solo.data.seats[1].bot,true);assert.equal(solo.data.seats[1].difficulty,'medium');assert.equal(solo.data.gameState.category,'Sports');
   assert.equal((await call('queue',{game:'fasterFinger',size:4})).status,503);
   const startRoom=await call('create',{game:'fasterFinger',size:4,category:4});assert.equal(startRoom.status,200,JSON.stringify(startRoom.data));
   const code=startRoom.data.code;
   assert.equal(startRoom.data.seats.length,1);
-  assert.equal((await call('addBot',{code})).status,400);
+  const added=await call('addBot',{code,difficulty:'pro'});assert.equal(added.status,200);assert.equal(added.data.seats[1].difficulty,'medium');
+  assert.equal((await call('botDifficulty',{code,index:1,difficulty:'pro'})).status,400);
+  assert.equal((await call('removeBot',{code,index:1})).status,200);
   assert.equal((await call('start',{code})).status,400);
   for(let i=1;i<=3;i++)assert.equal((await call('join',{code},i)).status,200);
   const started=await call('start',{code});assert.equal(started.status,200,JSON.stringify(started.data));
@@ -54,5 +59,20 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   assert.equal(g.outcome.why,'correct');
   const duplicate=await action(1,'answer',correct,b.data.gameState);assert.deepEqual(duplicate.data.gameState.points,g.points);
   assert.equal((await get(2)).outcome.answer,correct);
- }finally{http.createServer=original;await rm(directory,{recursive:true,force:true});}
+  // Exercise the actual app sweep, not only the pure bot planner: human giver,
+  // bot contestant, then automated rotation and a bot hint-giver.
+  assert.equal(typeof sweep,'function');
+  let now=Date.now();Date.now=()=>now;
+  let botState=solo.data.gameState;const botCode=solo.data.code;
+  const botGet=async()=>(await call('get',{code:botCode},4)).data.gameState;
+  const botRel=async(i)=>{const res=await call('move',{code:botCode,move:'release',value:i,roundId:botState.roundId,stageId:botState.stageId},4);assert.equal(res.status,200);botState=res.data.gameState;};
+  await botRel(0);
+  for(let i=0;i<120&&botState.round===1;i++){
+    now+=1000;await botGet();sweep();botState=await botGet();
+    if(botState.phase==='extra'&&botState.giver===0)await botRel(1);
+  }
+  assert.equal(botState.round,2);assert.equal(botState.giver,1);
+  for(let i=0;i<6&&botState.phase==='hint';i++){now+=1000;await botGet();sweep();botState=await botGet();}
+  assert.equal(botState.phase,'buzz');assert.equal(botState.options.buzz,true);assert.equal(botState.privateAnswer,undefined);
+ }finally{Date.now=realNow;globalThis.setInterval=originalInterval;http.createServer=original;await rm(directory,{recursive:true,force:true});}
 });

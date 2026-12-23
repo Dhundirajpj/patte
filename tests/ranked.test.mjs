@@ -7,7 +7,7 @@ import {rankedBotMove} from '../ranked-bots.mjs';
 import {balanceSeats, findGroup, finishingGroups, formats, levelFor, levelRating, rankedRules, ratingChanges, ratingId} from '../ranked-rating.mjs';
 
 test('Ranked formats cover the rated games and all 12 bot levels play legal hands',()=>{
-  assert.deepEqual(Object.keys(formats).sort(),Object.keys(catalog).filter(key=>key!=='fillFifteen'&&!catalog[key].humanOnly).sort());
+  assert.deepEqual(Object.keys(formats).sort(),Object.keys(catalog).filter(key=>key!=='fillFifteen'&&!catalog[key].privateOnly).sort());
   for(const [key,format] of Object.entries(formats)){
     assert.ok(catalog[key].sizes.includes(format.size));
     for(let level=1;level<=12;level++){

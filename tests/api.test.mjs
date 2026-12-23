@@ -149,8 +149,8 @@ test('HTTP rooms, host settings, private cards, bots, rejoin and restart persist
   await call('removeBot',{code:mendhi,index:2});
   const mendhiFilled=(await call('addBot',{code:mendhi,difficulty:'easy'})).data;
   assert.equal(mendhiFilled.seats.at(-1).difficulty,'easy');
-  for(const [game,{sizes,humanOnly}] of Object.entries(catalog)){
-    if(humanOnly)continue;
+  for(const [game,{sizes,timedBots}] of Object.entries(catalog)){
+    if(timedBots)continue;
     const size=sizes.find(count=>count>1);
     for(const difficulty of ['easy','medium','pro']){
       const response=await call('solo',{game,size,difficulty});
