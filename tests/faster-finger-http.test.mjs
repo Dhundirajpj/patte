@@ -26,14 +26,15 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   const post=(body,path='/api',cookie)=>request(path,body,'POST',cookie);
   const catalog=(await post({action:'get'},'/api/catalog')).data;assert.equal(catalog.fasterFinger.rankedAvailable,false);
   assert.equal((await request('/faster-finger-questions.mjs',{},'GET')).status,404);
-  assert.equal((await request('/api/version',{},'GET')).data.version,'2.39.1');
+  assert.equal((await request('/api/version',{},'GET')).data.version,'2.40.0');
   assert.equal((await request('/faster-finger-bots.mjs',{},'GET')).status,404);
   const ids=[];for(const name of ['Host','Asha','Meera','Tara','Viewer'])ids.push((await post({action:'guest',name})).data.id);
   const call=(action,fields={},seat=0)=>post({action,id:ids[seat],...fields});
-  const solo=await call('solo',{game:'fasterFinger',size:2,category:4,difficulty:'pro'},4);assert.equal(solo.status,200);
-  assert.equal(solo.data.seats[1].bot,true);assert.equal(solo.data.seats[1].difficulty,'medium');assert.equal(solo.data.gameState.category,'Sports');
+  const solo=await call('solo',{game:'fasterFinger',size:2,category:4,botSkill:2,difficulty:'pro'},4);assert.equal(solo.status,200);
+  assert.equal(solo.data.seats[1].bot,true);assert.equal(solo.data.seats[1].difficulty,'pro');assert.equal(solo.data.gameState.category,'Sports');
   assert.equal((await call('queue',{game:'fasterFinger',size:4})).status,503);
-  const startRoom=await call('create',{game:'fasterFinger',size:4,category:4});assert.equal(startRoom.status,200,JSON.stringify(startRoom.data));
+  assert.equal((await call('create',{game:'fasterFinger',size:4,genreMask:0})).status,400);
+  const startRoom=await call('create',{game:'fasterFinger',size:4,category:4,goal:35});assert.equal(startRoom.status,200,JSON.stringify(startRoom.data));
   const code=startRoom.data.code;
   assert.equal(startRoom.data.seats.length,1);
   const added=await call('addBot',{code,difficulty:'pro'});assert.equal(added.status,200);assert.equal(added.data.seats[1].difficulty,'medium');
@@ -43,9 +44,11 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   for(let i=1;i<=3;i++)assert.equal((await call('join',{code},i)).status,200);
   const started=await call('start',{code});assert.equal(started.status,200,JSON.stringify(started.data));
   let g=started.data.gameState;
-  assert.equal(g.category,'Sports');assert.ok(g.privateAnswer);assert.equal(g.choices.length,3);
+  assert.equal(g.category,'Sports');assert.equal(g.goal,35);assert.ok(g.privateAnswer);assert.equal(g.choices.length,3);
   const get=async seat=>(await call('get',{code},seat)).data.gameState;
   const action=(seat,move,value,view=g)=>call('move',{code,move,value,roundId:view.roundId,stageId:view.stageId},seat);
+  assert.equal((await call('quizSettings',{code,roundId:g.roundId,settings:{botSkill:2}})).status,400);
+  assert.equal((await call('quizSettings',{code,roundId:g.roundId,settings:{botSkill:2}},1)).status,403);
   const contestant=await get(1);assert.equal(contestant.privateAnswer,undefined);assert.equal(contestant.choices,undefined);
   const waiting=await call('join',{code},4);assert.equal(waiting.status,200);assert.equal(waiting.data.spectatorState.privateAnswer,undefined);
   assert.equal((await action(1,'release',0)).status,400);
@@ -63,6 +66,23 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   // bot contestant, then automated rotation and a bot hint-giver.
   assert.equal(typeof sweep,'function');
   let now=Date.now();Date.now=()=>now;
+  assert.equal((await call('quizSettings',{code,roundId:g.roundId,settings:{genreMask:3}})).status,400);
+  for(let i=1;i<4;i++){
+    now+=2000;const next=await call('start',{code,roundId:g.roundId});assert.equal(next.status,200,JSON.stringify(next.data));
+    g=next.data.gameState;assert.equal(g.giver,i);
+    g=(await action(i,'release',0,g)).data.gameState;
+    for(const seat of [0,1,2,3].filter(s=>s!==i)){const res=await action(seat,'votePass',undefined,g);assert.equal(res.status,200);g=res.data.gameState;}
+    assert.equal(g.phase,'result');
+  }
+  assert.equal(g.rotationEnded,true);assert.deepEqual(g.points,[0,2,0,0]);assert.equal(g.passesLeft,2);
+  now+=10000;for(let i=0;i<4;i++)await get(i);sweep();assert.equal((await get(0)).round,4);
+  assert.equal((await call('quizSettings',{code,roundId:g.roundId,settings:{goal:10}})).status,400);
+  assert.equal((await call('quizSettings',{code,roundId:'stale',settings:{botSkill:0}})).status,409);
+  const saved=await call('quizSettings',{code,roundId:g.roundId,settings:{genreMask:2|16,questionDifficulty:0,botSkill:2}});
+  assert.equal(saved.status,200,JSON.stringify(saved.data));assert.equal(saved.data.quizSettings.genreMask,18);
+  const changed=await call('start',{code,roundId:g.roundId});assert.equal(changed.status,200,JSON.stringify(changed.data));g=changed.data.gameState;
+  assert.ok(['General knowledge','Trivia'].includes(g.category));assert.equal(g.questionBand,'Easy');assert.equal(g.goal,35);assert.equal(g.botSkill,2);assert.equal(g.giver,0);assert.deepEqual(g.points,[0,2,0,0]);
+
   let botState=solo.data.gameState;const botCode=solo.data.code;
   const botGet=async()=>(await call('get',{code:botCode},4)).data.gameState;
   const botRel=async(i)=>{const res=await call('move',{code:botCode,move:'release',value:i,roundId:botState.roundId,stageId:botState.stageId},4);assert.equal(res.status,200);botState=res.data.gameState;};

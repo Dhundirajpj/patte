@@ -134,6 +134,9 @@ test('Shared client renders every game and result without dropping controls',()=
     assert.match(app.innerHTML,/Your private answer/);
     assert.match(app.innerHTML,/data-quiz-move="release"/);
     assert.match(app.innerHTML,/class="quiz-scores"/);
+    assert.match(app.innerHTML,/quiz-card-slot/);
+    assert.match(app.innerHTML,/Race to 20/);
+    assert.match(app.innerHTML,/data-quiz-card=/);
     assert.match(app.innerHTML,/data-action="quizRules"/);
     assert.match(app.innerHTML,/Unanimous pass/);
     assert.doesNotMatch(publicBoard,/Your private answer|Private hint/);
@@ -142,6 +145,7 @@ test('Shared client renders every game and result without dropping controls',()=
     vm.runInContext('room=snapshot; render()',ctx);
     assert.match(app.innerHTML,/data-quiz-move="buzz"/);
     assert.match(app.innerHTML,/Another hint/);
+    assert.match(app.innerHTML,/quiz-card-open/);
     assert.doesNotMatch(app.innerHTML,/Your private answer/);
     move(g,1,'buzz');
     ctx.snapshot.gameState=gameView(g,1);

@@ -1,18 +1,18 @@
-// Average-level quiz bot simulation. Decisions are deterministic per round/stage/seat
+// Configurable quiz bot simulation. Decisions are deterministic per round/stage/seat
 // so a poll/restart cannot repeatedly reroll the bot's knowledge or reaction time.
 import {createHash} from 'node:crypto';
 import {questionBank} from './faster-finger-questions.mjs';
+import {fffAcceptedAnswer,normalizeQuizSettings} from './faster-finger-settings.mjs';
 import {fffOptions,FFF_SECONDS} from './faster-finger.mjs';
 
 function sample(g,seat,salt){
   return createHash('sha256').update(g.roundId+':'+g.stageId+':'+seat+':'+salt).digest().readUInt32BE(0)/0x100000000;
 }
-const correctProbability=g=>g.released.length===2?.74:.58;
+const correctProbability=g=>[[.36,.54],[.58,.74],[.76,.88]][normalizeQuizSettings(g.config).botSkill][g.released.length===2?1:0];
 function wrongGuess(g,seat){
-  const question=questionBank[g.question], answer=question.answer.toLowerCase();
+  const question=questionBank[g.question];
   const [,kind,letters]=question.opening.match(/^(Starts with|Ends with|Contains) “([A-Z]+)”$/);
-  const valid=q=>{const a=q.answer.toUpperCase();return q.answer.toLowerCase()!==answer&&
-    !(question.aliases??[]).some(alias=>alias.toLowerCase()===q.answer.toLowerCase())&&
+  const valid=q=>{const a=q.answer.toUpperCase();return !fffAcceptedAnswer(question,q.answer)&&
     (kind==='Starts with'?a.startsWith(letters):kind==='Ends with'?a.endsWith(letters):a.includes(letters));};
   const sameCategory=questionBank.filter(q=>q.category===question.category&&valid(q));
   const choices=sameCategory.length?sameCategory:questionBank.filter(valid);
@@ -34,7 +34,7 @@ export function fffBotTurn(g,botSeats,now=Date.now()){
     const seat=g.buzzSeat;if(!bots.has(seat)||now>=g.deadline)return null;
     const due=g.deadline-FFF_SECONDS*1000+1800+Math.floor(sample(g,seat,'typing-time')*4500);
     if(now<due)return null;
-    // Simulate medium knowledge rather than grant a guaranteed correct answer.
+    // Simulate selected skill rather than grant a guaranteed correct answer.
     const correct=sample(g,seat,'knowledge')<correctProbability(g);
     return result(seat,['answer',correct?questionBank[g.question].answer:wrongGuess(g,seat)],due);
   }
@@ -54,9 +54,10 @@ export function fffBotTurn(g,botSeats,now=Date.now()){
     }
     // Scale willingness and stagger reactions as bot count increases, so a large
     // table does not crowd out a human with a near-instant perfect answer.
-    const eagerness=(g.released.length===2?.82:.60)/Math.sqrt(Math.max(1,contestants.length));
+    const skill=normalizeQuizSettings(g.config).botSkill;
+    const eagerness=([[.42,.64],[.60,.82],[.78,.94]][skill][g.released.length===2?1:0])/Math.sqrt(Math.max(1,contestants.length));
     const willing=sample(g,seat,'willing')<eagerness;
-    const buzzAt=at+5500+Math.floor(sample(g,seat,'reaction')*(7000+contestants.length*350));
+    const buzzAt=at+[7500,5500,3500][skill]+Math.floor(sample(g,seat,'reaction')*([8500,7000,5500][skill]+contestants.length*350));
     if(willing){actions.push(result(seat,['buzz'],buzzAt));continue;}
     const choice=o.voteHint?'hint':o.votePass?'pass':null;
     if(choice&&g.votes[seat]!==choice)actions.push(result(seat,[choice==='hint'?'voteHint':'votePass'],at+12500+Math.floor(sample(g,seat,'vote')*4000)));

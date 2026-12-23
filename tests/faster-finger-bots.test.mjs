@@ -64,3 +64,14 @@ test('exhausted passes and mixed votes cannot stall bots indefinitely',()=>{
  apply(g,a,30000);assert.equal(g.phase,'answer');
  assert.equal(fffBotTurn(g,[2],40000),null);assert.equal(fffTick(g,40000),true);assert.equal(g.outcome.why,'timeout');
 });
+
+test('bot skill is independent of clue difficulty and changes simulated accuracy',()=>{
+ const counts=[0,0,0],runs=300;
+ for(let skill=0;skill<3;skill++)for(let i=0;i<runs;i++){
+  const g=newFasterFinger(2,{botSkill:skill,questionDifficulty:2});g.roundId='test-skills-'+i;
+  fffMove(g,0,'release',0,0);fffMove(g,1,'buzz',undefined,3000);
+  apply(g,fffBotTurn(g,[1],10000),10000);
+  if(g.outcome.why==='correct')counts[skill]++;
+ }
+ assert.ok(counts[0]<counts[1]&&counts[1]<counts[2],counts.join(','));
+});

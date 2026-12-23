@@ -72,13 +72,14 @@ function groupSetupFields(key,setup={}){
   return '<label class="field">'+ui('Seats')+'<select name="size">'+definition.sizes.map(count=>
     '<option'+(count===setup.size?' selected':'')+'>'+count+'</option>').join('')+'</select></label>'+
     (key==='zhabbu'?zhabbuVariant('group-variant',setup.multi).replace('<select','<select name="variant"'):'')+
-    (definition.fixedBotLevel?'':'<label class="field">'+ui('Bot level')+'<select name="difficulty">'+Object.entries(botLevels).map(([value,label])=>
+    ((definition.fixedBotLevel||definition.quizBotLevels)?'':'<label class="field">'+ui('Bot level')+'<select name="difficulty">'+Object.entries(botLevels).map(([value,label])=>
       '<option value="'+value+'"'+((setup.difficulty??'medium')===value?' selected':'')+'>'+t(label)+'</option>').join('')+'</select></label>')+
-    '<label class="inline-check"><input type="checkbox" name="autoFill"'+((setup.autoFill??!definition.fixedBotLevel)?' checked':'')+'> '+ui('Fill empty seats with bots')+'</label>'+
+    '<label class="inline-check"><input type="checkbox" name="autoFill"'+((setup.autoFill??!(definition.fixedBotLevel||definition.quizBotLevels))?' checked':'')+'> '+ui('Fill empty seats with bots')+'</label>'+
     (Object.keys(definition.fields).length?'<fieldset class="group-rule-fields"><legend>'+ui('Game rules')+'</legend>'+
       groupRuleInputs(key,rules)+'</fieldset>':'');
 }
 function groupRuleInputs(key,rules){
+  if(key==='fasterFinger')return quizSetupFields('group-quiz-settings',rules);
   return Object.entries(catalog[key].fields).map(([field,definition])=>
     '<label class="field">'+ui(definition.label)+(typeof definition.value==='boolean'?
       '<input name="rule-'+field+'" type="checkbox"'+(rules[field]?' checked':'')+'>':
@@ -87,6 +88,7 @@ function groupRuleInputs(key,rules){
         h(rules[field]??definition.value)+'" required>')+'</label>').join('');
 }
 function ruleValues(form,key){
+  if(key==='fasterFinger')return readQuizFields('group-quiz-settings',form,{});
   return Object.fromEntries(Object.entries(catalog[key].fields).map(([field,definition])=>{
     const input=form.elements['rule-'+field];
     return [field,typeof definition.value==='boolean'?input.checked:definition.choices?Number(input.value):input.valueAsNumber];
