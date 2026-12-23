@@ -1,18 +1,19 @@
 // Quiz settings, answer equivalence and preliminary question difficulty bands.
 import {categories} from './faster-finger-questions.mjs';
+import {combinedTier} from './quiz-data/expansion.mjs';
 export const FFF_GENRE_MASK=(1<<(categories.length-1))-1;
 export const FFF_LEVELS=['Easy','Medium','Hard'];
 export const FFF_BOT_LEVELS=['easy','medium','pro'];
-export const FFF_DEFAULTS={genreMask:FFF_GENRE_MASK,questionDifficulty:1,botSkill:1,goal:20};
+export const FFF_DEFAULTS={genreMask:FFF_GENRE_MASK,genreSchema:2,questionDifficulty:1,botSkill:1,goal:20};
 const integer=(value,min,max,fallback)=>Number.isInteger(value)&&value>=min&&value<=max?value:fallback;
 export function genreMaskForCategory(category){return Number.isInteger(category)&&category>0&&category<categories.length?1<<(category-1):FFF_GENRE_MASK;}
 export function categoryForMask(mask){return mask>0&&(mask&(mask-1))===0?Math.log2(mask)+1:0;}
 export function normalizeQuizSettings(config={}){
  const legacy=genreMaskForCategory(config.category);
- const mask=integer(config.genreMask,1,FFF_GENRE_MASK,legacy);
+ const mask=config.genreMask===31&&config.genreSchema!==2&&!config.category?FFF_GENRE_MASK:integer(config.genreMask,1,FFF_GENRE_MASK,legacy);
  // Compatibility with older engine calls that spread defaults then set a category.
  const genreMask=mask===FFF_GENRE_MASK&&legacy!==FFF_GENRE_MASK?legacy:mask;
- return {...config,genreMask,category:categoryForMask(genreMask),questionDifficulty:integer(config.questionDifficulty,0,2,1),
+ return {...config,genreMask,genreSchema:2,category:categoryForMask(genreMask),questionDifficulty:integer(config.questionDifficulty,0,2,1),
    botSkill:integer(config.botSkill,0,2,1),goal:integer(config.goal,10,50,20)};
 }
 export const includesGenre=(mask,category)=>Boolean(mask&(1<<(category-1)));
@@ -21,7 +22,7 @@ export const fffBotSkill=(config)=>FFF_BOT_LEVELS[normalizeQuizSettings(config).
 
 // Use exact normalized spelling, known accepted alternate words and inflections
 // of the final word only. No edit-distance or fuzzy semantic matching.
-const text=value=>typeof value==='string'?value.normalize('NFKC').trim().toLocaleLowerCase('en-US').replace(/[’]/g,"'").replace(/[‐‑‒–—]/g,'-'):'';
+const text=value=>typeof value==='string'?value.normalize('NFKD').replace(/\p{M}/gu,'').trim().toLocaleLowerCase('en-US').replace(/[’]/g,"'").replace(/[‐‑‒–—]/g,'-'):'';
 const key=value=>text(value).replace(/[\s-]+/g,'');
 const uncountable=new Set('news physics mathematics economics gymnastics athletics photosynthesis osmosis tectonics doldrums overseas upstairs downstairs bluegrass sunglasses binoculars butterfingers cornflakes credits glasses eyeglasses innings'.split(' '));
 const singularS=new Set('compass hourglass isthmus discus platypus octopus chrysalis ellipsis atlas glass overpass sundress lipgloss underpass eyewitness chorus cactus citrus compass basis diagnosis analysis status virus bus gas series species apparatus thesis oasis tennis chess rash cash iris canvas cosmos mathematics'.split(' '));
@@ -64,6 +65,7 @@ function forms(value){
 export function fffAcceptedAnswer(question,guess){
  const candidate=key(guess);if(!candidate||!question?.answer)return false;
  const aliases=[question.answer,...(question.aliases??[]),...(curated[text(question.answer)]??[])];
+ if(question.inflect===false){const properKey=v=>key(v).replace(/[.',]/g,'');return aliases.some(answer=>properKey(answer)===properKey(guess));}
  return aliases.some(answer=>forms(answer).has(candidate));
 }
 
@@ -72,15 +74,32 @@ export function fffAcceptedAnswer(question,guess){
 // (not empirical player-performance data).
 const easy=new Set('footnote autograph bookmark password echo whisper compass hourglass deadline shadow puzzle riddle silence reflection anagram telescope microscope thermometer volcano glacier tornado cyclone monsoon atmosphere gravity friction density molecule chromosome galaxy satellite comet asteroid fossil evaporation condensation curtain subtitle sequel flashback trailer credits backstage spotlight orchestra conductor tempo duet lullaby comedy animation costume prop makeup penalty dribble smash rally serve puck hurdle hurdles relay marathon century hat trick bouncer innings duck wicket sprint long jump high jump baton finish line podium water polo kayak canoe rowing museum gallery portrait landscape cuckoo peacock crocodile octopus jellyfish seahorse pollen nectar seedling aquarium barcode fingerprint watermark'.split(/ (?!(?:trick|jump|line|polo))/));
 const hard=new Set(('spoonerism|oxymoron|euphemism|ambiguity|colophon|onomatopoeia|hyperbole|homophone|mnemonic|pseudonym|epitome|epitaph|eulogy|penumbra|solstice|equinox|seismograph|archipelago|isthmus|permafrost|inertia|buoyancy|refraction|diffraction|photon|isotope|enzyme|catalyst|doldrums|parallax|osmosis|sublimation|tectonics|aquifer|pangaea|foley|cinematography|libretto|aria|requiem|soliloquy|cinemascope|diminuendo|staccato|legato|syncopation|falsetto|overture|metronome|scrum|lineout|pentathlon|decathlon|biathlon|triathlon|epee|sabre|foil|recurve|silly point|medley|stalemate|service ace|break point|nutmeg|chrysalis|bibliophile|typography|anthology|fresco|terrarium|vivarium|lenticular|ciphertext|gyroscope|kaleidoscope|calligraphy|hologram|almanac').split('|'));
-export function fffQuestionDifficulty(question){
- if(Number.isInteger(question?.difficulty)&&question.difficulty>=0&&question.difficulty<=2)return question.difficulty;
+// Grade answer familiarity and the clue's solving burden independently.
+// New authored records carry explicit ratings. Legacy wordplay remains compatible:
+// length can increase typing burden, but never alone determines the overall tier.
+const opaqueCompounds=new Set(('heartland|icefall|breakneck|moonshine|waterlogged|flatiron|firebreak|nighthawk|woodworm|foxtail|brainstem|nightshade|backwater|deadpan|cloudscape|mail shot|sunstroke|woodcock|shipshape|campstool|deadlock|upshot|daylily|blackthorn|moonstone|bookplate|whitetail|wheelspin|paperbark|whiteout|inkwell|sand dollar|forethought|fishwife|goldenrod|shipload|clockwatcher|ironwood|weatherboard|wallboard|soundboard|backpedal|hard head|whitehead|lightship|inkblot|ironclad|foreman|handkerchief|newsprint|earthenware|woodchuck|starstruck|bluegrass|forerunner|underwrite|foxglove|inkstand|uptake|cattail|flashpoint|groundswell|outspoken|foxtrot|forewarn|catnip|earthrise|seaboard|candlewick|thunderbird|candlepower|stoneware|drawback|brain drain|deadweight|foxhound|chalkline|cornstarch|hairsplitter|paperboard|drawknife|whitefish|daybook|starboard|hairtrigger|rainmaker|bluebottle|greenback|crosshair|springtail|breadline|greenhorn|crossbreed|freehold|swordtail|iron ware|wheelhouse|wheelwright|stonecrop|fishmonger|newsreel|butterfingers|cardstock|ironmonger|grassfire|groundsheet|highball|hardline|keystone|windfall|greenfinch|coattail').split('|'));
+const specialistParts=/\b(?:photo|electro|micro|macro|thermo|hydro|bureau|juris|chrono|psycho|neuro|astro)/;
+const everydayParts=new Set('house home school book room door foot hand eye sun moon rain snow water fire light night day road ball play bed head chair table flower tree street bag box car time work shop food cake bread tea cup pot dog cat bird fish wind wall paper note card key lock phone clock back front over under up down in out side'.split(' '));
+export function fffWordDifficulty(question){
+ if(Number.isInteger(question?.wordDifficulty)&&question.wordDifficulty>=0&&question.wordDifficulty<=2)return question.wordDifficulty;
  const answer=text(question?.answer);
  if(hard.has(answer))return 2;
  if(easy.has(answer))return 0;
  if(question?.kind==='constructed-wordplay'){
-   const length=key(answer).length;
-   if(length<=7)return 0;
-   if(length>=12)return 2;
+   if(opaqueCompounds.has(answer))return 2;
+   const parts=answer.split(/[\s-]+/),compact=key(answer);
+   if(parts.every(p=>everydayParts.has(p))||[...everydayParts].some(p=>compact.startsWith(p)&&everydayParts.has(compact.slice(p.length))))return 0;
+   if(specialistParts.test(answer)||(/(?:sch|phth|rhythm|xyl|mn|gn)/.test(answer)&&compact.length>=9))return 2;
  }
  return 1;
+}
+export function fffClueDifficulty(question){
+ if(Number.isInteger(question?.clueDifficulty)&&question.clueDifficulty>=0&&question.clueDifficulty<=2)return question.clueDifficulty;
+ if(question?.kind==='constructed-wordplay')return 1; // definition, reconstruction and anagram
+ const clues=question?.hints??[];
+ const indirect=clues.filter(h=>/\b(?:without|never|invisible|unseen|borrow|silent|yet|paradox|shadow|ghost|betray|pretend|disappear)\b/i.test(h)).length;
+ return indirect>=2?2:1;
+}
+export function fffQuestionDifficulty(question){
+ return combinedTier(fffWordDifficulty(question),fffClueDifficulty(question));
 }

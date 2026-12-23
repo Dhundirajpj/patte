@@ -2302,8 +2302,9 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 /* Quiz experience refresh: separate clue deck, player actions and scores. */
 .quiz-setup { display:grid; gap:.7rem; min-width:0; width:100%; box-sizing:border-box; padding:.85rem; border:1px solid #ac956d; border-radius:.8rem; color:inherit; }
 .quiz-setup legend,.quiz-setting-label { font-weight:750; }
-.quiz-genres { display:flex; gap:.4rem; flex-wrap:wrap; }
-.quiz-genres label { display:flex; align-items:center; gap:.45rem; min-height:42px; padding:.35rem .65rem; border:1px solid #a5977a; border-radius:.55rem; cursor:pointer; }
+.quiz-genres { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); gap:.4rem; max-height:268px; overflow-y:auto; padding:.15rem .2rem .4rem .05rem; scrollbar-gutter:stable; }
+.quiz-genre-general { grid-column:1/-1; }
+.quiz-genres label { display:flex; align-items:center; gap:.45rem; min-height:44px; padding:.35rem .65rem; border:1px solid #a5977a; border-radius:.55rem; cursor:pointer; }
 .quiz-genres label:has(input:checked) { border-color:#a97d32; background:#e4c989; color:#20372f; }
 .quiz-genres input { accent-color:#325c46; width:1.1rem; height:1.1rem; flex:none; }
 .quiz-setting-levels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.7rem; }

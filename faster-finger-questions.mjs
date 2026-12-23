@@ -1,7 +1,9 @@
-// Server-only original question bank. General mixes all five categories.
+// Server-only question bank. General mixes all playable genres.
 // 337 individually written riddle sets; 663 original whole-word riddles with constructed wordplay clues.
-export const categories=['General','Wordplay','General knowledge','Entertainment','Sports','Trivia'];
-export const questionBank=[
+import {genres,materializeExpansion} from './quiz-data/expansion.mjs';
+import {selection} from './quiz-data/selection.mjs';
+export const categories=genres;
+const legacyQuestionBank=[
 {"id":"fff-0001","category":1,"answer":"Footnote","opening":"Starts with “FO”","hints":["A raised number sends you downstairs to find me.","I live beneath an argument but may keep it standing.","Writers send useful digressions to my cramped address."],"kind":"original-riddle"},
 {"id":"fff-0002","category":1,"answer":"Autograph","opening":"Ends with “PH”","hints":["My worth depends more on the hand than the ink.","A celebrity may give me away without surrendering their name.","A few strokes only matter if the right stranger makes them."],"kind":"original-riddle"},
 {"id":"fff-0003","category":1,"answer":"Alibi","opening":"Contains “LI”","hints":["I put you somewhere else without moving you an inch.","A clock and a witness are often my best allies.","A suspect hopes I can account for a missing hour."],"kind":"original-riddle"},
@@ -1003,3 +1005,6 @@ export const questionBank=[
 {"id":"fff-0999","category":1,"answer":"Time out","opening":"Contains “IM”","hints":["A pause in play or a system ending a wait.","Wordplay: solve “The quantity a clock measures but cannot store.” then attach the letters OTU in the right order.","Anagram: rearrange TIEUMTO into a two-part expression (7 letters)."],"kind":"constructed-wordplay","aliases":["timeout"]},
 {"id":"fff-1000","category":1,"answer":"Landlady","opening":"Starts with “LA”","hints":["A woman renting property to tenants.","Wordplay: solve “The solid portion of Earth's surface rather than its water.” then attach the letters ALDY in the right order.","Anagram: rearrange YLANDADL into one word (8 letters)."],"kind":"constructed-wordplay"}
 ];
+
+export const legacyQuestionCount=legacyQuestionBank.length;
+export const questionBank=[...legacyQuestionBank,...materializeExpansion(selection,legacyQuestionCount)];

@@ -12,8 +12,7 @@ const correctProbability=g=>[[.36,.54],[.58,.74],[.76,.88]][normalizeQuizSetting
 function wrongGuess(g,seat){
   const question=questionBank[g.question];
   const [,kind,letters]=question.opening.match(/^(Starts with|Ends with|Contains) “([A-Z]+)”$/);
-  const valid=q=>{const a=q.answer.toUpperCase();return !fffAcceptedAnswer(question,q.answer)&&
-    (kind==='Starts with'?a.startsWith(letters):kind==='Ends with'?a.endsWith(letters):a.includes(letters));};
+  const valid=q=>{const a=q.answer.toUpperCase();return (kind==='Starts with'?a.startsWith(letters):kind==='Ends with'?a.endsWith(letters):a.includes(letters))&&!fffAcceptedAnswer(question,q.answer);};
   const sameCategory=questionBank.filter(q=>q.category===question.category&&valid(q));
   const choices=sameCategory.length?sameCategory:questionBank.filter(valid);
   if(!choices.length)return 'I am not sure';

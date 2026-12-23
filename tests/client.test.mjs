@@ -131,6 +131,10 @@ test('Shared client renders every game and result without dropping controls',()=
     assert.ok(app.innerHTML.includes('class="'+slot+'"'),slot+' needs space even when empty');
   }
   if(key==='fasterFinger'){
+    const setup=vm.runInContext("quizSetupFields('quiz-test',{},true)",ctx);
+    assert.equal([...setup.matchAll(/data-quiz-genre value=/g)].length,17);
+    assert.match(setup,/General · all genres/);assert.match(setup,/Overall difficulty/);assert.match(setup,/17 of 17 genres selected/);
+    assert.match(setup,/Business &amp; Economics|Business & Economics/);
     assert.match(app.innerHTML,/Your private answer/);
     assert.match(app.innerHTML,/data-quiz-move="release"/);
     assert.match(app.innerHTML,/class="quiz-scores"/);

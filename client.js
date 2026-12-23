@@ -431,7 +431,7 @@ function quizSetupFields(id,settings={},includeGoal=true){
   const level=(label,kind,value)=>'<label class="field">'+ui(label)+'<select data-quiz-'+kind+'>'+['Easy','Medium','Hard'].map((label,i)=>'<option value="'+i+'"'+(i===Number(value??1)?' selected':'')+'>'+ui(label)+'</option>').join('')+'</select></label>';
   return '<fieldset id="'+id+'" class="quiz-setup" data-quiz-setup><legend>Quiz settings</legend><span class="quiz-setting-label">Genres</span><div class="quiz-genres"><label class="quiz-genre-general"><input type="checkbox" data-quiz-general'+(mask===all?' checked':'')+'> General · all genres</label>'+
     genres.map((label,i)=>'<label><input type="checkbox" data-quiz-genre value="'+(1<<i)+'"'+(mask&(1<<i)?' checked':'')+'> '+h(label)+'</label>').join('')+'</div>'+
-    '<small>Choose one or more genres.</small><div class="quiz-setting-levels">'+level('Question difficulty','question',settings?.questionDifficulty)+level('Bot skill','bot',settings?.botSkill)+'</div>'+
+    '<small data-quiz-genre-count>'+genres.filter((_,i)=>mask&(1<<i)).length+' of '+genres.length+' genres selected</small><div class="quiz-setting-levels">'+level('Overall difficulty','question',settings?.questionDifficulty)+level('Bot skill','bot',settings?.botSkill)+'</div><small>Overall difficulty balances clue challenge with answer familiarity and spelling.</small>'+
     (includeGoal?'<label class="field quiz-goal-field">Winning points <output data-quiz-goal-value>'+h(settings?.goal??20)+'</output><input data-quiz-goal type="range" min="10" max="50" step="1" value="'+h(settings?.goal??20)+'"><span class="quiz-goal-scale"><span>10</span><span>50</span></span></label>':'<small>Winning target remains fixed for this match.</small>')+'</fieldset>';
 }
 function readQuizFields(id,root=document,fallback=quizDraft??room?.quizSettings??{}){
@@ -450,6 +450,7 @@ function syncQuizField(el){
   if(el===general)checkboxes.forEach(box=>box.checked=general.checked);
   general.checked=checkboxes.every(box=>box.checked);
   general.indeterminate=checkboxes.some(box=>box.checked)&&!general.checked;
+  const count=field.querySelector('[data-quiz-genre-count]');if(count)count.textContent=checkboxes.filter(box=>box.checked).length+' of '+checkboxes.length+' genres selected';
   if(el.matches('[data-quiz-goal]'))field.querySelector('[data-quiz-goal-value]').textContent=el.value;
   if(['quiz-category','quick-quiz-category'].includes(field.id)&&checkboxes.some(box=>box.checked))
     quizDraft=readQuizFields(field.id,document,{});
@@ -1678,7 +1679,7 @@ function quizTable(g){
   if(result){
     controls='<div class="quiz-settlement" role="status">'+
       (g.matchWinners.length?'<h2>Winner · '+h(seatName(g.matchWinners[0]))+'</h2>':
-        g.exhausted?'<h2>Question pool exhausted</h2>':g.poolExhausted?'<h2>Selected genres exhausted</h2><p>Choose more genres to continue without repeating a question.</p>':g.rotationEnded?'<h2>Full rotation complete</h2><p>Everyone has given a hint. The host may change genres, question difficulty or bot skill.</p>':'')+
+        g.exhausted?'<h2>Question pool exhausted</h2>':g.poolExhausted?'<h2>Selected question pool exhausted</h2><p>Choose more genres or a different difficulty to continue without repeating a question.</p>':g.rotationEnded?'<h2>Full rotation complete</h2><p>Everyone has given a hint. The host may change genres, overall difficulty or bot skill.</p>':'')+
       (!g.matchWinners.length&&!g.exhausted?'<p>Next hint-giver: <b>'+h(seatName((g.giver+1)%g.n))+'</b></p>':'')+
       (mayManageRoom()?(room.quizEditable?button('Quiz settings','quizConfig',''):'')+
         button(nextGameReady()?'Open next game':g.matchWinners.length||g.exhausted?'New match':checkpoint?'Start next rotation':'Next question',nextGameReady()?'openNext':'start','gold')+
