@@ -135,6 +135,7 @@ function playSound(kind,delay=0){
 }
 function tableSoundCues(previous,g,fresh,seat){
   if(!g)return [];
+  if(g.key==='fasterFinger')return g.phase==='result'&&previous?.phase!=='result'?['win'].map(kind=>[kind,0]):g.phase==='answer'&&previous?.phase!=='answer'?[['turn',0]]:[];
   const deal=tableDealChanged(previous,g,fresh);
   if(!deal&&previous?.key!==g.key)return [];
   const cues=[];
@@ -221,10 +222,15 @@ function toast(message,award=false){
   if(message) messageTimer=setTimeout(()=>{feedback.hidden=true;},5500);
 }
 async function request(path,action,data={}){
-  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id,...data})});
-  const body=await response.json();
-  if(!response.ok) throw Object.assign(Error(body.error||'Could not connect.'),{status:response.status});
-  return body;
+  const controller=typeof AbortController==='function'?new AbortController():null;
+  const timer=controller?setTimeout(()=>controller.abort(),12000):null;
+  try{
+    const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id,...data}),...(controller?{signal:controller.signal}:{})});
+    const body=await response.json();
+    if(!response.ok) throw Object.assign(Error(body.error||'Could not connect.'),{status:response.status});
+    return body;
+  }catch(error){if(controller?.signal.aborted)throw Error('Connection timed out. Reconnecting; check the table before retrying.');throw error;}
+  finally{if(timer!==null)clearTimeout(timer);}
 }
 const api=(action,data={})=>request('/api',action,{code:room?.code,...(groupsView?{group:groupId}:{}),...data});
 function sizes(key,value,choices=catalog[key].sizes){
@@ -265,6 +271,13 @@ function card(value,action,moveValue,label,unavailable=false){
     (localCardActions.has(action)?action:'move')+'" data-move="'+action+'"'+data+'>'+content+'</button>';
 }
 const gameGuides = {
+  fasterFinger:[
+    'Each question begins with a spelling clue. The hint-giver privately chooses one of three descriptive clues for the same answer.',
+    'Contestants buzz to win the exclusive right to submit within ten seconds. Answers ignore case but must match the spelling.',
+    'All contestants must agree to another hint (maximum two released) or a pass. Votes can be changed while the buzzer is open.',
+    'One hint: correct +2, incorrect or timeout −1 and hint-giver +1. Two hints: correct +1, incorrect or timeout −1 and hint-giver +2.',
+    'A unanimous pass costs one shared pass (players + 1 per match) and awards no points. Rotate the hint-giver after every question. First to 20 wins.'
+  ],
   poker: [
     'Every player receives two private cards. The two blinds put chips into the pot before the first betting round. The dealer button moves after each hand.',
     'The shared cards arrive in stages: three on the flop, one on the turn and one on the river. Make the best five-card hand from any combination of your two cards and the five on the board.',
@@ -408,7 +421,13 @@ function playerFilters(count){
 }
 const botLevels={easy:'Easy',medium:'Medium',pro:'Pro'};
 let preferredBotLevel='medium';
-let fillFifteenRangeDraft,quickSoloSeats;
+let fillFifteenRangeDraft,quickSoloSeats,quizCategoryDraft;
+function quizCategoryField(id,value){
+  const field=catalog.fasterFinger?.fields?.category;
+  if(!field)return '';
+  return '<label class="field">'+ui('Question category')+'<select id="'+id+'" data-quiz-category>'+field.choices.map((label,i)=>'<option value="'+i+'"'+(i===Number(value??0)?' selected':'')+'>'+h(label)+'</option>').join('')+'</select></label>';
+}
+function quizSettings(key,id){return key==='fasterFinger'?{category:Number(document.getElementById(id)?.value??quizCategoryDraft??room?.quizCategory??0)}:{};}
 function fillFifteenField(id,value){
   const game=catalog.fillFifteen, range=game?.fields?.range;
   const initial=value??game?.defaults?.range??range?.value??1000;
@@ -443,7 +462,7 @@ function zhabbuVariant(id,multi=false){
 function home(){
   const active=catalog[game];
   const games=matchingGames(catalogSeats);
-  const coverSuits={poker:'♣',sixSafe:'6',fillFifteen:'15',saat:'♠',pach:'♣',badaam:'♥',rummy:'♦',mendhi:'♣',bluff:'♦',bhikar:'♠',zhabbu:'♠',gulam:'♦',ladis:'♥'};
+  const coverSuits={fasterFinger:'⚡',poker:'♣',sixSafe:'6',fillFifteen:'15',saat:'♠',pach:'♣',badaam:'♥',rummy:'♦',mendhi:'♣',bluff:'♦',bhikar:'♠',zhabbu:'♠',gulam:'♦',ladis:'♥'};
   const tiles=games.map(([key,g],i)=>'<button class="tile '+(key===game?'active':'')+
     '" data-action="game" data-game="'+key+'" aria-pressed="'+(key===game)+'"><span class="suit-mark" data-cover="'+(coverSuits[key]??symbols[i%4])+'" data-motif="'+key+'" aria-hidden="true">'+(coverSuits[key]??symbols[i%4])+
     '</span><h3>'+ui(g.name)+'</h3><small>'+t(g.type)+' · '+sizeText(g.sizes)+'</small></button>').join('');
@@ -466,17 +485,18 @@ function home(){
     '<section id="games" class="card-cabinet"><div class="catalog-heading"><h2 class="section-title">'+ui('Choose your game.')+'</h2></div>'+
     playerFilters(games.length)+'<div class="catalog">'+tiles+'</div></section>'+
     '<section id="selection" class="panel selection cabinet-selection" tabindex="-1"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+
-    '<p>'+(language==='en'?h(active.rules):h(patteGuides[game][languageIndex()][0]))+'</p><div class="actions">'+sizes(game,size)+
+    '<p>'+(language==='en'?h(active.rules):h(patteGuides[game]?.[languageIndex()]?.[0]??active.rules))+'</p><div class="actions">'+sizes(game,size)+
     (game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??queue?.multi):'')+
-    (game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft):'')+'</div><div class="actions">'+
+    (game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft):game==='fasterFinger'?quizCategoryField('quiz-category',quizCategoryDraft):'')+'</div><div class="actions">'+
+    (active.humanOnly?button('Create quiz room','createQuiz','primary'):
     (game==='fillFifteen'&&size===1?'':botLevelField('solo-bot-level'))+
     button(game==='fillFifteen'?fillBotLabel(size):'Play with bots','solo','primary')+
     (game==='fillFifteen'?'<span class="ff-bot-count">'+h(fillBotSeats(size))+'</span>':'')+
-    (game==='fillFifteen'&&size===1?'':button('Find public table','queue'))+
-    (active.rankedAvailable===false||game==='fillFifteen'?'':'<a class="button" href="/ranked?game='+game+'">Ranked play</a>')+
+    (game==='fillFifteen'&&size===1?'':button('Find public table','queue')))+
+    (active.humanOnly||active.rankedAvailable===false||game==='fillFifteen'?'':'<a class="button" href="/ranked?game='+game+'">Ranked play</a>')+
     '<a href="#game-'+game+'" class="selection-rules">'+ui('How to play')+'</a></div>'+
     (game==='fillFifteen'?'<p class="subtle ff-setup-hint">'+t('Choose 2–10 seats to play against bots.')+'</p>':'')+
-    (game==='fillFifteen'&&size===1?'':'<label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>')+
+    (active.humanOnly||game==='fillFifteen'&&size===1?'':'<label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>')+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
     '</section><section id="social-deduction" class="panel selection cabinet-selection"><div><h2>Social Deduction</h2><p>Mayasabha · Palace of Illusions · 4–25 seats</p></div><a class="button primary" href="/mayasabha">Open Mayasabha</a></section>'+rulebook();
 }
@@ -487,7 +507,8 @@ function playerLobby(active,invited){
   const preferred=localStorage.getItem('patte-ranked-game')||chosen;
   const rankedChoice=rankedGames.some(([key])=>key===preferred)?preferred:rankedGames[0]?.[0];
   const optionsFor=(current,entries=accessible)=>entries.map(([key,entry])=>'<option value="'+key+'"'+(key===current?' selected':'')+'>'+h(entry.name)+'</option>').join('');
-  const soloGame=accessible.some(([key])=>key===soloChoice)?soloChoice:chosen;
+  const soloGames=accessible.filter(([,entry])=>!entry.humanOnly);
+  const soloGame=soloGames.some(([key])=>key===soloChoice)?soloChoice:soloGames.some(([key])=>key===chosen)?chosen:soloGames[0]?.[0];
   const sizes=catalog[soloGame]?.sizes??[];
   const soloSeats=sizes.includes(quickSoloSeats)?quickSoloSeats:sizes[0];
   const soloSizes=sizes.map(count=>'<option value="'+count+'"'+(count===soloSeats?' selected':'')+'>'+count+'</option>').join('');
@@ -507,7 +528,7 @@ function playerLobby(active,invited){
     rankedResume+'</section>'+
     '<section class="player-lane"><h2>'+ui('Play solo')+'</h2><p>'+ui('Practise with bots at your own pace.')+'</p>'+
     '<div class="player-solo-fields"><label class="field">'+ui('Game')+'<select id="solo-choice"'+(soloGame?'':' disabled')+'>'+
-    optionsFor(soloGame)+'</select></label><label class="field">'+ui('Seats')+'<select id="solo-size"'+(soloGame?'':' disabled')+'>'+
+    optionsFor(soloGame,soloGames)+'</select></label><label class="field">'+ui('Seats')+'<select id="solo-size"'+(soloGame?'':' disabled')+'>'+
     soloSizes+'</select></label></div><div id="quick-zhabbu-variant"'+(soloGame==='zhabbu'?'':' hidden')+'>'+
     zhabbuVariant('quick-zhabbu-choice',multiZhabbu)+'</div><div id="quick-fill-range-field"'+(soloGame==='fillFifteen'?'':' hidden')+'>'+
     fillFifteenField('quick-fill-range',fillFifteenRangeDraft)+'<p class="subtle" id="quick-fill-bot-count">'+
@@ -660,7 +681,7 @@ function gamePicker(showCards=false){
     '<div class="lineup-options">'+room.roster.map(member=>'<label><input type="checkbox" name="lineup" value="'+h(member.pick)+'"'+
       (picks.includes(member.pick)?' checked':'')+'><span>'+h(member.name)+'</span></label>').join('')+'</div></fieldset>':'';
   const variant=game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??room.multi):
-    game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft??room.fillFifteenRange):'';
+    game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft??room.fillFifteenRange):game==='fasterFinger'?quizCategoryField('quiz-category',quizCategoryDraft??room.quizCategory):'';
   const cards=showCards?'<details id="lobby-game-cards" class="lobby-game-cards"><summary>'+ui('Browse games')+'</summary>'+
     '<div class="lobby-card-options">'+eligible.map(([key,entry])=>'<button type="button" class="lobby-game-card" data-action="chooseLobbyGame" data-game="'+key+'" id="lobby-choice-'+key+
     '" aria-pressed="'+(key===game)+'"><strong>'+t(entry.name)+'</strong><small>'+sizeText(entry.sizes)+'</small></button>').join('')+'</div></details>':'';
@@ -690,7 +711,7 @@ function nextSeatsPanel(){
     '<div class="actions">'+button('Cancel queued seats','cancelSeats')+'</div></div>';
 }
 const newMatchLabel=g=>g.matchWinners.length||room.nextSeats?.afterHand?'New match':
-  ['sixSafe','fillFifteen','zhabbu'].includes(g.key)?'Next round':g.key==='poker'?'Deal next hand':'Next hand';
+  g.key==='fasterFinger'?'Next question':['sixSafe','fillFifteen','zhabbu'].includes(g.key)?'Next round':g.key==='poker'?'Deal next hand':'Next hand';
 function roomControls(showNext=true){
   if(room.mode!=='private')return '';
   return '<details id="room-controls" class="panel room-controls"><summary>'+ui('Room and games')+'</summary>'+
@@ -733,7 +754,7 @@ function lobby(){
   }).join('');
   const ready=room.game&&room.seats.length===room.size;
   const startControls=room.game&&room.roomLobby?'<div class="actions hand">'+(club?'':button('Start hand','start','primary',ready?'':'disabled'))+
-    (!room.seatingLocked?(!ready?botLevelField('add-bot-level'):'')+button('Add bot','addBot','',ready?'disabled':'')+
+    (!room.seatingLocked&&!catalog[room.game]?.humanOnly?(!ready?botLevelField('add-bot-level'):'')+button('Add bot','addBot','',ready?'disabled':'')+
       '<label class="auto-fill"><input type="checkbox" id="auto-fill" '+(room.autoFill?'checked':'')+'>'+ui('Fill empty seats with bots')+'</label>':'')+'</div>':'';
   const boards=Object.entries(room.scorecards).map(([k,p])=>h(catalog[k].name)+' · '+p.join(' / ')).join(' | ');
   const instruction=room.seatingLocked&&room.roomLobby?'The current match keeps its seats. Use Room settings to queue waiting players.':!room.roomLobby?'You’re in the room. The host can seat you for the next match.':room.game?tr('{0} of {1} seats filled',room.seats.length,room.size):
@@ -750,6 +771,7 @@ function lobby(){
     '</section>'+(room.mode==='private'?'<section class="lobby-chat">'+chatPanel()+'</section>':'')+pokerSettings();
 }
 function spectatorPanel(g){
+  if(room.game==='fasterFinger')return '<details id="watch-match" class="spectator-panel"><summary class="button">'+ui('Watch ongoing match')+'</summary><div class="quiz-public">'+quizPublic(g)+quizScores(g)+'</div></details>';
   const result=g.phase==='result', poker=room.game==='poker';
   const winners=g.matchWinners?.length?g.matchWinners:g.handWinners;
   const status=result?(winners?.length?tr('Won by {0}',winners.map(seatName).join(' · ')):say('Hand complete')):
@@ -1138,12 +1160,12 @@ function scoreHistory(g){
   const headers=teamGame(g.key)?[0,1].map(team=>h(teamName(team))):room.seats.map((_,i)=>player(i));
   const rows=g.history.map((entry,i)=>{
     const detail=scoreBreakdown(g,entry,i===g.history.length-1);
-    const label=t(['sixSafe','fillFifteen'].includes(g.key)?'Round':'Hand')+' '+(i+1);
+    const label=t(['sixSafe','fillFifteen','fasterFinger'].includes(g.key)?'Round':'Hand')+' '+(i+1);
     return '<tr><th scope="row">'+(detail?'<details id="score-hand-'+i+'"><summary>'+label+'</summary>'+detail+'</details>':label)+
       '</th>'+entry.delta.map(amount=>'<td class="'+(penalty?penaltyClass(amount,entry.delta):'')+'">'+signed(amount)+'</td>').join('')+'</tr>';
   }).join('');
   return '<details id="score-history" class="panel history scorebook"><summary>'+ui(g.key==='poker'?'Chip history':penalty?'Lost lives':'Scorecard')+
-    '</summary><table><thead><tr><th>'+t(['sixSafe','fillFifteen'].includes(g.key)?'Round':'Hand')+'</th>'+headers.map(label=>'<th>'+label+'</th>').join('')+
+    '</summary><table><thead><tr><th>'+t(['sixSafe','fillFifteen','fasterFinger'].includes(g.key)?'Round':'Hand')+'</th>'+headers.map(label=>'<th>'+label+'</th>').join('')+
     '</tr></thead><tbody>'+rows+'</tbody></table>'+(penalty?'<p class="subtle">'+t('Fewest lost lives wins')+'</p>':'')+'</details>';
 }
 function pokerSettings(){
@@ -1261,18 +1283,20 @@ app.addEventListener('toggle',event=>{
   }
 },true);
 
-let cardPress=null;
+let cardPress=null,cardPressAt=0;
 function releaseCard(event){
   if(cardPress!==event.pointerId)return;
   if(event.type==='pointercancel')cardPress=null;
   else setTimeout(()=>{if(cardPress===event.pointerId)cardPress=null;},0);
 }
 app.addEventListener('pointerdown',event=>{
-  if(event.isPrimary&&event.target.closest('button.playing-card[data-action], button[data-action="pokerShow"]'))cardPress=event.pointerId;
+  if(event.isPrimary&&event.target.closest('button.playing-card[data-action], button[data-action="pokerShow"]')){cardPress=event.pointerId;cardPressAt=Date.now();}
 });
 window.addEventListener('pointerup',releaseCard);
 window.addEventListener('pointercancel',releaseCard);
 window.addEventListener('blur',()=>{cardPress=null;});
+document.addEventListener('visibilitychange',()=>{cardPress=null;});
+app.addEventListener('lostpointercapture',releaseCard);
 
 function showTotals(){
   const footer=document.getElementById('site-totals');
@@ -1540,7 +1564,69 @@ function fillFifteenTable(g){
     '<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+ruleSteps(g.key)+'</details>',tableKey);
 }
 
+function quizMoveButton(label,action,g,variant='',value,pressed=false){
+  const attrs='data-quiz-move="'+action+'" data-round-id="'+h(g.roundId)+'" data-stage-id="'+g.stageId+'"'+
+    (value===undefined?'':' data-value="'+h(JSON.stringify(value))+'"')+
+    (action==='voteHint'||action==='votePass'||action==='clearVote'?' aria-pressed="'+pressed+'"':'');
+  return button(label,'quizMove','quiz-button '+variant,attrs);
+}
+function quizScores(g){
+  return '<section class="quiz-scores" aria-label="Scores"><header><strong>'+t('Scores')+'</strong><span>20 '+t('pts')+'</span></header><ol>'+
+    g.points.map((score,i)=>{
+      const seat=room.seats[i],winner=g.matchWinners.includes(i),giver=i===g.giver,answering=g.phase==='answer'&&g.buzzSeat===i;
+      const change=g.outcome?.delta?.[i]??0;
+      return '<li class="quiz-score'+(giver?' quiz-giver':'')+(i===room.seat?' quiz-self':'')+(winner?' quiz-winner':'')+'"><div class="quiz-score-name"><strong>'+h(seat?.name??seatName(i))+(i===room.seat?' · '+t('you'):'')+'</strong><small>'+
+        (winner?'Match winner':answering?'Answering':giver?'Hint-giver':seat?.away?'Offline':'Contestant')+'</small></div><div class="quiz-number">'+score+(change?' <small class="'+(change>0?'quiz-positive':'quiz-negative')+'">'+signed(change)+'</small>':'')+'</div>'+
+        '<div class="quiz-progress"><i class="quiz-progress-fill" data-pct="'+Math.max(0,Math.min(20,score))+'"></i></div></li>';
+    }).join('')+'</ol></section>';
+}
+function quizPublic(g){
+  const status=g.phase==='hint'?seatName(g.giver)+' is choosing the first hint':
+    g.phase==='extra'?seatName(g.giver)+' is choosing the second hint':
+    g.phase==='answer'?seatName(g.buzzSeat)+' is answering':g.phase==='result'?g.notice:'Buzz when you know the answer';
+  return '<div class="quiz-public"><header><span>'+h(g.category)+' · Question '+g.round+'</span><strong>'+h(status)+'</strong></header>'+
+    '<div class="quiz-opening"><small>Opening clue</small><strong>'+h(g.opening)+'</strong></div>'+
+    g.clues.map((clue,i)=>'<div class="quiz-clue"><small>Hint '+(i+1)+' of 2</small><p>'+h(clue)+'</p></div>').join('')+
+    (g.phase==='result'?'<div class="quiz-result"><small>Correct answer</small><strong>'+h(g.outcome?.answer??'')+'</strong></div>':'')+
+    '</div>';
+}
+function quizTable(g){
+  const o=g.options??{},giver=room.seat===g.giver,result=g.phase==='result',second=g.clues.length===2;
+  const vote=(kind,allowed)=>{
+    const own=g.myVote===kind, verb=kind==='hint'?'Another hint':'Pass';
+    return allowed?quizMoveButton(verb+' ('+g.votes[kind]+'/'+g.votes.total+')',own?'clearVote':kind==='hint'?'voteHint':'votePass',g,own?'quiz-voted':'',undefined,own):'';
+  };
+  let controls='';
+  if(result){
+    controls='<div class="quiz-settlement" role="status">'+
+      (g.matchWinners.length?'<h2>Winner · '+h(seatName(g.matchWinners[0]))+'</h2>':
+        g.exhausted?'<h2>Question pool exhausted</h2>':'<p>Next hint-giver: <b>'+h(seatName((g.giver+1)%g.n))+'</b></p>')+
+      (mayManageRoom()?button(nextGameReady()?'Open next game':g.matchWinners.length||g.exhausted?'New match':'Next question',nextGameReady()?'openNext':'start','gold')+
+        button('Back to lobby','lobby'):'')+
+      (!g.matchWinners.length&&!g.exhausted&&!nextGameReady()?' <small>The next question starts automatically when all players are connected.</small>':'')+'</div>';
+  }else if(giver){
+    controls='<section class="quiz-private"><h3>Your private answer: '+h(g.privateAnswer)+'</h3>'+
+      (o.release?.length?'<p>Select '+(g.phase==='extra'?'one remaining hint':'the first hint')+' to release.</p>':'<p>Wait while the contestants decide.</p>')+
+      (g.choices??[]).map(choice=>'<div class="quiz-choice'+(choice.released?' released':'')+'"><small>'+(choice.released?'Released':'Private hint')+'</small><p>'+h(choice.text)+'</p>'+
+        (o.release?.includes(choice.index)?quizMoveButton('Release hint','release',g,'gold',choice.index):'')+'</div>').join('')+'</section>';
+  }else if(o.answer){
+    controls='<form id="quiz-answer-form" class="quiz-answer" data-round="'+h(g.roundId)+'"><h3>You won the buzz!</h3><label for="quiz-answer">Your answer</label><input id="quiz-answer" name="answer" maxlength="160" required autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send"><button type="submit" class="button gold">Submit answer</button></form>';
+  }else if(o.buzz){
+    controls='<div class="quiz-actions">'+quizMoveButton('BUZZ','buzz',g,'quiz-buzz')+'<div class="quiz-votes">'+vote('hint',o.voteHint)+vote('pass',o.votePass)+'</div>'+
+      (g.passesLeft===0?'<small>All shared passes have been used.</small>':'')+'</div>';
+  }else controls='<p class="quiz-wait">'+h(g.phase==='answer'?'Only '+seatName(g.buzzSeat)+' can answer.':'Wait for the hint-giver to release a clue.')+'</p>';
+  const clock=g.phase==='answer'?'<span class="quiz-clock" data-deadline="'+g.deadline+'">10s</span>':
+    !result&&g.clueAt?'<span class="quiz-clock" data-elapsed="'+g.clueAt+'">0s</span>':'';
+  const meta='<div class="quiz-meta"><div><small>First to</small><strong>20 pts</strong></div><div><small>Passes left</small><strong>'+g.passesLeft+'/'+g.passLimit+'</strong></div><div><small>Hints</small><strong>'+g.clues.length+'/2</strong></div>'+ (clock?'<div><small>'+(g.phase==='answer'?'Answer time':'Elapsed')+'</small>'+clock+'</div>':'')+'</div>';
+  const tableKey=room.code+':'+g.key+':'+language;
+  mountTable(roomHead()+roomControls()+'<section class="table-stage game-fasterFinger" data-layout="'+h(tableKey)+'" data-size="'+room.size+'" aria-label="Game table"><div class="quiz-felt"><div class="quiz-main">'+meta+quizPublic(g)+
+    (!result?'<div class="quiz-stakes"><span>Correct +'+(second?1:2)+'</span><span>Wrong −1 · hint-giver +'+(second?2:1)+'</span></div>':'')+
+    controls+'</div>'+quizScores(g)+'</div>'+chatPanel()+'<div class="table-motion" aria-hidden="true"></div></section>'+
+    scoreHistory(g)+'<details id="game-help" class="panel"><summary>'+ui('How to play')+'</summary>'+ruleSteps(g.key)+'</details>',tableKey);
+}
+
 function table(){
+  if(room.gameState.key==='fasterFinger')return quizTable(room.gameState);
   if(room.gameState.key==='fillFifteen')return fillFifteenTable(room.gameState);
   if(room.gameState.key==='mendhi')return mendhiTable(room.gameState);
   const g=room.gameState,o=g.options,mine=g.turn===room.seat,flip=g.key==='sixSafe',poker=g.key==='poker';
@@ -1706,6 +1792,7 @@ function mountTable(html,layout){
         if(replacement)replacement.open=true;
       }
     }
+    if(current.classList.contains('game-fasterFinger')&&tableFullscreen)scrolling.push('.quiz-felt');
     if(current.classList.contains('game-gulam'))scrolling.push('.seat-draw .draw-fan');
     if(tableFullscreen&&current.matches('.game-sixSafe,.game-mendhi'))scrolling.push('.opponent-seats');
     if(tableFullscreen&&current.classList.contains('game-poker'))
@@ -1724,15 +1811,62 @@ function mountTable(html,layout){
     const oldParts=[...current.children].filter(child=>child!==chat&&child!==motion&&!child.matches('.match-sparks,.zhabbu-finish-announcements'));
     if(chat)next.querySelector('#table-chat')?.remove();
     if(motion)next.querySelector('.table-motion')?.remove();
-    current.prepend(...next.children);
-    for(const part of oldParts)part.remove();
-    for(const [element,left,top] of scrollPositions)element?.scrollTo({left,top,behavior:'instant'});
+    if(current.matches('.game-badaam,.game-fasterFinger')){
+      const nextParts=[...next.children];
+      if(nextParts.length===oldParts.length&&oldParts.every((part,i)=>part.className===nextParts[i].className)){
+        for(const [i,part] of oldParts.entries()){
+          const replacement=nextParts[i];
+          if(part.isEqualNode(replacement))continue;
+          if(part.classList.contains('table-arena')&&current.classList.contains('game-badaam')&&!verandaPrototype){
+            patchBadaamArena(part,replacement);
+          }else if(current.classList.contains('game-fasterFinger')&&part.classList.contains('quiz-felt')){
+            const existingForm=part.querySelector('#quiz-answer-form');
+            const nextForm=replacement.querySelector('#quiz-answer-form');
+            if(existingForm&&nextForm&&existingForm.dataset.round===nextForm.dataset.round){
+              // Keep the active input mounted so the iPad keyboard and caret stay stable.
+              const oldMain=part.querySelector('.quiz-main'),newMain=replacement.querySelector('.quiz-main');
+              const oldScores=part.querySelector('.quiz-scores'),newScores=replacement.querySelector('.quiz-scores');
+              if(oldMain&&newMain&&oldScores&&newScores){
+                if(!oldScores.isEqualNode(newScores))oldScores.replaceWith(newScores);
+                continue;
+              }
+            }
+            part.replaceWith(replacement);
+          }else part.replaceWith(replacement);
+        }
+      }else{current.prepend(...nextParts);for(const part of oldParts)part.remove();}
+    }else{current.prepend(...next.children);for(const part of oldParts)part.remove();}
+    for(const [element,left,top] of scrollPositions)if(element?.isConnected)element.scrollTo({left,top,behavior:'instant'});
     current.dataset.size=next.dataset.size;
   }else{
     app.innerHTML=html;
     if(tableFullscreen)placePokerHand(app.querySelector?.('.game-poker'),true);
   }
   updateClock();
+}
+function patchBadaamArena(current,next){
+  const oldBoard=current.querySelector('.sequence-board'),newBoard=next.querySelector('.sequence-board');
+  const oldCenter=current.querySelector('.table-center'),newCenter=next.querySelector('.table-center');
+  if(!oldBoard||!newBoard||!oldCenter||!newCenter||oldBoard.parentElement!==oldCenter||newBoard.parentElement!==newCenter){
+    current.replaceWith(next);return;
+  }
+  const oldRows=[...oldBoard.children],newRows=[...newBoard.children];
+  if(oldRows.length!==newRows.length||oldRows.some((row,i)=>row.children.length!==newRows[i].children.length)||oldCenter.children.length!==newCenter.children.length||current.children.length!==next.children.length||[...oldCenter.children].indexOf(oldBoard)!==[...newCenter.children].indexOf(newBoard)||[...current.children].indexOf(oldCenter)!==[...next.children].indexOf(newCenter)){current.replaceWith(next);return;}
+  for(const [i,row] of oldRows.entries()){
+    const oldSlots=[...row.children],newSlots=[...newRows[i].children];
+    if(oldSlots.length!==newSlots.length){row.replaceWith(newRows[i]);continue;}
+    oldSlots.forEach((slot,j)=>{if(!slot.isEqualNode(newSlots[j]))slot.replaceWith(newSlots[j]);});
+  }
+  // Carry over other center and arena children without re-creating the sequence grid.
+  const sync=(before,after,keep,nextKeep)=>{
+    const oldChildren=[...before.children],newChildren=[...after.children];
+    if(oldChildren.length!==newChildren.length||oldChildren.indexOf(keep)!==newChildren.indexOf(nextKeep))return false;
+    oldChildren.forEach((child,i)=>{if(child!==keep&&!child.isEqualNode(newChildren[i]))child.replaceWith(newChildren[i]);});
+    return true;
+  };
+  if(!sync(oldCenter,newCenter,oldBoard,newBoard)||!sync(current,next,oldCenter,newCenter)){
+    current.replaceWith(next);
+  }
 }
 function replaceTablePanels(current,next,before){
   for(const [index,panel] of next.entries()){
@@ -1751,10 +1885,11 @@ function updateClock(){
     }
   });
   document.querySelectorAll('[data-expire]').forEach(el=>{if(Number(el.dataset.expire)<=Date.now())el.remove();});
-  document.querySelectorAll('[data-deadline]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Number(el.dataset.deadline)-Date.now())/1000));el.textContent=seconds+'s';el.classList.toggle('urgent',seconds<=5);});
+  document.querySelectorAll('[data-deadline]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Number(el.dataset.deadline)-now)/1000));const value=seconds+'s';if(el.textContent!==value)el.textContent=value;el.classList.toggle('urgent',seconds<=5);});
+  document.querySelectorAll('[data-elapsed]').forEach(el=>{const value=Math.max(0,Math.floor((now-Number(el.dataset.elapsed))/1000))+'s';if(el.textContent!==value)el.textContent=value;});
 }
 setInterval(updateClock,250);
-let renderedContext='',renderedDeadline=null;
+let renderedContext='',renderedDeadline=null,renderedQuizRound='';
 function render(){
   if(verandaPrototype)stopVerandaWalk();
   if(changeDialog?.open&&(!room||room.code!==changeDraft.code||!changeDraft.fromLobby&&room.lobby))changeDialog.close();
@@ -1766,7 +1901,7 @@ function render(){
   const sameContext=context===renderedContext;
   const opened=[...document.querySelectorAll('details[open][id]')].map(el=>el.id);
   const focused=sameContext?document.activeElement?.id:null;
-  const drafts=Object.fromEntries([...document.querySelectorAll('#poker-form input, #bet-amount, #join-code, #chat-input')].map(el=>[el.id,el.value]));
+  const drafts=Object.fromEntries([...document.querySelectorAll('#poker-form input, #bet-amount, #join-code, #chat-input, #quiz-answer')].map(el=>[el.id,el.value]));
   const notice=document.getElementById('site-announcement');
   if(notice)notice.hidden=Boolean(room);
   if(!room) groupsView?renderGroups():verandaPrototype&&!signedPlayer?verandaHome():home();
@@ -1775,7 +1910,8 @@ function render(){
   renderGameLinks();
   if(!sameContext)for(const key of Object.keys(drafts))delete drafts[key];
   if(renderedDeadline!==room?.gameState?.deadline)delete drafts['bet-amount'];
-  renderedContext=context;renderedDeadline=room?.gameState?.deadline;
+  if(renderedQuizRound!==room?.gameState?.roundId)delete drafts['quiz-answer'];
+  renderedContext=context;renderedDeadline=room?.gameState?.deadline;renderedQuizRound=room?.gameState?.roundId;
   for(const key of (sameContext?opened:[])){const el=document.getElementById(key);if(el)el.open=true;}
   for(const [key,value] of Object.entries(drafts)){const el=document.getElementById(key);if(el)el.value=value;}
   if(drafts['bet-amount']!==undefined)syncBet(drafts['bet-amount']);
@@ -1854,7 +1990,7 @@ function update(out,{newSolo=false}={}){
     const oldLobby=room?.roomLobby;
     room=out;queue=null;resume=false;
     sessionStorage.setItem(tableSession,out.code);
-    if(chosenChanged){game=out.game||'';size=out.game?out.size:0;tablePicks=null;multiZhabbu=null;stackedSuits.clear();}
+    if(chosenChanged){game=out.game||'';size=out.game?out.size:0;quizCategoryDraft=out.quizCategory;tablePicks=null;multiZhabbu=null;stackedSuits.clear();}
     if(!first&&out.roomLobby!==oldLobby){tablePicks=null;multiZhabbu=null;}
     if(first)window.scrollTo(0,0);
   }else{
@@ -1864,7 +2000,7 @@ function update(out,{newSolo=false}={}){
     if(verandaPrototype)resetVerandaPanels();
     if(!catalog[game]){game='saat';size=catalog.saat?.sizes[0]||2;}
   }
-  const oldCards=!skipping&&previous&&out.gameState?captureTableMotion():null;
+  const oldCards=!skipping&&previous&&out.gameState&&out.gameState.key!=='fasterFinger'?captureTableMotion():null;
   render();
   if(out.gameState?.key==='mendhi'&&!previous){
     window.scrollTo(0,0);
@@ -1889,7 +2025,7 @@ function update(out,{newSolo=false}={}){
     }
   }
   if(!skipping){
-    animateTable(previous,out,oldCards,freshTable);
+    if(out.gameState?.key!=='fasterFinger')animateTable(previous,out,oldCards,freshTable);
     showZhabbuFinishes(previous,out.gameState);
     if(soundOn)for(const [kind,time] of tableSoundCues(previous,out.gameState,freshTable,out.seat))playSound(kind,time);
     celebrateMatch(previous,out.gameState);
@@ -2139,7 +2275,7 @@ function renderChangeGame(focus='switch-game'){
     '<label class="field">'+ui('Game')+'<select id="switch-game">'+options(games.map(k=>[k,say(catalog[k].name)]),key)+'</select></label>'+
     '<label class="field">'+ui('Seats')+'<select id="switch-size">'+options(catalog[key].sizes.map(n=>[n,n]),size)+'</select></label>'+
     (key==='zhabbu'?zhabbuVariant('switch-variant',multi):'')+
-    (!room.group&&key==='fillFifteen'?fillFifteenField('switch-fill-range',changeDraft.rules.range):'')+
+    (!room.group&&key==='fillFifteen'?fillFifteenField('switch-fill-range',changeDraft.rules.range):!room.group&&key==='fasterFinger'?quizCategoryField('switch-quiz-category',changeDraft.rules.category):'')+
     '</div>'+(room.group&&Object.keys(catalog[key].fields).length?
       '<fieldset class="group-rule-fields"><legend>'+ui('Game rules')+'</legend>'+groupRuleInputs(key,changeDraft.rules)+'</fieldset>':'')+
     lineup+(queued&&!room.group?'<p>'+t('Keep playing and queue the next game, or switch now.')+'</p>':'')+
@@ -2151,7 +2287,7 @@ function renderChangeGame(focus='switch-game'){
 function showChangeGame(){
   if(room.mode==='public'){showSessionRecap(true);return;}
   if(!mayManageRoom()){toast('Only the host can change the game.');return;}
-  const games=Object.keys(catalog).filter(key=>(room.group||key!==room.game)&&catalog[key].available!==false);
+  const games=Object.keys(catalog).filter(key=>(room.group||key!==room.game)&&catalog[key].available!==false&&(room.mode!=='solo'||!catalog[key].humanOnly));
   if(!games.length){toast('No other games are available.');return;}
   const key=room.group&&games.includes(room.game)?room.game:games[0],sizes=catalog[key].sizes;
   const seats=sizes.find(n=>n>=room.size)??sizes.at(-1);
@@ -2174,7 +2310,8 @@ function showChangeGame(){
         renderChangeGame();
       }else if(el.id==='switch-size')draft.size=Number(el.value);
       else if(el.id==='switch-variant')draft.multi=el.value==='multi';
-      else if(el.name?.startsWith('rule-'))draft.rules[el.name.slice(5)]=el.type==='checkbox'?el.checked:el.valueAsNumber;
+      else if(el.id==='switch-quiz-category')draft.rules.category=Number(el.value);
+      else if(el.name?.startsWith('rule-'))draft.rules[el.name.slice(5)]=el.type==='checkbox'?el.checked:el.tagName==='SELECT'?Number(el.value):el.valueAsNumber;
       else if(el.name==='switch-player'){
         draft.players=[...changeDialog.querySelectorAll('input[name="switch-player"]:checked')].map(input=>input.value);
       }
@@ -2215,7 +2352,7 @@ function handleChangeGame(action){
     try{
       const out=await api(action==='queue'?'queueGame':'switchGame',{
         game:draft.key,size:draft.size,players:draft.players,multi:draft.multi,expectedDeal:draft.expectedDeal,
-        ...(room.group?{rules:draft.rules}:draft.key==='fillFifteen'?{range:draft.rules.range}:{})
+        ...(room.group?{rules:draft.rules}:draft.key==='fasterFinger'?{category:draft.rules.category??0}:draft.key==='fillFifteen'?{range:draft.rules.range}:{})
       });
       changeDialog.close();
       update(out);
@@ -2298,6 +2435,7 @@ app.addEventListener('change',event=>{
     tablePicks=picks;
     render();
   }
+  if(el.dataset.quizCategory!==undefined)quizCategoryDraft=Number(el.value);
   if(el.id==='allow-bots') allowBots=el.checked;
   if(el.id==='claim-rank') claimRank=Number(el.value);
   if(el.id==='lobby-game')chooseLobbyGame(el.value);
@@ -2322,6 +2460,11 @@ app.addEventListener('submit',event=>{
     return;
   }
   if(event.target.id==='chat-form'){void sendChat();return;}
+  if(event.target.id==='quiz-answer-form'){
+    const value=document.getElementById('quiz-answer')?.value;
+    if(value?.trim())void operate(async()=>update(await api('move',{move:'answer',value,roundId:room.gameState.roundId,stageId:room.gameState.stageId})));
+    return;
+  }
   operate(async()=>{
     if(event.target.id==='poker-form'){
       const settings=Object.fromEntries([...event.target.querySelectorAll('[data-poker]')].map(input=>[input.dataset.poker,Number(input.value)]));
@@ -2473,6 +2616,13 @@ app.addEventListener('click',event=>{
     render();return;
   }
   operate(async()=>{
+    if(action==='quizMove'){
+      const value=el.dataset.value===undefined?undefined:JSON.parse(el.dataset.value);
+      update(await api('move',{move:el.dataset.quizMove,value,roundId:el.dataset.roundId,stageId:Number(el.dataset.stageId)}));return;
+    }
+    if(action==='createQuiz'){
+      await signGuest();update(await api('create',{game:'fasterFinger',size,...quizSettings('fasterFinger','quiz-category')}));return;
+    }
     if(action==='copy'||action==='copyCode'){
       const url=new URL(verandaPrototype?'/veranda':'/',location.origin);
       url.searchParams.set('room',room.code);
@@ -2499,6 +2649,8 @@ app.addEventListener('click',event=>{
       await signGuest();
       if(action==='invite'){await joinPrivate(invite);return;}
       out=action==='create'?await api('create'):await api(action,{game,size,allowBots,difficulty:preferredBotLevel,multi:multiZhabbu===true,...fillFifteenSettings(game,'fill-range')});
+    }else if(action==='start'&&room.gameState?.key==='fasterFinger'){
+      out=await api('start',{roundId:room.gameState.roundId});
     }else if(action==='addBot'){
       out=await api('addBot',{difficulty:preferredBotLevel});
     }else if(action==='resume'){
@@ -2523,7 +2675,7 @@ app.addEventListener('click',event=>{
       }
     }else if(['settings','queueGame','switchGame'].includes(action)){
       if(action==='switchGame'&&!confirm(say('End this hand? It won’t count toward the match.')))return;
-      out=await api(action,{game,size,players:selectedPlayers(),multi:multiZhabbu??room.multi,...fillFifteenSettings(game,'fill-range')});
+      out=await api(action,{game,size,players:selectedPlayers(),multi:multiZhabbu??room.multi,...fillFifteenSettings(game,'fill-range'),...quizSettings(game,'quiz-category')});
       if(action!=='queueGame')tablePicks=null;
     }else if(action==='pokerAuto'){
       out=await api('pokerAuto',{paused:!room.pokerPaused});
@@ -2547,6 +2699,7 @@ app.addEventListener('click',event=>{
 });
 let checking=false;
 setInterval(async()=>{
+  if(cardPress!==null&&Date.now()-cardPressAt>2000)cardPress=null;
   if(locked||checking||cardPress!==null||(!room&&!queue)||(!id&&!room?.ranked&&!room?.group)) return;
   checking=true;
   const revision=version;
