@@ -2395,3 +2395,93 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 @media(max-width:820px){
  .quiz-scores ol { grid-template-columns:minmax(0,1fr); max-height:190px; }
 }
+
+/* v2.42: make the live quiz table fit the actual viewport rather than its width.
+   Keep a vertical ranked scoreboard; only a long player list scrolls by itself.
+   Very short windows / an onscreen keyboard retain a safety overflow instead
+   of clipping controls or text. */
+.quiz-trivia-options { border:1px solid #a5977a; border-radius:.55rem; padding:.5rem .65rem; }
+.quiz-trivia-options summary { cursor:pointer; font-weight:700; min-height:34px; display:list-item; }
+.quiz-trivia-options[open] .quiz-genres { margin-top:.45rem; }
+.quiz-word-genres { max-height:240px; }
+.table-fullscreen #app:has(> .game-fasterFinger) { scrollbar-gutter:auto; }
+.table-fullscreen #app:has(> .game-fasterFinger) > .room-head { padding-block:max(6px,env(safe-area-inset-top)) 6px; gap:6px; }
+.table-fullscreen #app:has(> .game-fasterFinger) .room-title { font-size:clamp(18px,2vw,25px); }
+.table-fullscreen #app:has(> .game-fasterFinger) .room-head :is(.button,.table-tools>summary) { min-height:36px; padding-block:6px; font-size:.84rem; }
+.table-fullscreen #app > .table-stage.game-fasterFinger { overflow:hidden; }
+.table-fullscreen .game-fasterFinger .quiz-felt {
+  --quiz-gap:clamp(5px, .9dvh, 10px);
+  flex:1 1 0; min-height:0; height:100%; max-width:1400px; width:100%;
+  gap:var(--quiz-gap); padding:var(--quiz-gap) max(var(--quiz-gap),env(safe-area-inset-right)) max(var(--quiz-gap),env(safe-area-inset-bottom)) max(var(--quiz-gap),env(safe-area-inset-left));
+  overflow:auto; overscroll-behavior:contain; align-items:start;
+}
+.table-fullscreen .game-fasterFinger :is(.quiz-main,.quiz-public,.quiz-actions,.quiz-private,.quiz-toolbar,.quiz-clue-deck,.quiz-private-grid) { gap:var(--quiz-gap); }
+.table-fullscreen .game-fasterFinger .quiz-toolbar { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+.table-fullscreen .game-fasterFinger .quiz-meta { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+.table-fullscreen .game-fasterFinger .quiz-meta>div { padding:4px 8px; gap:1px; }
+.table-fullscreen .game-fasterFinger .quiz-meta small { font-size:.68rem; }
+.table-fullscreen .game-fasterFinger .quiz-meta strong { font-size:clamp(.84rem,2dvh,1.12rem); }
+.table-fullscreen .game-fasterFinger .quiz-status { padding:clamp(6px,1.2dvh,12px) 12px; gap:6px!important; }
+.table-fullscreen .game-fasterFinger .quiz-status>div:first-child { gap:2px; }
+.table-fullscreen .game-fasterFinger .quiz-status strong { font-size:clamp(1.02rem,3.3dvh,1.5rem); }
+.table-fullscreen .game-fasterFinger .quiz-status small { font-size:clamp(.72rem,1.65dvh,.86rem); }
+.table-fullscreen .game-fasterFinger .quiz-status small:empty { display:none; }
+.table-fullscreen .game-fasterFinger .quiz-round-label { font-size:.7rem; }
+.table-fullscreen .game-fasterFinger .quiz-timer { min-width:58px; padding:5px 7px; }
+.table-fullscreen .game-fasterFinger .quiz-timer .quiz-clock { font-size:clamp(1.35rem,4dvh,2rem); }
+.table-fullscreen .game-fasterFinger .quiz-opening { padding:clamp(5px,1dvh,10px) 8px; gap:2px; }
+.table-fullscreen .game-fasterFinger .quiz-opening strong { font-size:clamp(1.13rem,3.5dvh,1.65rem); }
+.table-fullscreen .game-fasterFinger .quiz-card-slot { min-height:clamp(102px,21dvh,188px); }
+.table-fullscreen .game-fasterFinger .quiz-card-face { padding:clamp(7px,1.4dvh,13px); gap:4px; }
+.table-fullscreen .game-fasterFinger .quiz-card-label { font-size:.7rem; }
+.table-fullscreen .game-fasterFinger .quiz-card-face p { font-size:clamp(1rem,2.65dvh,1.38rem); line-height:1.3; margin:auto 0; }
+.table-fullscreen .game-fasterFinger .quiz-card-mark { font-size:clamp(1.5rem,4.8dvh,2.4rem); }
+.table-fullscreen .game-fasterFinger .quiz-card-face>span:last-child { font-size:.72rem; }
+.table-fullscreen .game-fasterFinger .quiz-deck-giver { display:none; } /* private cards show all clues and released status */
+.table-fullscreen .game-fasterFinger .quiz-deck-result .quiz-card-slot { min-height:0; }
+.table-fullscreen .game-fasterFinger .quiz-deck-result .quiz-card-face { padding:6px 9px; }
+.table-fullscreen .game-fasterFinger .quiz-deck-result .quiz-card-face p { font-size:clamp(.86rem,2dvh,1.1rem); }
+.table-fullscreen .game-fasterFinger .quiz-deck-result .quiz-card-mark { font-size:1.1rem; }
+.table-fullscreen .game-fasterFinger .quiz-stakes { padding:5px 9px; font-size:.81rem; gap:4px; }
+.table-fullscreen .game-fasterFinger .quiz-buzz.button { min-height:clamp(44px,8.5dvh,65px); font-size:clamp(1.15rem,3.2dvh,1.55rem); }
+.table-fullscreen .game-fasterFinger .quiz-votes .button { min-height:44px; padding-block:5px; }
+.table-fullscreen .game-fasterFinger .quiz-actions small { font-size:.75rem; }
+.table-fullscreen .game-fasterFinger :is(.quiz-private,.quiz-answer,.quiz-settlement,.quiz-result) { padding:clamp(6px,1.2dvh,12px); gap:5px; }
+.table-fullscreen .game-fasterFinger :is(.quiz-private h3,.quiz-answer h3,.quiz-settlement h2) { font-size:clamp(1rem,2.5dvh,1.25rem); }
+.table-fullscreen .game-fasterFinger .quiz-result strong { font-size:clamp(1.3rem,3.4dvh,1.9rem); }
+.table-fullscreen .game-fasterFinger .quiz-private>p,.table-fullscreen .game-fasterFinger .quiz-settlement>p { margin:2px 0; font-size:.88rem; }
+.table-fullscreen .game-fasterFinger .quiz-choice { padding:8px; gap:4px; }
+.table-fullscreen .game-fasterFinger .quiz-choice p { font-size:clamp(.88rem,2.15dvh,1.05rem); line-height:1.3; margin:2px 0; }
+.table-fullscreen .game-fasterFinger .quiz-choice .button { margin-top:3px; min-height:44px; padding-block:5px; }
+.table-fullscreen .game-fasterFinger .quiz-answer { grid-template-columns:minmax(0,1fr) auto; align-items:end; }
+.table-fullscreen .game-fasterFinger .quiz-answer h3,.table-fullscreen .game-fasterFinger .quiz-answer label { grid-column:1/-1; }
+.table-fullscreen .game-fasterFinger .quiz-settlement .button { min-height:40px; margin:4px 5px 0 0; padding-block:5px; }
+.table-fullscreen .game-fasterFinger .quiz-scores { padding:6px; align-self:start; min-height:0; }
+.table-fullscreen .game-fasterFinger .quiz-scores ol { gap:4px; max-height:calc(100dvh - 145px); overflow:auto; }
+.table-fullscreen .game-fasterFinger .quiz-score { padding:4px 6px; gap:2px 5px; }
+.table-fullscreen .game-fasterFinger .quiz-number { font-size:1.15rem; }
+@media (min-width:720px) {
+ .table-fullscreen .game-fasterFinger .quiz-felt { grid-template-columns:minmax(0,1fr) minmax(155px,clamp(180px,23vw,270px)); }
+ .table-fullscreen .game-fasterFinger .quiz-scores { order:0; }
+ .table-fullscreen .game-fasterFinger .quiz-private-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width:719px) {
+ .table-fullscreen .game-fasterFinger .quiz-felt { grid-template-columns:minmax(0,1fr); }
+ .table-fullscreen .game-fasterFinger .quiz-scores { order:-1; }
+ .table-fullscreen .game-fasterFinger .quiz-scores ol { max-height:clamp(84px,18dvh,150px); }
+ .table-fullscreen .game-fasterFinger .quiz-toolbar { grid-template-columns:minmax(0,1fr) auto; }
+ .table-fullscreen .game-fasterFinger .quiz-rules-link .button { padding:5px 7px; min-height:36px; font-size:.72rem; }
+ .table-fullscreen .game-fasterFinger .quiz-clue-deck { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .table-fullscreen .game-fasterFinger .quiz-card-slot:not(.quiz-card-open) .quiz-card-face { flex-direction:column; text-align:center; }
+ .table-fullscreen .game-fasterFinger .quiz-card-slot:not(.quiz-card-open),.table-fullscreen .game-fasterFinger .quiz-card-open { min-height:clamp(100px,18dvh,150px); }
+ .table-fullscreen .game-fasterFinger .quiz-choice { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 6px; }
+ .table-fullscreen .game-fasterFinger .quiz-choice small { grid-column:1/-1; }
+ .table-fullscreen .game-fasterFinger .quiz-choice .button { width:auto; margin:0; font-size:.76rem; }
+}
+@media (max-height:640px) and (min-width:720px) {
+ .table-fullscreen .game-fasterFinger .quiz-card-slot { min-height:clamp(90px,18dvh,120px); }
+ .table-fullscreen .game-fasterFinger .quiz-status strong { font-size:1.1rem; }
+ .table-fullscreen .game-fasterFinger .quiz-status small { font-size:.73rem; }
+ .table-fullscreen .game-fasterFinger .quiz-card-face p { font-size:1rem; }
+ .table-fullscreen .game-fasterFinger .quiz-choice p { font-size:.9rem; }
+}

@@ -132,10 +132,13 @@ test('Shared client renders every game and result without dropping controls',()=
   }
   if(key==='fasterFinger'){
     const setup=vm.runInContext("quizSetupFields('quiz-test',{},true)",ctx);
-    assert.equal([...setup.matchAll(/data-quiz-genre value=/g)].length,17);
-    assert.match(setup,/General · all genres/);assert.match(setup,/Overall difficulty/);assert.match(setup,/17 of 17 genres selected/);
+    assert.equal([...setup.matchAll(/data-quiz-genre data-quiz-(?:word|trivia) value=/g)].length,26);
+    assert.equal([...setup.matchAll(/data-quiz-word value="\d+" checked/g)].length,10);
+    assert.equal([...setup.matchAll(/data-quiz-trivia value="\d+" checked/g)].length,0);
+    assert.match(setup,/General · all everyday themes/);assert.match(setup,/Clue difficulty/);assert.match(setup,/10 themes selected/);assert.match(setup,/Specialist trivia \(optional\)/);
+    assert.match(setup,/Never included in General/);
     assert.match(setup,/Business &amp; Economics|Business & Economics/);
-    assert.match(app.innerHTML,/Your private answer/);
+    assert.match(app.innerHTML,/Your private answer/);assert.match(app.innerHTML,/quiz-deck-giver/);
     assert.match(app.innerHTML,/data-quiz-move="release"/);
     assert.match(app.innerHTML,/class="quiz-scores"/);
     assert.match(app.innerHTML,/quiz-card-slot/);

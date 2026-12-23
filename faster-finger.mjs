@@ -1,6 +1,6 @@
 // Faster Finger First — authoritative, serializable human and bot question rounds.
 import {randomUUID,randomInt} from 'node:crypto';
-import {questionBank,categories,legacyQuestionCount} from './faster-finger-questions.mjs';
+import {questionBank,categories,legacyQuestionCount,isPlayableQuestion,answerKeys,playableQuestionBank} from './faster-finger-questions.mjs';
 import {normalizeQuizSettings,includesGenre,fffQuestionDifficulty,fffAcceptedAnswer,fffRotationEnded,FFF_LEVELS} from './faster-finger-settings.mjs';
 export {categories};
 export const FFF_GOAL=20, FFF_SECONDS=10;
@@ -9,25 +9,34 @@ const validAnswer=value=>typeof value==='string'&&value.trim()&&value.length<=16
 function shuffle(values){
  const copy=[...values];for(let i=copy.length-1;i>0;i--){const j=randomInt(i+1);[copy[i],copy[j]]=[copy[j],copy[i]];}return copy;
 }
-const difficultyRevision=2;
+const difficultyRevision=3;
 const buckets=Array.from({length:3},()=>categories.map(()=>[]));
-questionBank.forEach((q,i)=>buckets[fffQuestionDifficulty(q)][q.category].push(i));
+questionBank.forEach((q,i)=>{if(isPlayableQuestion(q))buckets[fffQuestionDifficulty(q)][q.category].push(i);});
 function pool(config,used=[]){
- const seen=new Set(used),{genreMask,questionDifficulty}=config;
+ const seen=new Set(used.flatMap(i=>questionBank[i]?answerKeys(questionBank[i]):[])),{genreMask,questionDifficulty}=config;
  const levels=[questionDifficulty];
  const deck=[];
  // Use only the requested difficulty; balance the selected genres.
  for(const level of levels){
-  let groups=buckets[level].flatMap((indices,c)=>c&&includesGenre(genreMask,c)?[shuffle(indices.filter(i=>!seen.has(i)))]:[]).filter(g=>g.length);
-  while(groups.length){for(const group of shuffle(groups))deck.push(group.pop());groups=groups.filter(group=>group.length);}
+  let groups=buckets[level].flatMap((indices,c)=>c&&includesGenre(genreMask,c)?[shuffle(indices.filter(i=>!answerKeys(questionBank[i]).some(k=>seen.has(k))))]:[]).filter(g=>g.length);
+  while(groups.length){
+   for(const group of shuffle(groups)){
+    let i;while(group.length){const candidate=group.pop();if(!answerKeys(questionBank[candidate]).some(k=>seen.has(k))){i=candidate;break;}}
+    if(i!==undefined){deck.push(i);for(const k of answerKeys(questionBank[i]))seen.add(k);}
+   }
+   groups=groups.filter(group=>group.length);
+  }
  }
  return deck.reverse();
 }
 function previousUsed(previous){
  if(Array.isArray(previous.usedQuestions))return [...previous.usedQuestions];
  // Existing v2.39.1 matches have an unused deck rather than a used ledger.
- const config=normalizeQuizSettings(previous.config),remaining=new Set(previous.deck??[]);
- return questionBank.slice(0,previous.bankSize??legacyQuestionCount).flatMap((q,i)=>includesGenre(config.genreMask,q.category)&&!remaining.has(i)?[i]:[]);
+ const config=previous.config??{},remaining=new Set(previous.deck??[]);
+ // Pre-ledger decks came from the old factual General pool; infer only from the
+ // actual historical selection, not the migrated everyday-word mask.
+ const oldMask=config.genreMask??(config.category>0?1<<(config.category-1):31);
+ return questionBank.slice(0,previous.bankSize??legacyQuestionCount).flatMap((q,i)=>includesGenre(oldMask,q.category)&&!remaining.has(i)?[i]:[]);
 }
 export function newFasterFinger(n,rawConfig={},previous){
  if(!fffSizes.includes(n))throw Error('Choose 2–25 players.');
@@ -62,8 +71,9 @@ function settle(g,why,seat=null,guess=null){
  g.matchWinners=g.points.flatMap((p,i)=>p>=normalizeQuizSettings(g.config).goal?[i]:[]);
  // A depleted selected genre pool pauses for the host rather than repeating.
  g.poolExhausted=g.deck.length===0&&!g.matchWinners.length;
- if(g.poolExhausted&&g.bankSize!==questionBank.length)g.poolExhausted=pool(normalizeQuizSettings(g.config),previousUsed(g)).length===0;
- g.exhausted=(g.usedQuestions??previousUsed(g)).length>=questionBank.length&&!g.matchWinners.length;
+ if(!g.matchWinners.length&&(g.bankSize!==questionBank.length||g.difficultyRevision!==difficultyRevision))g.poolExhausted=pool(normalizeQuizSettings(g.config),previousUsed(g)).length===0;
+ const usedKeys=g.poolExhausted?new Set(previousUsed(g).flatMap(i=>questionBank[i]?answerKeys(questionBank[i]):[])):null;
+ g.exhausted=Boolean(usedKeys&&playableQuestionBank.every(q=>answerKeys(q).some(k=>usedKeys.has(k)))&&!g.matchWinners.length);
  g.outcome={why,seat,delta,answer:questionBank[g.question].answer,guess};
  g.notice=why==='correct'?'Correct answer':why==='incorrect'?'Incorrect answer':why==='timeout'?'Answer timed out':'Question passed';
  g.history.push({delta,winners:[...g.handWinners],notice:g.notice});

@@ -1,8 +1,10 @@
-// Server-only question bank. General mixes all playable genres.
+// Server-only question bank. General draws only authored everyday-word riddles.
 // 337 individually written riddle sets; 663 original whole-word riddles with constructed wordplay clues.
 import {genres,materializeExpansion} from './quiz-data/expansion.mjs';
 import {selection} from './quiz-data/selection.mjs';
-export const categories=genres;
+import {makeAhaBank,wordThemes,wordCategories,answerKeys} from './quiz-data/aha.mjs';
+export const categories=[...genres,...wordThemes];
+export {wordCategories,answerKeys};
 const legacyQuestionBank=[
 {"id":"fff-0001","category":1,"answer":"Footnote","opening":"Starts with “FO”","hints":["A raised number sends you downstairs to find me.","I live beneath an argument but may keep it standing.","Writers send useful digressions to my cramped address."],"kind":"original-riddle"},
 {"id":"fff-0002","category":1,"answer":"Autograph","opening":"Ends with “PH”","hints":["My worth depends more on the hand than the ink.","A celebrity may give me away without surrendering their name.","A few strokes only matter if the right stranger makes them."],"kind":"original-riddle"},
@@ -1007,4 +1009,14 @@ const legacyQuestionBank=[
 ];
 
 export const legacyQuestionCount=legacyQuestionBank.length;
-export const questionBank=[...legacyQuestionBank,...materializeExpansion(selection,legacyQuestionCount)];
+const archive=[...legacyQuestionBank,...materializeExpansion(selection,legacyQuestionCount)];
+export const archivedQuestionCount=archive.length;
+const ahaBank=makeAhaBank(archivedQuestionCount);
+export const questionBank=[...archive,...ahaBank];
+// Retire the old wordplay/anagram pool from new games. All other old genres
+// remain explicitly selectable trivia, except when an everyday replacement
+// already owns the exact same answer or an approved alias.
+const defaultAnswers=new Set(ahaBank.flatMap(answerKeys));
+export const isPlayableQuestion=q=>q.kind==='aha-riddle'||(q.category!==1&&!answerKeys(q).some(k=>defaultAnswers.has(k)));
+export const playableQuestionBank=questionBank.filter(isPlayableQuestion);
+

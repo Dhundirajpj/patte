@@ -1,19 +1,24 @@
 // Quiz settings, answer equivalence and preliminary question difficulty bands.
-import {categories} from './faster-finger-questions.mjs';
+import {categories,wordCategories} from './faster-finger-questions.mjs';
 import {combinedTier} from './quiz-data/expansion.mjs';
 export const FFF_GENRE_MASK=(1<<(categories.length-1))-1;
+export const FFF_DEFAULT_GENRE_MASK=wordCategories.reduce((mask,c)=>mask|(1<<(c-1)),0);
+export const FFF_GENRE_SCHEMA=3;
 export const FFF_LEVELS=['Easy','Medium','Hard'];
 export const FFF_BOT_LEVELS=['easy','medium','pro'];
-export const FFF_DEFAULTS={genreMask:FFF_GENRE_MASK,genreSchema:2,questionDifficulty:1,botSkill:1,goal:20};
+export const FFF_DEFAULTS={genreMask:FFF_DEFAULT_GENRE_MASK,genreSchema:FFF_GENRE_SCHEMA,questionDifficulty:1,botSkill:1,goal:20};
 const integer=(value,min,max,fallback)=>Number.isInteger(value)&&value>=min&&value<=max?value:fallback;
-export function genreMaskForCategory(category){return Number.isInteger(category)&&category>0&&category<categories.length?1<<(category-1):FFF_GENRE_MASK;}
+export function genreMaskForCategory(category){return Number.isInteger(category)&&category>0&&category<categories.length?1<<(category-1):FFF_DEFAULT_GENRE_MASK;}
 export function categoryForMask(mask){return mask>0&&(mask&(mask-1))===0?Math.log2(mask)+1:0;}
 export function normalizeQuizSettings(config={}){
  const legacy=genreMaskForCategory(config.category);
- const mask=config.genreMask===31&&config.genreSchema!==2&&!config.category?FFF_GENRE_MASK:integer(config.genreMask,1,FFF_GENRE_MASK,legacy);
+ // v2.41 General selected all 17 genres. Older General used mask 31.
+ // Both migrate to familiar-word General; explicitly selected trivia is retained.
+ const wasGeneral=!(config.category>0)&&((config.genreMask===131071&&config.genreSchema!==FFF_GENRE_SCHEMA)||(config.genreMask===31&&!config.genreSchema));
+ const mask=wasGeneral?FFF_DEFAULT_GENRE_MASK:integer(config.genreMask,1,FFF_GENRE_MASK,legacy);
  // Compatibility with older engine calls that spread defaults then set a category.
- const genreMask=mask===FFF_GENRE_MASK&&legacy!==FFF_GENRE_MASK?legacy:mask;
- return {...config,genreMask,genreSchema:2,category:categoryForMask(genreMask),questionDifficulty:integer(config.questionDifficulty,0,2,1),
+ const genreMask=mask===FFF_DEFAULT_GENRE_MASK&&legacy!==FFF_DEFAULT_GENRE_MASK?legacy:mask;
+ return {...config,genreMask,genreSchema:FFF_GENRE_SCHEMA,category:categoryForMask(genreMask),questionDifficulty:integer(config.questionDifficulty,0,2,1),
    botSkill:integer(config.botSkill,0,2,1),goal:integer(config.goal,10,50,20)};
 }
 export const includesGenre=(mask,category)=>Boolean(mask&(1<<(category-1)));
@@ -101,5 +106,8 @@ export function fffClueDifficulty(question){
  return indirect>=2?2:1;
 }
 export function fffQuestionDifficulty(question){
+ // Ordinary vocabulary stays ordinary. For the authored default pool, only
+ // the clue's editorial solving challenge sets its difficulty.
+ if(question?.kind==='aha-riddle')return fffClueDifficulty(question);
  return combinedTier(fffWordDifficulty(question),fffClueDifficulty(question));
 }
