@@ -26,7 +26,7 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   const post=(body,path='/api',cookie)=>request(path,body,'POST',cookie);
   const catalog=(await post({action:'get'},'/api/catalog')).data;assert.equal(catalog.fasterFinger.rankedAvailable,false);
   assert.equal((await request('/faster-finger-questions.mjs',{},'GET')).status,404);
-  assert.equal((await request('/api/version',{},'GET')).data.version,'2.40.0');
+  assert.equal((await request('/api/version',{},'GET')).data.version,'2.40.1');
   assert.equal((await request('/faster-finger-bots.mjs',{},'GET')).status,404);
   const ids=[];for(const name of ['Host','Asha','Meera','Tara','Viewer'])ids.push((await post({action:'guest',name})).data.id);
   const call=(action,fields={},seat=0)=>post({action,id:ids[seat],...fields});
@@ -74,7 +74,7 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
     for(const seat of [0,1,2,3].filter(s=>s!==i)){const res=await action(seat,'votePass',undefined,g);assert.equal(res.status,200);g=res.data.gameState;}
     assert.equal(g.phase,'result');
   }
-  assert.equal(g.rotationEnded,true);assert.deepEqual(g.points,[0,2,0,0]);assert.equal(g.passesLeft,2);
+  assert.equal(g.rotationEnded,true);assert.deepEqual(g.points,[0,2,0,0]);assert.equal(g.passesLeft,undefined);assert.equal(g.passLimit,undefined);
   now+=10000;for(let i=0;i<4;i++)await get(i);sweep();assert.equal((await get(0)).round,4);
   assert.equal((await call('quizSettings',{code,roundId:g.roundId,settings:{goal:10}})).status,400);
   assert.equal((await call('quizSettings',{code,roundId:'stale',settings:{botSkill:0}})).status,409);
@@ -82,6 +82,17 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   assert.equal(saved.status,200,JSON.stringify(saved.data));assert.equal(saved.data.quizSettings.genreMask,18);
   const changed=await call('start',{code,roundId:g.roundId});assert.equal(changed.status,200,JSON.stringify(changed.data));g=changed.data.gameState;
   assert.ok(['General knowledge','Trivia'].includes(g.category));assert.equal(g.questionBand,'Easy');assert.equal(g.goal,35);assert.equal(g.botSkill,2);assert.equal(g.giver,0);assert.deepEqual(g.points,[0,2,0,0]);
+
+  // Three passes above plus eight here exceed the old shared budget.
+  for(let i=0;i<8;i++){
+    g=(await action(g.giver,'release',0,g)).data.gameState;
+    for(const seat of [0,1,2,3].filter(s=>s!==g.giver)){
+      const v=await get(seat);assert.equal(v.options.votePass,true);assert.equal(v.passesLeft,undefined);
+      const res=await action(seat,'votePass',undefined,g);assert.equal(res.status,200);g=res.data.gameState;
+    }
+    assert.equal(g.outcome.why,'passed');assert.deepEqual(g.points,[0,2,0,0]);
+    now+=2000;const next=await call('start',{code,roundId:g.roundId});assert.equal(next.status,200);g=next.data.gameState;
+  }
 
   let botState=solo.data.gameState;const botCode=solo.data.code;
   const botGet=async()=>(await call('get',{code:botCode},4)).data.gameState;

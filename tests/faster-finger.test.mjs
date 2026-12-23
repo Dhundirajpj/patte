@@ -27,7 +27,7 @@ test('1000 unique answers with matching opening strings, distinct hints, and fiv
 test('private answer never in contestant or spectator view, 2–25 seats',()=>{
  assert.equal(catalog.fasterFinger.privateOnly,true);assert.equal(catalog.fasterFinger.quizBotLevels,true);
  for(let n=2;n<=25;n++){
-  const g=make(n);assert.equal(g.passesLeft,n+1);assert.equal(g.giver,0);
+  const g=make(n);assert.equal(g.passesLeft,undefined);assert.equal(g.passLimit,undefined);assert.equal(g.giver,0);
   assert.equal(gameView(g,0).privateAnswer,answer(g));assert.equal(gameView(g,0).choices.length,3);
   for(const v of [gameView(g,1),spectatorView(g)]){
    for(const key of ['privateAnswer','choices','deck','question','outcome'])assert.equal(v[key],undefined);
@@ -69,11 +69,25 @@ test('unanimous second hint, vote changes and exact one/two-hint stakes',()=>{
   buzz(g,1);submit(g,correct?answer(g):'not the answer');assert.deepEqual(g.points,correct?[0,1,0,0]:[2,-1,0,0]);
  }
 });
-test('a buzz beats pending votes, pass is unanimous and shared n+1 per match',()=>{
- let g=make(4);reveal(g);move(g,1,'votePass');move(g,2,'voteHint');buzz(g,3);submit(g,answer(g));assert.equal(g.passesLeft,5);
- g=next(g);const scores=[...g.points];
- for(let i=0;i<5;i++){reveal(g);vote(g,'votePass');assert.equal(g.outcome.why,'passed');assert.deepEqual(g.points,scores);assert.equal(g.passesLeft,4-i);g=next(g);}
- reveal(g);assert.equal(gameView(g,contestants(g)[0]).options.votePass,false);assert.throws(()=>move(g,contestants(g)[0],'votePass'));
+test('passes remain unanimous and unlimited, including saved games with an exhausted old budget',()=>{
+ let g=make(4);reveal(g);move(g,1,'votePass');move(g,2,'voteHint');buzz(g,3);submit(g,answer(g));
+ g=next(g);const scores=[...g.points],seen=new Set();
+ // More than twice the previous five-pass limit, including after a second hint.
+ for(let i=0;i<12;i++){
+  assert.ok(!seen.has(g.question));seen.add(g.question);
+  if(i===0){g.passesLeft=0;g.passLimit=5;} // legacy persisted room
+  reveal(g);const voters=contestants(g);
+  if(i===1){vote(g,'voteHint');move(g,g.giver,'release',2,300);}
+  assert.equal(gameView(g,voters[0]).options.votePass,true);
+  assert.equal(gameView(g,voters[0]).passesLeft,undefined);
+  assert.equal(spectatorView(g).passLimit,undefined);
+  move(g,voters[0],'votePass');assert.equal(g.phase,'buzz');move(g,voters[0],'clearVote');
+  voters.slice(1).forEach(seat=>move(g,seat,'votePass'));assert.equal(g.phase,'buzz');
+  move(g,voters[0],'votePass');
+  assert.equal(g.outcome.why,'passed');assert.deepEqual(g.outcome.delta,[0,0,0,0]);assert.deepEqual(g.points,scores);
+  g=next(g);assert.equal(g.passesLeft,undefined);assert.equal(g.passLimit,undefined);
+ }
+ reveal(g);assert.equal(gameView(g,contestants(g)[0]).options.votePass,true);
 });
 test('rotation, category filtering, distinct questions, 20-point winner and new match reset',()=>{
  let g=make(2,4);const seen=new Set();assert.equal(g.points[0],0);
@@ -85,7 +99,7 @@ test('rotation, category filtering, distinct questions, 20-point winner and new 
  }
  g.points[contestants(g)[0]]=19;reveal(g);buzz(g);submit(g,answer(g));
  assert.ok(g.matchWinners.includes(g.buzzSeat));assert.ok(g.points[g.buzzSeat]>=20);
- const reset=next(g);assert.deepEqual(reset.points,[0,0]);assert.equal(reset.passesLeft,3);assert.equal(reset.round,1);
+ const reset=next(g);assert.deepEqual(reset.points,[0,0]);assert.equal(reset.passesLeft,undefined);assert.equal(reset.round,1);
 });
 test('General starts with one question from each of the five categories',()=>{
  let g=make(2);const cats=new Set();
@@ -109,9 +123,9 @@ test('selected genres, separate difficulty bands, persistent scores and nonrepea
   assert.equal(fffRotationEnded(g),i===3);
   if(i!==3)g=newGame('fasterFinger',4,config,g);
  }
- const points=[...g.points],passes=g.passesLeft;
+ const points=[...g.points];
  const n=newGame('fasterFinger',4,{genreMask:1|16,questionDifficulty:0,botSkill:2,goal:10},g);
- assert.deepEqual(n.points,points);assert.equal(n.passesLeft,passes);assert.equal(n.round,5);assert.equal(n.giver,0);
+ assert.deepEqual(n.points,points);assert.equal(n.passesLeft,undefined);assert.equal(n.round,5);assert.equal(n.giver,0);
  assert.equal(n.config.goal,50);assert.equal(n.config.botSkill,2);assert.equal(n.config.questionDifficulty,0);
  assert.ok([1,5].includes(questionBank[n.question].category));assert.equal(fffQuestionDifficulty(questionBank[n.question]),0);
  assert.ok(!used.includes(n.question));assert.equal(n.usedQuestions.length,5);assert.equal(gameView(n,0).goal,50);

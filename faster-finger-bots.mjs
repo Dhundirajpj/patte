@@ -61,7 +61,7 @@ export function fffBotTurn(g,botSeats,now=Date.now()){
     if(willing){actions.push(result(seat,['buzz'],buzzAt));continue;}
     const choice=o.voteHint?'hint':o.votePass?'pass':null;
     if(choice&&g.votes[seat]!==choice)actions.push(result(seat,[choice==='hint'?'voteHint':'votePass'],at+12500+Math.floor(sample(g,seat,'vote')*4000)));
-    // When no unanimous vote happens (or passes are exhausted), an uncertain bot
+    // When no unanimous vote happens, an uncertain bot
     // eventually attempts an answer instead of leaving the game permanently stuck.
     actions.push(result(seat,['buzz'],at+20500+Math.floor(sample(g,seat,'fallback')*7500)));
   }

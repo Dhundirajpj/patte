@@ -39,13 +39,13 @@ export function newFasterFinger(n,rawConfig={},previous){
  const question=deck.pop(),giver=continuing?(previous.giver+1)%n:0;
  return {key:'fasterFinger',n,config,deck,question,usedQuestions:[...used,question],giver,turn:giver,
  phase:'hint',phaseAt:Date.now(),stageId:0,roundId:randomUUID(),round:continuing?previous.round+1:1,points:continuing?[...previous.points]:Array(n).fill(0),
- passesLeft:continuing?previous.passesLeft:n+1,passLimit:n+1,released:[],votes:Array(n).fill(null),
+ released:[],votes:Array(n).fill(null),
  buzzSeat:null,deadline:null,clueAt:null,history:continuing?[...previous.history]:[],matchWinners:[],handWinners:[],notice:'',outcome:null};
 }
 export function fffOptions(g,seat){
  if(!g||!Number.isInteger(seat)||seat<0||seat>=g.n||g.phase==='result')return {};
  if((g.phase==='hint'||g.phase==='extra')&&seat===g.giver)return {release:[0,1,2].filter(i=>!g.released.includes(i))};
- if(g.phase==='buzz'&&seat!==g.giver)return {buzz:true,voteHint:g.released.length===1,votePass:g.passesLeft>0,clearVote:g.votes[seat]!==null};
+ if(g.phase==='buzz'&&seat!==g.giver)return {buzz:true,voteHint:g.released.length===1,votePass:true,clearVote:g.votes[seat]!==null};
  if(g.phase==='answer'&&seat===g.buzzSeat)return {answer:true};
  return {};
 }
@@ -54,7 +54,6 @@ function settle(g,why,seat=null,guess=null){
  const delta=Array(g.n).fill(0),count=g.released.length;
  if(why==='correct')delta[seat]=count===1?2:1;
  if(why==='incorrect'||why==='timeout'){delta[seat]=-1;delta[g.giver]=count===1?1:2;}
- if(why==='passed')g.passesLeft--;
  g.points=g.points.map((p,i)=>p+delta[i]);
  g.handWinners=delta.flatMap((p,i)=>p>0?[i]:[]);
  g.matchWinners=g.points.flatMap((p,i)=>p>=normalizeQuizSettings(g.config).goal?[i]:[]);
@@ -95,7 +94,7 @@ export function fffView(g,seat){
  const view={key:g.key,phase:g.phase,turn:g.turn,giver:g.giver,stageId:g.stageId,roundId:g.roundId,round:g.round,n:g.n,
   rotation:Math.floor((g.round-1)/g.n)+1,rotationQuestion:(g.round-1)%g.n+1,rotationEnded:fffRotationEnded(g),
   points:[...g.points],matchWinners:[...g.matchWinners],handWinners:[...g.handWinners],history:g.history,notice:g.notice,
-  help:g.config.help,passLimit:g.passLimit,passesLeft:g.passesLeft,opening:q.opening,category:categories[q.category],questionBand:FFF_LEVELS[fffQuestionDifficulty(q)],
+  help:g.config.help,opening:q.opening,category:categories[q.category],questionBand:FFF_LEVELS[fffQuestionDifficulty(q)],
   selectedCategory:config.category,genreMask:config.genreMask,goal:config.goal,questionDifficulty:config.questionDifficulty,botSkill:config.botSkill,
   clues:g.released.map(i=>q.hints[i]),clueAt:g.clueAt,votes:{hint:g.votes.filter(v=>v==='hint').length,pass:g.votes.filter(v=>v==='pass').length,total:g.n-1},
   myVote:g.votes[seat]??null,seatVotes:[...g.votes],buzzSeat:g.buzzSeat,deadline:g.deadline,options:fffOptions(g,seat),

@@ -139,12 +139,16 @@ test('Shared client renders every game and result without dropping controls',()=
     assert.match(app.innerHTML,/data-quiz-card=/);
     assert.match(app.innerHTML,/data-action="quizRules"/);
     assert.match(app.innerHTML,/Unanimous pass/);
+    assert.match(app.innerHTML,/Unanimous passes are unlimited/);
+    assert.doesNotMatch(app.innerHTML,/Passes left|All shared passes have been used/);
     assert.doesNotMatch(publicBoard,/Your private answer|Private hint/);
     move(g,g.giver,'release',0);
     ctx.snapshot.gameState=gameView(g,1);ctx.snapshot.seat=1;
     vm.runInContext('room=snapshot; render()',ctx);
     assert.match(app.innerHTML,/data-quiz-move="buzz"/);
     assert.match(app.innerHTML,/Another hint/);
+    assert.match(app.innerHTML,/data-quiz-move="votePass"/);
+    assert.doesNotMatch(app.innerHTML,/Passes left|All shared passes have been used/);
     assert.match(app.innerHTML,/quiz-card-open/);
     assert.doesNotMatch(app.innerHTML,/Your private answer/);
     move(g,1,'buzz');
@@ -154,6 +158,24 @@ test('Shared client renders every game and result without dropping controls',()=
     move(g,1,'answer','wrong');
     assert.equal(g.phase,'result');render();
     assert.match(app.innerHTML,/Correct answer/);
+    // Wrong guess: the hint-giver leads, the negative scorer drops to the bottom.
+    const ranked=[...app.innerHTML.matchAll(/data-quiz-seat="(\d+)" data-quiz-rank="(\d+)"/g)].map(m=>m.slice(1).map(Number));
+    assert.equal(ranked[0][0],0);assert.equal(ranked.at(-1)[0],1);
+    assert.equal(ranked[1][1],2);assert.equal(ranked[n-2][1],2);assert.equal(ranked.at(-1)[1],n);
+    const arbitrary=vm.runInContext('JSON.stringify(quizRanks([4,8,-1,8,0]))',ctx);
+    assert.deepEqual(JSON.parse(arbitrary).map(x=>[x.seat,x.rank]),[[1,1],[3,1],[0,3],[4,4],[2,5]]);
+    // Test real reorder logic with measured positions, preserving list scroll and
+    // respecting the existing reduced-motion preference.
+    const moves=[];
+    const row=(seat,top)=>({dataset:{quizSeat:String(seat)},getBoundingClientRect:()=>({top}),animate:frames=>moves.push([seat,frames[0].transform])});
+    const oldList={children:[row(0,0),row(1,60)],scrollTop:15,scrollLeft:0};
+    const newList={children:[row(1,0),row(0,60)],scrollTop:0,scrollLeft:0};
+    ctx.oldRanking={isEqualNode:()=>false,querySelector:()=>oldList,replaceWith(){}};
+    ctx.newRanking={querySelector:()=>newList};
+    vm.runInContext('patchQuizLeaderboard(oldRanking,newRanking)',ctx);
+    assert.deepEqual(moves,[[1,'translateY(60px)'],[0,'translateY(-60px)']]);assert.equal(newList.scrollTop,15);
+    moves.length=0;vm.runInContext("localStorage.patteMotion='off'; patchQuizLeaderboard(oldRanking,newRanking); delete localStorage.patteMotion",ctx);
+    assert.deepEqual(moves,[]);
     continue;
   }
   assert.match(app.innerHTML, ['sixSafe','fillFifteen'].includes(key)?/data-number-card=/:/class="playing-card mk-card/, key);

@@ -2383,3 +2383,14 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 @media(max-width:820px){
  .quiz-scores ol { grid-auto-flow:row; grid-auto-columns:auto; grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); max-height:185px; overflow:auto; }
 }
+
+/* Live quiz rankings: top-to-bottom, including compact touch/tablet layouts. */
+.quiz-meta { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.quiz-score { grid-template-columns:1.9rem minmax(0,1fr) auto; gap:.35rem .55rem; }
+.quiz-rank { display:grid; place-items:center; align-self:center; min-height:1.75rem; border-radius:.4rem; background:#345657; color:#e3f0e6; font-size:.83rem; font-weight:750; font-variant-numeric:tabular-nums; }
+.quiz-score[data-quiz-rank="1"] .quiz-rank { background:#ead09a; color:#233b37; }
+.quiz-score .quiz-progress { grid-column:2/-1; }
+.quiz-scores ol { grid-template-columns:minmax(0,1fr); }
+@media(max-width:820px){
+ .quiz-scores ol { grid-template-columns:minmax(0,1fr); max-height:190px; }
+}
