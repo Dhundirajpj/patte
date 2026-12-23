@@ -72,9 +72,9 @@ function groupSetupFields(key,setup={}){
   return '<label class="field">'+ui('Seats')+'<select name="size">'+definition.sizes.map(count=>
     '<option'+(count===setup.size?' selected':'')+'>'+count+'</option>').join('')+'</select></label>'+
     (key==='zhabbu'?zhabbuVariant('group-variant',setup.multi).replace('<select','<select name="variant"'):'')+
-    '<label class="field">'+ui('Bot level')+'<select name="difficulty">'+Object.entries(botLevels).map(([value,label])=>
+    (definition.humanOnly?'':'<label class="field">'+ui('Bot level')+'<select name="difficulty">'+Object.entries(botLevels).map(([value,label])=>
       '<option value="'+value+'"'+((setup.difficulty??'medium')===value?' selected':'')+'>'+t(label)+'</option>').join('')+'</select></label>'+
-    '<label class="inline-check"><input type="checkbox" name="autoFill"'+(setup.autoFill!==false?' checked':'')+'> '+ui('Fill empty seats with bots')+'</label>'+
+    '<label class="inline-check"><input type="checkbox" name="autoFill"'+(setup.autoFill!==false?' checked':'')+'> '+ui('Fill empty seats with bots')+'</label>')+
     (Object.keys(definition.fields).length?'<fieldset class="group-rule-fields"><legend>'+ui('Game rules')+'</legend>'+
       groupRuleInputs(key,rules)+'</fieldset>':'');
 }
@@ -82,13 +82,14 @@ function groupRuleInputs(key,rules){
   return Object.entries(catalog[key].fields).map(([field,definition])=>
     '<label class="field">'+ui(definition.label)+(typeof definition.value==='boolean'?
       '<input name="rule-'+field+'" type="checkbox"'+(rules[field]?' checked':'')+'>':
+      definition.choices?'<select name="rule-'+field+'">'+definition.choices.map((label,i)=>'<option value="'+i+'"'+(i===Number(rules[field]??definition.value)?' selected':'')+'>'+h(label)+'</option>').join('')+'</select>':
       '<input name="rule-'+field+'" type="number" min="'+definition.min+'" max="'+definition.max+'" step="1" value="'+
         h(rules[field]??definition.value)+'" required>')+'</label>').join('');
 }
 function ruleValues(form,key){
   return Object.fromEntries(Object.entries(catalog[key].fields).map(([field,definition])=>{
     const input=form.elements['rule-'+field];
-    return [field,typeof definition.value==='boolean'?input.checked:input.valueAsNumber];
+    return [field,typeof definition.value==='boolean'?input.checked:definition.choices?Number(input.value):input.valueAsNumber];
   }));
 }
 function groupStartForm(){
@@ -472,7 +473,7 @@ async function handleGroupForm(form){
   if(action==='start'){
     const key=fields.get('game');
     body.setup={game:key,size:Number(fields.get('size')),multi:fields.get('variant')==='multi',
-      difficulty:fields.get('difficulty'),autoFill:fields.has('autoFill'),rules:ruleValues(form,key)};
+      difficulty:fields.get('difficulty')??'medium',autoFill:fields.has('autoFill'),rules:ruleValues(form,key)};
   }
   const out=await groupRequest(action,body);
   updateGroup(out);

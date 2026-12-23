@@ -269,12 +269,18 @@ const access=game=>{
   const row=controls.current.availability[game];
   return {enabled:row?.enabled??true,public:row?.public??true,ranked:row?.ranked??row?.public??true};
 };
+function quizCategory(value){
+  const {min,max}=catalog.fasterFinger.fields.category;
+  if(!Number.isInteger(value)||value<min||value>max)fail('Choose a question category.');
+  return value;
+}
 function fillFifteenRange(value=rulesFor('fillFifteen').range){
   const {min,max,label}=catalog.fillFifteen.fields.range;
   if(!Number.isInteger(value)||value<min||value>max)fail('Check '+label+'.');
   return value;
 }
-const publicEnabled=game=>controls.allowed('publicMatching')&&access(game).enabled&&access(game).public;
+const humanOnly=game=>catalog[game]?.humanOnly===true;
+const publicEnabled=game=>!humanOnly(game)&&controls.allowed('publicMatching')&&access(game).enabled&&access(game).public;
 const seatName=(seat,i=0)=>seat?.name||'Seat '+(i+1);
 const selectableBots=room=>room.mode==='private'||room.mode==='solo';
 function botDifficulty(value='medium'){
@@ -282,6 +288,7 @@ function botDifficulty(value='medium'){
   return value;
 }
 function addBot(room,automatic=false,difficulty=room.botDifficulty??room.mendhiDifficulty??'medium'){
+  if(humanOnly(room.game))fail('This game requires human players.');
   room.botStart??=randomInt(botNames.length-7);
   room.botCount??=room.seats.filter(seat=>seat.bot).length;
   const number=++room.botCount;
@@ -290,6 +297,7 @@ function addBot(room,automatic=false,difficulty=room.botDifficulty??room.mendhiD
     ...(selectableBots(room)?{difficulty}:{})});
 }
 function fillBots(room){
+  if(humanOnly(room.game))return;
   while(room.seats.length<room.size)addBot(room,true);
 }
 function tableBotMove(room,game,seat){
@@ -298,7 +306,7 @@ function tableBotMove(room,game,seat){
   return level?rankedBotMove(game,seat,level):botMove(game,seat);
 }
 const openSeating=room=>room.lobby&&!room.seatingLocked;
-const autoFill=room=>room.autoFill!==false;
+const autoFill=room=>!humanOnly(room.game)&&room.autoFill!==false;
 const person=(id,name,avatar)=>({id,name,avatar,seen:Date.now(),pick:randomUUID()});
 const current=room=>room.matches[room.game];
 const pokerDealDelay=5000;
@@ -332,7 +340,7 @@ function groupSetup(input){
   const {game,size,multi,autoFill,difficulty,rules}=input??{};
   checkGame(game,size);
   if(autoFill!==undefined&&typeof autoFill!=='boolean')fail('Choose a bot fill preference.');
-  return {game,size,multi:game==='zhabbu'&&multi===true,autoFill:autoFill!==false,difficulty:botDifficulty(difficulty),
+  return {game,size,multi:game==='zhabbu'&&multi===true,autoFill:!humanOnly(game)&&autoFill!==false,difficulty:botDifficulty(difficulty??'medium'),
     rules:validatedRules(game,{...rulesFor(game),...rules,help:rulesFor(game).help})};
 }
 function reserveGroupTable(group,member,input){
@@ -353,6 +361,7 @@ function applyGroupSetup(room,setup){
   room.botDifficulty=setup.difficulty;
   room.groupRules=setup.rules;
   if(setup.game==='fillFifteen')room.fillFifteenRange=setup.rules.range;
+  if(setup.game==='fasterFinger')room.quizCategory=setup.rules.category;
   if(setup.game==='poker')room.pokerSettings=Object.fromEntries(Object.keys(catalog.poker.fields).map(key=>[key,setup.rules[key]]));
 }
 function closeGroupTable(code){
@@ -530,6 +539,7 @@ function view(room,id){
       nextAt:room.ranked.nextAt??null,turnUntil:room.ranked.turnUntil??null,
       forfeited:room.ranked.forfeit??false,savingRetry:Boolean(room.ranked.savingRetry),
       result:room.ranked.changes?.filter(row=>row.uid===member.uid).map(({before,change,after,place,result})=>({before,change,after,place,result}))[0]??null}}:{}),
+    ...(room.game==='fasterFinger'?{quizCategory:room.quizCategory??room.groupRules?.category??0}:{}),
     ...(room.game==='fillFifteen'?{fillFifteenRange:room.fillFifteenRange??rulesFor('fillFifteen').range}:{}),
     pokerSettings:{...(room.ranked?rankedRules('poker'):rulesFor('poker')),...room.pokerSettings},dealAt:room.dealAt,pokerPaused:Boolean(room.pokerPaused),
     autoFill:autoFill(room),seatingLocked:Boolean(room.seatingLocked),multi:Boolean(room.multi),
@@ -561,8 +571,8 @@ function tableSelection(room,body){
   const picks=body.players??roster.slice(0,size).map(selectionId);
   if(!Array.isArray(picks)||!picks.length||picks.length>size||new Set(picks).size!==picks.length||
     !picks.every(pick=>roster.some(p=>selectionId(p)===pick))) fail('Choose one or more people for the available seats.');
-  const bots=room.seats.filter(p=>p.bot).slice(0,size-picks.length).map(selectionId);
-  return {game,size,players:picks,bots,multi:game==='zhabbu'&&body.multi===true,
+  const bots=humanOnly(game)?[]:room.seats.filter(p=>p.bot).slice(0,size-picks.length).map(selectionId);
+  return {game,size,players:picks,bots,...(game==='fasterFinger'?{category:quizCategory(body.category??room.quizCategory??0)}:{}),multi:game==='zhabbu'&&body.multi===true,
     ...(game==='fillFifteen'?{range:fillFifteenRange(body.range??(room.game===game?room.fillFifteenRange:undefined))}:{})};
 }
 const switchReady=(room,g)=>Boolean(room.nextGame&&(!room.nextGame.afterMatch||!g||completed(g)));
@@ -586,6 +596,7 @@ function applySelection(room,selection){
   room.waiting=roster.filter(p=>!players.includes(p));
   room.game=selection.game;room.size=selection.size;room.multi=selection.multi;
   if(selection.game==='fillFifteen')room.fillFifteenRange=selection.range;
+  if(selection.game==='fasterFinger')room.quizCategory=selection.category??0;
   room.nextGame=null;room.nextSeats=null;room.groupSwitchAt=null;room.lobby=true;room.seatingLocked=false;
   if(selection.setup)applyGroupSetup(room,selection.setup);
   if(autoFill(room))fillBots(room);
@@ -602,22 +613,24 @@ function start(room,{fastForward=false,includeWaiting=false}={}){
       fail('Fill the empty seats with friends or bots first.');
     applySelection(room,selection);
   }
+  if(humanOnly(room.game)&&(room.seats.length!==room.size||room.seats.some(p=>p.bot||p.left)))fail('Fill every seat with a human player to start this quiz.');
   if(room.seats.length!==room.size) fail('Fill the empty seats with friends or bots first.');
   const seated=lineup(room);
   if(room.mode==='private'&&!room.seats.some(p=>!p.bot&&!p.left)) fail('Choose at least one person to play.');
   const sameSeats=last?.lineup===undefined?last?.n===room.size:last.lineup===seated;
   const range=room.game==='fillFifteen'?room.fillFifteenRange??last?.range??rulesFor('fillFifteen').range:null;
   const sameVariant=room.game==='fillFifteen'?last?.range===range:
+    room.game==='fasterFinger'?last?.config?.category===(room.groupRules?.category??room.quizCategory??0):
     room.game!=='zhabbu'||Boolean(last?.config?.multi)===Boolean(room.multi);
   const updatedRules=room.game!=='mendhi'||Boolean(last?.maxTricks);
   const previous=last?.phase==='result'&&sameSeats&&sameVariant&&updatedRules?last:undefined;
   if(!access(room.game).enabled&&(!previous||previous.matchWinners.length))fail('New matches for this game are temporarily paused.',503);
-  const continuing=previous&&!previous.matchWinners.length;
+  const continuing=previous&&!previous.matchWinners.length&&!previous.exhausted;
   const config=room.ranked?rankedRules(room.game):continuing?{...defaults(room.game),...previous.config}:{...rulesFor(room.game),...room.groupRules};
   room.previousRound=previous&&!previous.matchWinners.length?previous:null;
   room.pokerShowUntil=room.game==='poker'&&room.previousRound?Date.now()+8000:null;
   room.matches[room.game]=newGame(room.game,room.size,room.game==='fillFifteen'?{...config,range}:room.game==='poker'?{...config,...room.pokerSettings}:
-    room.game==='zhabbu'?{...config,multi:Boolean(room.multi)}:config,previous);
+    room.game==='zhabbu'?{...config,multi:Boolean(room.multi)}:room.game==='fasterFinger'?{...config,category:room.groupRules?.category??room.quizCategory??config.category}:config,previous);
   current(room).lineup=seated;
   if(room.groupId){
     current(room).groupMatch=continuing?(previous.groupMatch??randomUUID()):randomUUID();
@@ -715,6 +728,7 @@ async function gameAPI(body,req){
     if(!controls.allowed(action==='solo'?'soloRooms':'privateRooms'))fail('New rooms of this type are temporarily paused.',503);
     const pending=action==='create'&&game==null&&size==null;
     if(!pending) checkGame(game,size);
+    if(action==='solo'&&humanOnly(game))fail('This game requires human players. Create a private room.');
     const difficulty=action==='solo'?botDifficulty(body.difficulty):null;
     const range=game==='fillFifteen'?fillFifteenRange(body.range):null;
     queues.delete(id);
@@ -722,6 +736,7 @@ async function gameAPI(body,req){
     if(difficulty)room.botDifficulty=difficulty;
     if(game==='zhabbu')room.multi=body.multi===true;
     if(game==='fillFifteen')room.fillFifteenRange=range;
+    if(game==='fasterFinger')room.quizCategory=quizCategory(body.category??0);
     if(!pending)fillBots(room);
     if(action==='solo')start(room);
     save();return view(room,id);
@@ -853,11 +868,12 @@ async function gameAPI(body,req){
     if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
     if(fastForwardSeats.has(room))fail('Stop fast forward to play a card.',409);
     if(room.ranked&&ranked.tick(room,g,Date.now())){save();fail('This ranked match has ended.',409);}
+    if(g.key==='fasterFinger'&&(body.roundId!==g.roundId||body.stageId!==g.stageId))return view(room,id);
     if(g.key==='fillFifteen'&&body.turnId!==fillFifteenTurnId(g))return view(room,id);
     if(g.key==='badaam'&&body.turnId!==undefined&&body.turnId!==badaamTurnId(g))return view(room,id);
     if(tickRoom(room,g)){
       syncDeal(room,g);save();
-      if(g.key==='badaam')return view(room,id);
+      if(g.key==='badaam'||g.key==='fasterFinger')return view(room,id);
       fail('The turn expired. Please use the current controls.');
     }
     const delay=applyMove(room,g,seat,body.move,body.value);
@@ -913,7 +929,7 @@ async function gameAPI(body,req){
       if(room.nextSeats)start(room,{includeWaiting:true});
       else {delete room.matches.poker;start(room);}
     }else if(action==='start') {
-      if(body.roundId&&g?.key==='fillFifteen'&&g.roundId!==body.roundId)return view(room,id);
+      if(body.roundId&&['fillFifteen','fasterFinger'].includes(g?.key)&&g.roundId!==body.roundId)return view(room,id);
       if((room.groupId||!room.lobby)&&switchReady(room,g))fail('Open or cancel the queued game first.');
       start(room);
     }
@@ -938,6 +954,7 @@ async function gameAPI(body,req){
       }else{
         if(playing&&action==='switchGame'&&Object.hasOwn(body,'expectedDeal')&&g?.tableDeal?.id!==body.expectedDeal)
           fail('A new hand has started. Reopen Change game to confirm.',409);
+        if(soloSwitch&&humanOnly(game))fail('This game requires human players. Create a private room.');
         const selection=tableSelection(room,body);
         if(room.groupId){
           const rules=body.rules??(game===room.game?{...room.groupRules,...(game==='poker'?room.pokerSettings:{})}:undefined);
@@ -961,6 +978,7 @@ async function gameAPI(body,req){
     }else{
       if(!openSeating(room)||room.mode!=='private') fail('Change seats before a new match starts.');
       if(action==='autoFill'){
+        if(humanOnly(room.game)&&body.enabled)fail('This game requires human players.');
         if(typeof body.enabled!=='boolean')fail('Choose a bot fill preference.');
         room.autoFill=body.enabled;
         if(room.game&&body.enabled)fillBots(room);
@@ -1135,6 +1153,15 @@ setInterval(()=>{
       }
       continue;
     }
+    // Quiz rounds have their own server deadline and are never played by disconnected-seat bots.
+    if(g.key==='fasterFinger'){
+      if(g.phase==='result'){
+        if(!completed(g)&&!g.exhausted&&!switchReady(room,g)&&!room.nextSeats&&now>=(g.recapUntil??now)+2300&&room.seats.every(p=>!p.left&&!actingBot(p,now))){
+          try{start(room);changed=true;}catch(error){console.error('Quiz next question paused',error.message);}
+        }
+      }else if(tickRoom(room,g,now))changed=true;
+      continue;
+    }
     if(g.phase==='result'||room.nextBot>now)continue;
     if(tickRoom(room,g,now)){syncDeal(room,g,now);changed=true;room.nextBot=now+500;continue;}
     let seat=g.turn;
@@ -1214,6 +1241,7 @@ const server=http.createServer(async(req,res)=>{
         send(res,200,data,adminAsset.type,undefined,path);return;
       }
       if(path==='/api/stats'){send(res,200,stats.snapshot());return;}
+      if(path==='/api/version'){send(res,200,{version});return;}
       if(path==='/ads.txt'&&commerce.adsText){send(res,200,commerce.adsText,'text/plain; charset=utf-8');return;}
       if(path==='/'&&req.headers.accept?.includes('text/html')&&
         !/prefetch|prerender/i.test(req.headers['sec-purpose']||req.headers.purpose||''))stats.hit();

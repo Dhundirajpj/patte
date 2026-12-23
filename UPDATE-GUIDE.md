@@ -1,3 +1,7 @@
+# Patte v2.39.0
+
+See [RELEASE-v2.39.0.md](RELEASE-v2.39.0.md) for Faster Finger First, iPad/Badaam Saat verification, local testing, deployment, and rollback. The notes below document the v2.38.1 baseline and earlier features.
+
 # Patte v2.38.1
 
 FillFifteen is available from Browse games and Group tables. The range defaults to 1–1,000. Hosts can set the highest number from 15 to 1,000,000. The match target is one fifth of that number. The next-round dialog displays the round’s score calculation and totals stay on the boards. A repeat on a player’s own board forces a pass. From Browse games, choose two to ten seats to challenge one to nine bots. The board fits in three ordered rows on narrow screens.
