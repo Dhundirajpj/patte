@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {catalog,defaults,newGame,move,gameView,spectatorView,botMove,tick} from '../games.mjs';
+import {fffAcceptedAnswer,fffQuestionDifficulty,fffRotationEnded} from '../faster-finger-settings.mjs';
 import {questionBank,categories} from '../faster-finger-questions.mjs';
 const make=(n=4,category=0,previous)=>newGame('fasterFinger',n,{...defaults('fasterFinger'),category},previous);
 const next=g=>make(g.n,g.config.category,g);
@@ -24,7 +25,7 @@ test('1000 unique answers with matching opening strings, distinct hints, and fiv
  for(let c=1;c<categories.length;c++)assert.ok(questionBank.filter(q=>q.category===c).length>=60);
 });
 test('private answer never in contestant or spectator view, 2–25 seats',()=>{
- assert.equal(catalog.fasterFinger.privateOnly,true);assert.equal(catalog.fasterFinger.fixedBotLevel,"medium");
+ assert.equal(catalog.fasterFinger.privateOnly,true);assert.equal(catalog.fasterFinger.quizBotLevels,true);
  for(let n=2;n<=25;n++){
   const g=make(n);assert.equal(g.passesLeft,n+1);assert.equal(g.giver,0);
   assert.equal(gameView(g,0).privateAnswer,answer(g));assert.equal(gameView(g,0).choices.length,3);
@@ -90,4 +91,35 @@ test('General starts with one question from each of the five categories',()=>{
  let g=make(2);const cats=new Set();
  for(let i=0;i<5;i++){cats.add(questionBank[g.question].category);reveal(g);buzz(g);submit(g,answer(g));g=next(g);}
  assert.equal(cats.size,5);
+});
+
+test('curated root/inflection and compact-word matching, without fuzzy spelling',()=>{
+ for(const [answer,guesses] of [['High road',['highroad','HIGH-ROAD','High roads']],['Asteroid',['asteroid','ASTEROIDS']],['Nerves',['nerve','NERVES']],['Neuron',['neurons','nerve cell','nerve cells']],['City',['cities']],['Compass',['compasses']],['Foot',['feet']],['Hurdles',['hurdle']]]){
+  for(const guess of guesses)assert.ok(fffAcceptedAnswer({answer},guess),answer+' / '+guess);
+ }
+ for(const [answer,guess] of [['Asteroid','asteriod'],['Neuron','nerve'],['Glasses','glass'],['Compass','compas'],['High road','low road'],['Nerve','neuron'],['Overseas','oversea']])assert.equal(fffAcceptedAnswer({answer},guess),false,answer+' / '+guess);
+ assert.ok(fffAcceptedAnswer({answer:'Neuron',aliases:['Nerve']},'nerves'));
+});
+test('selected genres, separate difficulty bands, persistent scores and nonrepeating ledger across settings changes',()=>{
+ const config={genreMask:2|8,questionDifficulty:2,botSkill:0,goal:50};
+ let g=newGame('fasterFinger',4,config);const used=[];
+ for(let i=0;i<4;i++){
+  const q=questionBank[g.question];assert.ok([2,4].includes(q.category));assert.equal(fffQuestionDifficulty(q),2);
+  used.push(g.question);reveal(g);buzz(g);submit(g,answer(g));
+  assert.equal(fffRotationEnded(g),i===3);
+  if(i!==3)g=newGame('fasterFinger',4,config,g);
+ }
+ const points=[...g.points],passes=g.passesLeft;
+ const n=newGame('fasterFinger',4,{genreMask:1|16,questionDifficulty:0,botSkill:2,goal:10},g);
+ assert.deepEqual(n.points,points);assert.equal(n.passesLeft,passes);assert.equal(n.round,5);assert.equal(n.giver,0);
+ assert.equal(n.config.goal,50);assert.equal(n.config.botSkill,2);assert.equal(n.config.questionDifficulty,0);
+ assert.ok([1,5].includes(questionBank[n.question].category));assert.equal(fffQuestionDifficulty(questionBank[n.question]),0);
+ assert.ok(!used.includes(n.question));assert.equal(n.usedQuestions.length,5);assert.equal(gameView(n,0).goal,50);
+});
+test('custom goal is authoritative, depleted pools pause rather than repeat',()=>{
+ let g=newGame('fasterFinger',2,{goal:10,genreMask:8});
+ g.points[1]=8;reveal(g);buzz(g,1);submit(g,answer(g));assert.deepEqual(g.matchWinners,[1]);
+ assert.equal(newGame('fasterFinger',2,{goal:50},g).config.goal,50);
+ g=newGame('fasterFinger',2,{genreMask:8});g.deck=[];reveal(g);vote(g,'votePass');
+ assert.equal(g.poolExhausted,true);assert.equal(g.exhausted,false);assert.throws(()=>newGame('fasterFinger',2,g.config,g),/No unused/);
 });
