@@ -273,11 +273,11 @@ function card(value,action,moveValue,label,unavailable=false){
 const gameGuides = {
   fasterFinger:[
     'Each question begins with a spelling clue. The hint-giver privately chooses one of three descriptive clues for the same answer.',
-    'Contestants buzz to win the exclusive right to submit within ten seconds. Answers ignore case but must match the spelling.',
+    'Contestants buzz to win the exclusive right to submit within ten seconds. Answers ignore case, spaces and hyphens. Valid singular/plural forms and curated alternatives are accepted; misspellings are not.',
     'All contestants must agree to another hint (maximum two released) or a pass. Votes can be changed while the buzzer is open.',
     'One hint: correct +2, incorrect or timeout −1 and hint-giver +1. Two hints: correct +1, incorrect or timeout −1 and hint-giver +2.',
-    'A unanimous pass costs one shared pass (players + 1 per match) and awards no points. Rotate the hint-giver after every question. First to 20 wins.',
-    'Play with 2–25 seats. Add average bots to a private room or play solo. Bots take the same hint-giving, buzzing, voting and scoring turns as humans. They may guess incorrectly.'
+    'Unanimous passes are unlimited and award no points. Rotate the hint-giver after every question. First to the chosen target (10–50 points) wins.',
+    'Play with 2–25 seats. Pick genres, question difficulty and bot skill. Bots follow the same gameplay rules and may guess incorrectly. After a full rotation, the host may change genres and difficulty.'
   ],
   poker: [
     'Every player receives two private cards. The two blinds put chips into the pot before the first betting round. The dealer button moves after each hand.',
@@ -431,7 +431,7 @@ function quizSetupFields(id,settings={},includeGoal=true){
   const level=(label,kind,value)=>'<label class="field">'+ui(label)+'<select data-quiz-'+kind+'>'+['Easy','Medium','Hard'].map((label,i)=>'<option value="'+i+'"'+(i===Number(value??1)?' selected':'')+'>'+ui(label)+'</option>').join('')+'</select></label>';
   return '<fieldset id="'+id+'" class="quiz-setup" data-quiz-setup><legend>Quiz settings</legend><span class="quiz-setting-label">Genres</span><div class="quiz-genres"><label class="quiz-genre-general"><input type="checkbox" data-quiz-general'+(mask===all?' checked':'')+'> General · all genres</label>'+
     genres.map((label,i)=>'<label><input type="checkbox" data-quiz-genre value="'+(1<<i)+'"'+(mask&(1<<i)?' checked':'')+'> '+h(label)+'</label>').join('')+'</div>'+
-    '<small>Choose one or more genres.</small><div class="quiz-setting-levels">'+level('Question difficulty','question',settings?.questionDifficulty)+level('Bot skill','bot',settings?.botSkill)+'</div>'+
+    '<small data-quiz-genre-count>'+genres.filter((_,i)=>mask&(1<<i)).length+' of '+genres.length+' genres selected</small><div class="quiz-setting-levels">'+level('Overall difficulty','question',settings?.questionDifficulty)+level('Bot skill','bot',settings?.botSkill)+'</div><small>Overall difficulty balances clue challenge with answer familiarity and spelling.</small>'+
     (includeGoal?'<label class="field quiz-goal-field">Winning points <output data-quiz-goal-value>'+h(settings?.goal??20)+'</output><input data-quiz-goal type="range" min="10" max="50" step="1" value="'+h(settings?.goal??20)+'"><span class="quiz-goal-scale"><span>10</span><span>50</span></span></label>':'<small>Winning target remains fixed for this match.</small>')+'</fieldset>';
 }
 function readQuizFields(id,root=document,fallback=quizDraft??room?.quizSettings??{}){
@@ -450,6 +450,7 @@ function syncQuizField(el){
   if(el===general)checkboxes.forEach(box=>box.checked=general.checked);
   general.checked=checkboxes.every(box=>box.checked);
   general.indeterminate=checkboxes.some(box=>box.checked)&&!general.checked;
+  const count=field.querySelector('[data-quiz-genre-count]');if(count)count.textContent=checkboxes.filter(box=>box.checked).length+' of '+checkboxes.length+' genres selected';
   if(el.matches('[data-quiz-goal]'))field.querySelector('[data-quiz-goal-value]').textContent=el.value;
   if(['quiz-category','quick-quiz-category'].includes(field.id)&&checkboxes.some(box=>box.checked))
     quizDraft=readQuizFields(field.id,document,{});
@@ -1607,13 +1608,22 @@ function quizMoveButton(label,action,g,variant='',value,pressed=false){
     (action==='voteHint'||action==='votePass'||action==='clearVote'?' aria-pressed="'+pressed+'"':'');
   return button(label,'quizMove','quiz-button '+variant,attrs);
 }
+// Seat IDs still identify players and turns; rank is presentation only.
+function quizRanks(points){
+  let rank=0,previous;
+  return points.map((score,seat)=>({score,seat})).sort((a,b)=>b.score-a.score||a.seat-b.seat).map((entry,index)=>{
+    if(index===0||entry.score!==previous)rank=index+1;
+    previous=entry.score;
+    return {...entry,rank};
+  });
+}
 function quizScores(g){
   const goal=g.goal??20;
   return '<section class="quiz-scores" aria-label="Scores"><header><strong>Leaderboard</strong><span>Race to '+goal+'</span></header><ol>'+
-    g.points.map((score,i)=>{
+    quizRanks(g.points).map(({score,seat:i,rank})=>{
       const seat=room.seats[i],winner=g.matchWinners.includes(i),giver=i===g.giver,answering=g.phase==='answer'&&g.buzzSeat===i;
-      const change=g.outcome?.delta?.[i]??0,vote=g.seatVotes?.[i],leading=score===Math.max(...g.points)&&score>0;
-      return '<li class="quiz-score'+(giver?' quiz-giver':'')+(i===room.seat?' quiz-self':'')+(winner?' quiz-winner':'')+'"><div class="quiz-score-name"><strong>'+h(seat?.name??seatName(i))+(seat?.bot?' · Bot':'')+(i===room.seat?' · '+t('you'):'')+'</strong><small>'+
+      const change=g.outcome?.delta?.[i]??0,vote=g.seatVotes?.[i],leading=rank===1&&score>0;
+      return '<li class="quiz-score'+(giver?' quiz-giver':'')+(i===room.seat?' quiz-self':'')+(winner?' quiz-winner':'')+'" data-quiz-seat="'+i+'" data-quiz-rank="'+rank+'"><span class="quiz-rank" aria-label="Rank '+rank+'">'+rank+'</span><div class="quiz-score-name"><strong>'+h(seat?.name??seatName(i))+(seat?.bot?' · Bot':'')+(i===room.seat?' · '+t('you'):'')+'</strong><small>'+
         (winner?'Match winner':answering?'Answering':giver?'Hint-giver':seat?.away?'Offline':vote==='hint'?'Wants hint':vote==='pass'?'Voted pass':leading?'Leading':'Contestant')+'</small></div><div class="quiz-number">'+score+(change?' <small class="'+(change>0?'quiz-positive':'quiz-negative')+'">'+signed(change)+'</small>':'')+'</div>'+
         '<progress class="quiz-progress" max="'+goal+'" value="'+Math.max(0,Math.min(goal,score))+'" aria-label="Points toward target"></progress></li>';
     }).join('')+'</ol></section>';
@@ -1646,7 +1656,7 @@ function showQuizConfig(){
   const code=room.code,roundId=room.quizRoundId??room.gameState?.roundId;
   const dialog=roomDialog('Quiz settings', '<form id="quiz-config-form" class="quiz-config-form">'+
     quizSetupFields('quiz-config-fields',room.quizSettings??room.gameState,room.quizGoalEditable)+
-    '<p>Changes apply to the next question. Your current scores and used passes stay unchanged.</p><button class="button primary" type="submit">Save settings</button></form>');
+    '<p>Changes apply to the next question. Your current scores stay unchanged.</p><button class="button primary" type="submit">Save settings</button></form>');
   dialog.addEventListener('change',event=>syncQuizField(event.target));
   dialog.addEventListener('input',event=>{if(event.target.matches('[data-quiz-goal]'))syncQuizField(event.target);});
   dialog.querySelector('form').addEventListener('submit',event=>{
@@ -1669,7 +1679,7 @@ function quizTable(g){
   if(result){
     controls='<div class="quiz-settlement" role="status">'+
       (g.matchWinners.length?'<h2>Winner · '+h(seatName(g.matchWinners[0]))+'</h2>':
-        g.exhausted?'<h2>Question pool exhausted</h2>':g.poolExhausted?'<h2>Selected genres exhausted</h2><p>Choose more genres to continue without repeating a question.</p>':g.rotationEnded?'<h2>Full rotation complete</h2><p>Everyone has given a hint. The host may change genres, question difficulty or bot skill.</p>':'')+
+        g.exhausted?'<h2>Question pool exhausted</h2>':g.poolExhausted?'<h2>Selected question pool exhausted</h2><p>Choose more genres or a different difficulty to continue without repeating a question.</p>':g.rotationEnded?'<h2>Full rotation complete</h2><p>Everyone has given a hint. The host may change genres, overall difficulty or bot skill.</p>':'')+
       (!g.matchWinners.length&&!g.exhausted?'<p>Next hint-giver: <b>'+h(seatName((g.giver+1)%g.n))+'</b></p>':'')+
       (mayManageRoom()?(room.quizEditable?button('Quiz settings','quizConfig',''):'')+
         button(nextGameReady()?'Open next game':g.matchWinners.length||g.exhausted?'New match':checkpoint?'Start next rotation':'Next question',nextGameReady()?'openNext':'start','gold')+
@@ -1684,9 +1694,9 @@ function quizTable(g){
     controls='<form id="quiz-answer-form" class="quiz-answer" data-round="'+h(g.roundId)+'"><h3>You won the buzz!</h3><label for="quiz-answer">Your answer</label><input id="quiz-answer" name="answer" maxlength="160" required autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send"><button type="submit" class="button gold">Submit answer</button></form>';
   }else if(o.buzz){
     controls='<div class="quiz-actions">'+quizMoveButton('BUZZ','buzz',g,'quiz-buzz')+'<div class="quiz-votes">'+vote('hint',o.voteHint)+vote('pass',o.votePass)+'</div>'+
-      '<small>'+(g.passesLeft===0?'All shared passes have been used.':'All contestants must agree. Tap your vote again to withdraw.')+'</small></div>';
+      '<small>All contestants must agree. Tap your vote again to withdraw.</small></div>';
   }else controls='<p class="quiz-wait">'+h(g.phase==='answer'?'Only '+seatName(g.buzzSeat)+' can answer.':'Wait for the hint-giver to release a clue.')+'</p>';
-  const meta='<div class="quiz-meta"><div><small>Playing as</small><strong>'+(giver?'Hint-giver':'Contestant')+'</strong></div><div><small>First to</small><strong>'+goal+' pts</strong></div><div><small>Passes left</small><strong>'+g.passesLeft+'/'+g.passLimit+'</strong></div><div><small>Hints</small><strong>'+g.clues.length+'/2</strong></div></div>';
+  const meta='<div class="quiz-meta"><div><small>Playing as</small><strong>'+(giver?'Hint-giver':'Contestant')+'</strong></div><div><small>First to</small><strong>'+goal+' pts</strong></div><div><small>Hints</small><strong>'+g.clues.length+'/2</strong></div></div>';
   const tableKey=room.code+':'+g.key+':'+language;
   mountTable(roomHead()+roomControls()+'<section class="table-stage game-fasterFinger" data-layout="'+h(tableKey)+'" data-size="'+room.size+'" aria-label="Game table"><div class="quiz-felt"><div class="quiz-main"><div class="quiz-toolbar">'+meta+'<div class="quiz-rules-link">'+button('How to play','quizRules')+'</div></div>'+quizPublic(g)+
     '<div class="quiz-stakes-slot">'+(!result?'<div class="quiz-stakes"><span>Correct +'+(second?1:2)+'</span><span>Wrong −1 · hint-giver +'+(second?2:1)+'</span></div>':'')+'</div>'+
@@ -1719,9 +1729,25 @@ function patchQuizFelt(oldFelt,newFelt){
     if(!oldPart.isEqualNode(newPart))oldPart.replaceWith(newPart);
   };
   oldParts.forEach((part,i)=>patch(part,newParts[i]));
-  if(!oldScores.isEqualNode(newScores)){
-    const list=oldScores.querySelector('ol'),scroll=list?.scrollTop??0,left=list?.scrollLeft??0;
-    oldScores.replaceWith(newScores);const updated=newScores.querySelector('ol');if(updated){updated.scrollTop=scroll;updated.scrollLeft=left;}
+  patchQuizLeaderboard(oldScores,newScores);
+}
+
+function patchQuizLeaderboard(oldScores,newScores){
+  if(oldScores.isEqualNode(newScores))return;
+  const list=oldScores.querySelector('ol'),updated=newScores.querySelector('ol');
+  const scroll=list?.scrollTop??0,left=list?.scrollLeft??0;
+  const oldRows=[...(list?.children??[])],newRows=[...(updated?.children??[])];
+  const reordered=oldRows.length===newRows.length&&oldRows.some((row,i)=>row.dataset.quizSeat!==newRows[i].dataset.quizSeat);
+  const animate=reordered&&tableMotionEnabled();
+  // Animate actual rank changes only, while keeping the list's scroll position.
+  const positions=animate?new Map(oldRows.map(row=>[row.dataset.quizSeat,row.getBoundingClientRect().top])):null;
+  oldScores.replaceWith(newScores);
+  if(updated){updated.scrollTop=scroll;updated.scrollLeft=left;}
+  if(positions)for(const row of newRows){
+    const previous=positions.get(row.dataset.quizSeat);
+    if(previous===undefined)continue;
+    const offset=previous-row.getBoundingClientRect().top;
+    if(Math.abs(offset)>1)row.animate?.([{transform:'translateY('+offset+'px)'},{transform:'translateY(0)'}],{duration:300,easing:'ease-out'});
   }
 }
 

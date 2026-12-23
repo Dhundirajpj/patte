@@ -1,6 +1,6 @@
 // Faster Finger First — authoritative, serializable human and bot question rounds.
 import {randomUUID,randomInt} from 'node:crypto';
-import {questionBank,categories} from './faster-finger-questions.mjs';
+import {questionBank,categories,legacyQuestionCount} from './faster-finger-questions.mjs';
 import {normalizeQuizSettings,includesGenre,fffQuestionDifficulty,fffAcceptedAnswer,fffRotationEnded,FFF_LEVELS} from './faster-finger-settings.mjs';
 export {categories};
 export const FFF_GOAL=20, FFF_SECONDS=10;
@@ -9,14 +9,17 @@ const validAnswer=value=>typeof value==='string'&&value.trim()&&value.length<=16
 function shuffle(values){
  const copy=[...values];for(let i=copy.length-1;i>0;i--){const j=randomInt(i+1);[copy[i],copy[j]]=[copy[j],copy[i]];}return copy;
 }
+const difficultyRevision=2;
+const buckets=Array.from({length:3},()=>categories.map(()=>[]));
+questionBank.forEach((q,i)=>buckets[fffQuestionDifficulty(q)][q.category].push(i));
 function pool(config,used=[]){
  const seen=new Set(used),{genreMask,questionDifficulty}=config;
- const levels=[questionDifficulty,...[0,1,2].filter(d=>d!==questionDifficulty).sort((a,b)=>Math.abs(a-questionDifficulty)-Math.abs(b-questionDifficulty))];
+ const levels=[questionDifficulty];
  const deck=[];
- // First prefer requested difficulty; balance selected genres within each band.
+ // Use only the requested difficulty; balance the selected genres.
  for(const level of levels){
-  const groups=categories.slice(1).map((_,c)=>shuffle(questionBank.flatMap((q,i)=>!seen.has(i)&&q.category===c+1&&includesGenre(genreMask,q.category)&&fffQuestionDifficulty(q)===level?[i]:[])));
-  while(groups.some(group=>group.length))for(const group of shuffle(groups))if(group.length)deck.push(group.pop());
+  let groups=buckets[level].flatMap((indices,c)=>c&&includesGenre(genreMask,c)?[shuffle(indices.filter(i=>!seen.has(i)))]:[]).filter(g=>g.length);
+  while(groups.length){for(const group of shuffle(groups))deck.push(group.pop());groups=groups.filter(group=>group.length);}
  }
  return deck.reverse();
 }
@@ -24,7 +27,7 @@ function previousUsed(previous){
  if(Array.isArray(previous.usedQuestions))return [...previous.usedQuestions];
  // Existing v2.39.1 matches have an unused deck rather than a used ledger.
  const config=normalizeQuizSettings(previous.config),remaining=new Set(previous.deck??[]);
- return questionBank.flatMap((q,i)=>includesGenre(config.genreMask,q.category)&&!remaining.has(i)?[i]:[]);
+ return questionBank.slice(0,previous.bankSize??legacyQuestionCount).flatMap((q,i)=>includesGenre(config.genreMask,q.category)&&!remaining.has(i)?[i]:[]);
 }
 export function newFasterFinger(n,rawConfig={},previous){
  if(!fffSizes.includes(n))throw Error('Choose 2–25 players.');
@@ -33,19 +36,19 @@ export function newFasterFinger(n,rawConfig={},previous){
  if(continuing)config.goal=normalizeQuizSettings(previous.config).goal;
  const used=continuing?previousUsed(previous):[];
  const oldConfig=continuing?normalizeQuizSettings(previous.config):null;
- const samePool=continuing&&Array.isArray(previous.usedQuestions)&&oldConfig.genreMask===config.genreMask&&oldConfig.questionDifficulty===config.questionDifficulty;
+ const samePool=continuing&&previous.bankSize===questionBank.length&&previous.difficultyRevision===difficultyRevision&&Array.isArray(previous.usedQuestions)&&oldConfig.genreMask===config.genreMask&&oldConfig.questionDifficulty===config.questionDifficulty;
  const deck=samePool?[...previous.deck]:pool(config,used);
- if(!deck.length)throw Error('No unused questions remain for the selected genres. Choose more genres or start a new match.');
+ if(!deck.length)throw Error('No unused questions remain for the selected genres and difficulty. Choose more genres, change difficulty or start a new match.');
  const question=deck.pop(),giver=continuing?(previous.giver+1)%n:0;
- return {key:'fasterFinger',n,config,deck,question,usedQuestions:[...used,question],giver,turn:giver,
+ return {key:'fasterFinger',n,config,bankSize:questionBank.length,difficultyRevision,deck,question,usedQuestions:[...used,question],giver,turn:giver,
  phase:'hint',phaseAt:Date.now(),stageId:0,roundId:randomUUID(),round:continuing?previous.round+1:1,points:continuing?[...previous.points]:Array(n).fill(0),
- passesLeft:continuing?previous.passesLeft:n+1,passLimit:n+1,released:[],votes:Array(n).fill(null),
+ released:[],votes:Array(n).fill(null),
  buzzSeat:null,deadline:null,clueAt:null,history:continuing?[...previous.history]:[],matchWinners:[],handWinners:[],notice:'',outcome:null};
 }
 export function fffOptions(g,seat){
  if(!g||!Number.isInteger(seat)||seat<0||seat>=g.n||g.phase==='result')return {};
  if((g.phase==='hint'||g.phase==='extra')&&seat===g.giver)return {release:[0,1,2].filter(i=>!g.released.includes(i))};
- if(g.phase==='buzz'&&seat!==g.giver)return {buzz:true,voteHint:g.released.length===1,votePass:g.passesLeft>0,clearVote:g.votes[seat]!==null};
+ if(g.phase==='buzz'&&seat!==g.giver)return {buzz:true,voteHint:g.released.length===1,votePass:true,clearVote:g.votes[seat]!==null};
  if(g.phase==='answer'&&seat===g.buzzSeat)return {answer:true};
  return {};
 }
@@ -54,12 +57,12 @@ function settle(g,why,seat=null,guess=null){
  const delta=Array(g.n).fill(0),count=g.released.length;
  if(why==='correct')delta[seat]=count===1?2:1;
  if(why==='incorrect'||why==='timeout'){delta[seat]=-1;delta[g.giver]=count===1?1:2;}
- if(why==='passed')g.passesLeft--;
  g.points=g.points.map((p,i)=>p+delta[i]);
  g.handWinners=delta.flatMap((p,i)=>p>0?[i]:[]);
  g.matchWinners=g.points.flatMap((p,i)=>p>=normalizeQuizSettings(g.config).goal?[i]:[]);
  // A depleted selected genre pool pauses for the host rather than repeating.
  g.poolExhausted=g.deck.length===0&&!g.matchWinners.length;
+ if(g.poolExhausted&&g.bankSize!==questionBank.length)g.poolExhausted=pool(normalizeQuizSettings(g.config),previousUsed(g)).length===0;
  g.exhausted=(g.usedQuestions??previousUsed(g)).length>=questionBank.length&&!g.matchWinners.length;
  g.outcome={why,seat,delta,answer:questionBank[g.question].answer,guess};
  g.notice=why==='correct'?'Correct answer':why==='incorrect'?'Incorrect answer':why==='timeout'?'Answer timed out':'Question passed';
@@ -95,7 +98,7 @@ export function fffView(g,seat){
  const view={key:g.key,phase:g.phase,turn:g.turn,giver:g.giver,stageId:g.stageId,roundId:g.roundId,round:g.round,n:g.n,
   rotation:Math.floor((g.round-1)/g.n)+1,rotationQuestion:(g.round-1)%g.n+1,rotationEnded:fffRotationEnded(g),
   points:[...g.points],matchWinners:[...g.matchWinners],handWinners:[...g.handWinners],history:g.history,notice:g.notice,
-  help:g.config.help,passLimit:g.passLimit,passesLeft:g.passesLeft,opening:q.opening,category:categories[q.category],questionBand:FFF_LEVELS[fffQuestionDifficulty(q)],
+  help:g.config.help,opening:q.opening,category:categories[q.category],questionBand:FFF_LEVELS[fffQuestionDifficulty(q)],
   selectedCategory:config.category,genreMask:config.genreMask,goal:config.goal,questionDifficulty:config.questionDifficulty,botSkill:config.botSkill,
   clues:g.released.map(i=>q.hints[i]),clueAt:g.clueAt,votes:{hint:g.votes.filter(v=>v==='hint').length,pass:g.votes.filter(v=>v==='pass').length,total:g.n-1},
   myVote:g.votes[seat]??null,seatVotes:[...g.votes],buzzSeat:g.buzzSeat,deadline:g.deadline,options:fffOptions(g,seat),

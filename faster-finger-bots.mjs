@@ -12,8 +12,7 @@ const correctProbability=g=>[[.36,.54],[.58,.74],[.76,.88]][normalizeQuizSetting
 function wrongGuess(g,seat){
   const question=questionBank[g.question];
   const [,kind,letters]=question.opening.match(/^(Starts with|Ends with|Contains) “([A-Z]+)”$/);
-  const valid=q=>{const a=q.answer.toUpperCase();return !fffAcceptedAnswer(question,q.answer)&&
-    (kind==='Starts with'?a.startsWith(letters):kind==='Ends with'?a.endsWith(letters):a.includes(letters));};
+  const valid=q=>{const a=q.answer.toUpperCase();return (kind==='Starts with'?a.startsWith(letters):kind==='Ends with'?a.endsWith(letters):a.includes(letters))&&!fffAcceptedAnswer(question,q.answer);};
   const sameCategory=questionBank.filter(q=>q.category===question.category&&valid(q));
   const choices=sameCategory.length?sameCategory:questionBank.filter(valid);
   if(!choices.length)return 'I am not sure';
@@ -61,7 +60,7 @@ export function fffBotTurn(g,botSeats,now=Date.now()){
     if(willing){actions.push(result(seat,['buzz'],buzzAt));continue;}
     const choice=o.voteHint?'hint':o.votePass?'pass':null;
     if(choice&&g.votes[seat]!==choice)actions.push(result(seat,[choice==='hint'?'voteHint':'votePass'],at+12500+Math.floor(sample(g,seat,'vote')*4000)));
-    // When no unanimous vote happens (or passes are exhausted), an uncertain bot
+    // When no unanimous vote happens, an uncertain bot
     // eventually attempts an answer instead of leaving the game permanently stuck.
     actions.push(result(seat,['buzz'],at+20500+Math.floor(sample(g,seat,'fallback')*7500)));
   }

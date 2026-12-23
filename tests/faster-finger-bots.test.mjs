@@ -20,12 +20,12 @@ test('bots give one chosen hint, then another only after unanimous request',()=>
  assert.equal(fffView(g,1).options.voteHint,false);
 });
 test('bots honour human unanimity for pass, never act for a human, or disclose plans',()=>{
- const g=make(5);const bots=[3,4];fffMove(g,0,'release',0,0);
+ const g=make(5);const bots=[3,4];g.passesLeft=0;g.passLimit=6;fffMove(g,0,'release',0,0);
  fffMove(g,1,'votePass',undefined,100); // second human has not voted
  const early=fffBotTurn(g,bots,4000);assert.equal(early,null);
  fffMove(g,2,'votePass',undefined,200);
  for(let i=0;i<2;i++){const a=fffBotTurn(g,bots,7000);assert.ok(bots.includes(a.seat));assert.equal(a.move[0],'votePass');apply(g,a,7000);}
- assert.equal(g.phase,'result');assert.equal(g.passesLeft,5);assert.deepEqual(g.points,[0,0,0,0,0]);
+ assert.equal(g.phase,'result');assert.equal(fffView(g,1).passesLeft,undefined);assert.deepEqual(g.points,[0,0,0,0,0]);
  assert.equal(fffBotTurn(g,bots,Infinity),null);
 });
 test('bot reaction and typing windows are delayed, stable, and never bypass buzzer ownership',()=>{
@@ -57,11 +57,12 @@ test('average simulated bot knowledge is neither perfect nor random noise, and i
  assert.ok(counts[1]/runs>.64&&counts[1]/runs<.84,counts.join(','));
  assert.ok(counts[1]>counts[0]);
 });
-test('exhausted passes and mixed votes cannot stall bots indefinitely',()=>{
- const g=make(3);g.passesLeft=0;fffMove(g,0,'release',0,0);fffMove(g,1,'voteHint',undefined,1);fffMove(g,2,'voteHint',undefined,2);
+test('mixed votes cannot stall bots indefinitely even with unlimited passes',()=>{
+ const g=make(3);fffMove(g,0,'release',0,0);fffMove(g,1,'voteHint',undefined,1);fffMove(g,2,'voteHint',undefined,2);
  fffMove(g,0,'release',1,3);
- const a=fffBotTurn(g,[2],30000);assert.equal(a.move[0],'buzz');
- apply(g,a,30000);assert.equal(g.phase,'answer');
+ let a=fffBotTurn(g,[2],30000);
+ if(a.move[0]==='votePass'){apply(g,a,30000);assert.equal(g.phase,'buzz');a=fffBotTurn(g,[2],30000);}
+ assert.equal(a.move[0],'buzz');apply(g,a,30000);assert.equal(g.phase,'answer');
  assert.equal(fffBotTurn(g,[2],40000),null);assert.equal(fffTick(g,40000),true);assert.equal(g.outcome.why,'timeout');
 });
 

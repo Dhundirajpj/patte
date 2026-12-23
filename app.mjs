@@ -283,13 +283,13 @@ function readQuizSettings(input={},base=quizConfig(null)){
     if(!Number.isInteger(input[key])||input[key]<min||input[key]>max)fail('Check '+catalog.fasterFinger.fields[key].label+'.');
     next[key]=input[key];
   }
-  if(Object.hasOwn(input,'genreMask'))next.category=0;
+  if(Object.hasOwn(input,'genreMask')){next.category=0;next.genreSchema=2;}
   else if(Object.hasOwn(input,'category')){
     if(!Number.isInteger(input.category)||input.category<0||input.category>catalog.fasterFinger.fields.genreMask.genres.length)fail('Choose a question genre.');
     next.category=input.category;next.genreMask=genreMaskForCategory(input.category);
   }
-  const {genreMask,category,questionDifficulty,botSkill,goal}=normalizeQuizSettings(next);
-  return {genreMask,category,questionDifficulty,botSkill,goal};
+  const {genreMask,genreSchema,category,questionDifficulty,botSkill,goal}=normalizeQuizSettings(next);
+  return {genreMask,genreSchema,category,questionDifficulty,botSkill,goal};
 }
 function setQuizConfig(room,settings){
   room.quizConfig=readQuizSettings(settings);room.quizCategory=room.quizConfig.category;
@@ -1129,6 +1129,7 @@ function validatedRules(game,input){
     rules[key]=value;
   }
   if(game==='poker')pokerConfig(rules);
+  if(game==='fasterFinger')rules.genreSchema=2;
   return rules;
 }
 setInterval(()=>{
