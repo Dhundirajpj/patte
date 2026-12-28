@@ -1,6 +1,6 @@
 import {makeStats} from './stats.mjs';
 import http from 'node:http';
-import {pokerConfig,pokerShow,canShowPoker,shownPokerCards} from './poker.mjs';
+import {pokerConfig,pokerShow,pausePoker} from './poker.mjs';
 import {randomUUID,randomBytes,randomInt,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
@@ -231,7 +231,7 @@ function applyBotMove(room,game,seat,action){
 function tickRoom(room,game,now=Date.now()){
   const cards=game.key==='badaam'?game.layout.length:null;
   const advanced=trackResult(room,game,()=>{
-    if(room.groupId&&game.key==='poker'&&game.phase!=='result'&&now>=game.deadline)game.groupAssisted=true;
+    if(room.groupId&&game.key==='poker'&&game.pausedAt==null&&game.phase!=='result'&&now>=game.deadline)game.groupAssisted=true;
     return tick(game,now,cards===null||!actingBot(room.seats[game.turn],now));
   });
   if(cards!==null&&game.layout.length>cards)game.cardSerial=(game.cardSerial??0)+1;
@@ -336,7 +336,7 @@ const current=room=>room.matches[room.game];
 const pokerDealDelay=5000;
 function syncDeal(room,g=current(room),now=Date.now()){
   const ready=(!room.ranked||room.ranked.status==='playing')&&room.game==='poker'&&!room.lobby&&g?.phase==='result'&&!completed(g)&&
-    !room.pokerPaused&&!switchReady(room,g)&&!room.nextSeats?.afterHand&&!fastForwardSeats.has(room)&&people(room).some(p=>!actingBot(p,now));
+    !room.pokerPaused&&g.pausedAt==null&&!switchReady(room,g)&&!room.nextSeats?.afterHand&&!fastForwardSeats.has(room)&&people(room).some(p=>!actingBot(p,now));
   return room.dealAt=ready?(room.dealAt??now+pokerDealDelay):null;
 }
 function checkGame(game,size){
@@ -496,7 +496,7 @@ function canFastForward(room,game,seat){
      (room.ranked&&room.ranked.status!=='playing')||
      room.seats.some((p,i)=>i!==seat&&!p.bot)||room.waiting?.length)return false;
   if(game.key==='zhabbu')return game.phase!=='result';
-  if(game.key!=='poker'||switchReady(room,game)||completed(game))return false;
+  if(game.key!=='poker'||game.pausedAt!=null||switchReady(room,game)||completed(game))return false;
   // A stack can reach zero while the player still has a live all-in hand.
   return (game.phase==='result'?game.stacks:game.initial)[seat]===0;
 }
@@ -520,19 +520,9 @@ function validateAvatar(avatar){
   if(avatar!==''&&!(typeof avatar==='string'&&Object.hasOwn(characters,avatar)))fail('Choose an available avatar.');
   return avatar;
 }
-function previousPokerReveal(room,hand,now){
-  const previous=room.previousRound;
-  return hand?.key==='poker'&&hand.phase==='play'&&previous?.key==='poker'&&room.pokerShowUntil>now?previous:null;
-}
 function roomGameState(room,hand,seat,now){
   const state={...gameView(hand,seat),cardSerial:hand.cardSerial??0,recapUntil:hand.recapUntil};
   if(fastForwardSeats.get(room)===seat||room.ranked&&room.ranked.status!=='playing')state.options={};
-  const previous=previousPokerReveal(room,hand,now);
-  if(!previous)return state;
-  state.previousRevealed=shownPokerCards(previous,now);
-  if(canShowPoker(previous,seat)){
-    state.previousReveal={dealId:previous.dealId,hand:previous.hands[seat],until:room.pokerShowUntil};
-  }
   return state;
 }
 function view(room,id){
@@ -631,6 +621,7 @@ function applySelection(room,selection){
 function start(room,{fastForward=false,includeWaiting=false}={}){
   if(!room.game) fail('Choose a game before starting.');
   const last=current(room);
+  if(last?.key==='poker'&&last.pausedAt!=null)fail('Resume poker first.',409);
   if(!room.lobby&&last&&last.phase!=='result') fail('A hand is already in progress.');
   if(!fastForward&&last?.recapUntil>Date.now())fail('The last hand is still on the table. Try again in a moment.',409);
   if(room.nextSeats&&last?.phase==='result'&&(includeWaiting||completed(last)||room.nextSeats.afterHand)){
@@ -655,7 +646,7 @@ function start(room,{fastForward=false,includeWaiting=false}={}){
   const continuing=previous&&!previous.matchWinners.length&&!previous.exhausted;
   const config=room.ranked?rankedRules(room.game):continuing?{...defaults(room.game),...previous.config}:{...rulesFor(room.game),...room.groupRules};
   room.previousRound=previous&&!previous.matchWinners.length?previous:null;
-  room.pokerShowUntil=room.game==='poker'&&room.previousRound?Date.now()+8000:null;
+  delete room.pokerShowUntil;
   room.matches[room.game]=newGame(room.game,room.size,room.game==='fillFifteen'?{...config,range}:room.game==='poker'?{...config,...room.pokerSettings}:
     room.game==='zhabbu'?{...config,multi:Boolean(room.multi)}:room.game==='fasterFinger'?{...config,...quizConfig(room)}:config,previous);
   current(room).lineup=seated;
@@ -886,14 +877,20 @@ async function gameAPI(body,req){
     return view(room,id);
   }
   if(action==='pokerShow'){
-    const hand=g?.dealId===body.dealId?g:previousPokerReveal(room,g,Date.now());
+    const hand=g;
     if(seat<0||member.bot||room.lobby||hand?.key!=='poker'||hand.dealId!==body.dealId)
       fail('Card reveal is unavailable.');
     pokerShow(hand,seat,body.choice);
+    if(body.choice!=='muck'){
+      if(room.dealAt)room.dealAt=Math.max(room.dealAt,Date.now()+pokerDealDelay);
+      if(room.ranked?.nextAt)room.ranked.nextAt=Math.max(room.ranked.nextAt,Date.now()+pokerDealDelay);
+      hand.recapUntil=Math.max(hand.recapUntil??0,Date.now()+pokerDealDelay);
+    }
   }else if(action==='move'){
     if(seat<0||room.lobby||!g) fail('You need a seat in the current hand.');
     if(fastForwardSeats.has(room))fail('Stop fast forward to play a card.',409);
     if(room.ranked&&ranked.tick(room,g,Date.now())){save();fail('This ranked match has ended.',409);}
+    if(g.key==='poker'&&body.dealId!==undefined&&body.dealId!==g.dealId)fail('The hand has changed. Please use current controls.',409);
     if(g.key==='fasterFinger'&&(body.roundId!==g.roundId||body.stageId!==g.stageId))return view(room,id);
     if(g.key==='fillFifteen'&&body.turnId!==fillFifteenTurnId(g))return view(room,id);
     if(g.key==='badaam'&&body.turnId!==undefined&&body.turnId!==badaamTurnId(g))return view(room,id);
@@ -903,9 +900,10 @@ async function gameAPI(body,req){
       fail('The turn expired. Please use the current controls.');
     }
     const delay=applyMove(room,g,seat,body.move,body.value);
-    if(body.move!=='checkFold')room.nextBot=Date.now()+delay;
+    if(!['checkFold','callAny'].includes(body.move))room.nextBot=Date.now()+delay;
   }else{
     if(!canManage(room,member)) fail('Only the host can do that.',403);
+    if(g?.key==='poker'&&g.pausedAt!=null&&['start','resetPoker','lobby','switchGame','openNext','pokerAuto'].includes(action))fail('Resume poker first.',409);
     if(fastForwardSeats.has(room)&&['start','resetPoker'].includes(action))fail('Stop fast forward first.',409);
     if(action==='roomPassword'||action==='coHost'){
       if(room.mode!=='private'||room.owner!==id)fail('Only the room owner can do that.',403);
@@ -938,6 +936,25 @@ async function gameAPI(body,req){
           room.nextGame=null;
           room.nextSeats={size,players,afterHand:body.afterHand===true};
         }
+      }
+    }else if(action==='pokerPause'){
+      if(room.game!=='poker'||room.lobby||!g||typeof body.paused!=='boolean')fail('Choose an active poker table.');
+      if(fastForwardSeats.has(room))fail('Stop fast forward first.',409);
+      const now=Date.now();
+      if(body.paused&&g.pausedAt==null){
+        tickRoom(room,g,now);
+        syncDeal(room,g,now);
+        g.pausedDealMs=room.dealAt==null?null:Math.max(0,room.dealAt-now);
+        g.pausedBotMs=Math.max(0,(room.nextBot??now)-now);
+        pausePoker(g,true,now);
+        room.dealAt=null;
+      }else if(!body.paused&&g.pausedAt!=null){
+        const elapsed=now-g.pausedAt;
+        pausePoker(g,false,now);
+        if(g.pausedDealMs!=null&&!room.pokerPaused)room.dealAt=now+g.pausedDealMs;
+        room.nextBot=now+(g.pausedBotMs??0);
+        if(room.groupSwitchAt)room.groupSwitchAt+=elapsed;
+        delete g.pausedDealMs;delete g.pausedBotMs;
       }
     }else if(action==='pokerAuto'){
       if(room.game!=='poker'||typeof body.paused!=='boolean')fail('Choose a poker dealing preference.');
@@ -1141,6 +1158,7 @@ setInterval(()=>{
     if(room.lobby)continue;
     const g=current(room);
     if(!g)continue;
+    if(g.key==='poker'&&g.pausedAt!=null)continue;
     if(room.nextGame?.afterMatch&&completed(g)){
       if(!room.groupSwitchAt){room.groupSwitchAt=now+5000;changed=true;}
       if(now>=room.groupSwitchAt&&access(room.nextGame.game).enabled){

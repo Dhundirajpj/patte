@@ -23,7 +23,7 @@ test('Match targets reflect the scoring rules and custom settings for every game
     assert.deepEqual(gameView(game,0).target,{label,value},key);
   }
 });
-import {bestHand,newPoker,pokerMove,pokerOptions,pokerShow,pokerView} from '../poker.mjs';
+import {bestHand,newPoker,pokerMove,pokerOptions,pokerShow,pokerView,pokerTick,pausePoker} from '../poker.mjs';
 import {settlePokerSession} from '../poker-session.mjs';
 import {roundScore,specials} from '../six-safe.mjs';
 const sum=a=>a.reduce((s,v)=>s+v,0);
@@ -311,24 +311,66 @@ test('Second Life protects one duplicate in a forced sequence and cannot be give
   assert.deepEqual(g.lastSaved,{seat:1,card:9,until:g.lastSaved.until});
 });
 
-test('Showdown settles pots privately, and voluntary reveals are selective, terminal and brief',()=>{
-  const g=pokerState();
+test('Contested main and side pot winners reveal both cards, not losers or refund-only seats',()=>{
+  const g=pokerState([100,200,300]);
   assert.throws(()=>pokerShow(g,0,'both'));
-  pokerMove(g,0,'check');pokerMove(g,1,'check');pokerMove(g,2,'check');
+  pokerMove(g,0,'bet',100);pokerMove(g,1,'bet',200);pokerMove(g,2,'call');
   assert.equal(g.phase,'result');
-  assert.deepEqual(pokerView(g,1).revealed,[[],[],[]]);
-  assert.equal(pokerView(g,1).ranks,undefined);
-  pokerShow(g,0,1,1000);
-  assert.deepEqual(pokerView(g,1,2200).revealed,[[g.hands[0][1]],[],[]]);
-  assert.throws(()=>pokerShow(g,0,'both',2201));
-  pokerShow(g,1,'muck',2300);
-  pokerShow(g,2,'both',2400);
-  assert.deepEqual(pokerView(g,0,3600).revealed,[[],[],g.hands[2]]);
-  assert.deepEqual(pokerView(g,0,4400).revealed,[[],[],[]]);
+  const publicView=pokerView(g,2);
+  assert.deepEqual(publicView.revealed,[g.hands[0],g.hands[1],[]]);
+  assert.deepEqual(publicView.wonPots,[300,200,0]);
+  assert.deepEqual(publicView.refunds,[0,0,0]);
+  assert.deepEqual(publicView.winningRanks,['One pair','One pair',null]);
+  const refund=pokerState([300,100,200]);
+  refund.hands=[['11♠','11♥'],['1♠','1♥'],['13♠','13♥']];
+  pokerMove(refund,0,'bet',300);pokerMove(refund,1,'call');pokerMove(refund,2,'call');
+  assert.deepEqual(pokerView(refund,0).revealed,[[],refund.hands[1],refund.hands[2]]);
+  assert.deepEqual(pokerView(refund,0).wonPots,[0,300,200]);
+  assert.deepEqual(pokerView(refund,0).refunds,[100,0,0]);
+  assert.throws(()=>pokerShow(g,0,'both'));
+  assert.throws(()=>pokerShow(g,2,'both'));
+  assert.equal(publicView.ranks,undefined);
   const next=newGame('poker',3,defaults('poker'),g);
-  const publicView=gameView(next,0);
-  assert.deepEqual(publicView.lastBoard,g.board);
-  assert.deepEqual(publicView.revealed,[[],[],[]]);
+  assert.deepEqual(gameView(next,0).lastBoard,g.board);
+  assert.deepEqual(gameView(next,0).revealed,[[],[],[]]);
+});
+test('A fold winner alone may show one original card slot, both, or keep them private',()=>{
+  for(const choice of [0,1,'both','muck']){
+    // Build an uncontested pot from opening contributions (no showdown).
+    const h=pokerState([100,100,100]);
+    h.contributed=[5,5,10];h.stacks=[95,95,90];
+    pokerMove(h,0,'bet',10);pokerMove(h,1,'fold');pokerMove(h,2,'fold');
+    assert.equal(h.showdown,false);
+    assert.deepEqual(pokerView(h,2).revealed,[[],[],[]]);
+    assert.equal(pokerView(h,0).canShow,true);
+    assert.throws(()=>pokerShow(h,1,'both'));
+    pokerShow(h,0,choice);
+    const wanted=choice==='muck'?[]:choice==='both'?h.hands[0]:h.hands[0].map((c,i)=>i===choice?c:null);
+    assert.deepEqual(pokerView(h,2).revealed,[wanted,[],[]]);
+    assert.throws(()=>pokerShow(h,0,'both'));
+  }
+});
+test('Call Any is private, cancellable, mutually exclusive, and calls or checks on the next turn',()=>{
+  const g=pokerState([100,15,100]);
+  pokerMove(g,1,'checkFold',true);pokerMove(g,1,'callAny',true);
+  assert.equal(pokerView(g,1).checkFold,false);
+  assert.equal(pokerView(g,1).callAny,true);assert.equal(pokerView(g,0).callAny,false);
+  pokerMove(g,1,'callAny',false);assert.equal(pokerView(g,1).callAny,false);
+  pokerMove(g,1,'callAny',true);pokerMove(g,0,'bet',20);
+  assert.equal(g.actions[1],'All-in');assert.equal(g.stacks[1],0);assert.equal(g.callAny[1],false);
+  const check=pokerState();pokerMove(check,1,'callAny',true);pokerMove(check,0,'check');
+  assert.equal(check.actions[1],'Check');assert.equal(check.turn,2);
+});
+test('Pausing poker freezes its authoritative deadline and prohibits actions, then resumes exactly',()=>{
+  const g=pokerState();g.deadline=26000;
+  pokerMove(g,1,'callAny',true);
+  pausePoker(g,true,1000);assert.equal(g.deadline,null);assert.equal(pokerView(g,0).remainingMs,25000);
+  assert.deepEqual(pokerOptions(g,0),{});assert.equal(pokerTick(g,181000),false);
+  assert.throws(()=>pokerMove(g,0,'check'));assert.throws(()=>pokerMove(g,1,'callAny',false));
+  assert.equal(pausePoker(g,true,181000),false);
+  pausePoker(g,false,181000);assert.equal(g.deadline,206000);
+  assert.equal(pokerTick(g,205999),false);
+  pokerMove(g,0,'check');assert.equal(g.actions[1],'Check');
 });
 
 test('The private rummy grouping checklist uses the declaration classifier',async()=>{

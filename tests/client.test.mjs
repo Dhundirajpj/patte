@@ -239,9 +239,16 @@ test('Shared client renders every game and result without dropping controls',()=
   const board=vm.runInContext(key==='mendhi'?'mendhiBoard(room.gameState,true,"Result")':
     key==='poker'?'pokerBoard(room.gameState,"Result")':'visibleTable(room.gameState,"Result")',ctx);
   const slots=key==='poker'?5:['saat','pach','mendhi','ladis','zhabbu'].includes(key)?n:2;
-  assert.match(board,/data-board-cleared/,key);
-  assert.equal((board.match(/class="card-slot empty-card-slot"/g)??[]).length,slots,key);
-  assert.doesNotMatch(board,/data-face=|data-number-card=|data-action="move"/,key);
+  if(key==='poker'){
+    assert.doesNotMatch(board,/data-board-cleared/);
+    assert.equal((board.match(/data-face=/g)??[]).length,g.board.length);
+    assert.equal((board.match(/class="card-slot empty-card-slot"/g)??[]).length,5-g.board.length);
+    assert.match(app.innerHTML,/Won [0-9,]+ chips/);
+  }else{
+    assert.match(board,/data-board-cleared/,key);
+    assert.equal((board.match(/class="card-slot empty-card-slot"/g)??[]).length,slots,key);
+    assert.doesNotMatch(board,/data-face=|data-number-card=|data-action="move"/,key);
+  }
   assert.match(board,/>Result</,key);
   if(g.lastTrick)assert.match(app.innerHTML,/Final trick|id="mk-last"/);
   if(['badaam','rummy','gulam'].includes(key)){

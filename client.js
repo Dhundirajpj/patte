@@ -284,8 +284,8 @@ const gameGuides = {
     'The shared cards arrive in stages: three on the flop, one on the turn and one on the river. Make the best five-card hand from any combination of your two cards and the five on the board.',
     'Check when nothing is owed, call to match the bet, raise to a new total for the street, or fold. No-limit means you can bet up to your whole stack. An all-in can create side pots for the players who contributed to them.',
     'The last player left wins immediately. Otherwise, the best hand wins at showdown and tied hands split the eligible pot. From highest to lowest: straight flush, four of a kind, full house, flush, straight, three of a kind, two pair, pair, high card. A royal flush is the highest straight flush.',
-    'Patte plays Ace high only. 10–J–Q–K–A is a straight. A–2–3–4–5 counts as high card unless another hand category applies. Queue Check/Fold while waiting to check if you can or fold if you face a bet.',
-    'At the result, use the buttons below your cards to muck, show one or show both. The previous hand’s offer stays available briefly after the next deal. Reveals are optional. Cards stay private at showdown and bots keep theirs private. The next hand is dealt after five seconds unless the host pauses, a game is queued, or the match is over.'
+    'Patte plays Ace high only. 10–J–Q–K–A is a straight. A–2–3–4–5 counts as high card unless another hand category applies. Queue Check/Fold while waiting to check if possible or fold when facing a bet. Queue Call Any to check or call any legal bet, including an all-in call. Tap again to cancel.',
+    'At showdown, each pot winner automatically reveals both cards at their seat, with the chips won. Uncalled bets are returned separately. If everyone folds, the winner may show either one or both cards or keep them private. The host can pause and resume the whole game with the time remaining unchanged. The next hand normally deals after five seconds.'
   ],
   fillFifteen: [
     'Start with fifteen empty slots and a random number from 1 to the chosen highest number (1,000 by default). Place it in a highlighted slot. Values must rise from left to right, leaving enough distinct integers for the blanks between them. On narrow screens, continue at the left of the next row.',
@@ -832,7 +832,7 @@ function spectatorPanel(g){
       (seat.avatar?'<span aria-hidden="true">'+h(avatarIcon(seat))+'</span> ':'')+player(i)+'</strong>'+botMark(seat)+
       (teamGame(room.game)?'<small>'+h(teamName(i%2))+'</small>':'')+
       '<span>'+(g.boards?fillPoints(score):score)+' '+t(poker?'chips':penaltyGames.has(room.game)?'Lost lives':'pts')+extra+'</span>'+
-      (g.boards?fillFifteenBoard(g.boards[i]):g.covered?.[i]?.length?faces(g.covered[i]):g.lines?'<div class="cards">'+g.lines[i].map(value=>numberCard(value)).join('')+'</div>':
+      (poker&&result?(g.revealed?.[i]?.length?faces(g.revealed[i]):'')+pokerAward(g,i):g.boards?fillFifteenBoard(g.boards[i]):g.covered?.[i]?.length?faces(g.covered[i]):g.lines?'<div class="cards">'+g.lines[i].map(value=>numberCard(value)).join('')+'</div>':
         Number.isInteger(g.counts?.[i])?'<small>'+h(tr('{0} cards',g.counts[i]))+'</small>':'')+'</li>';
   }).join('');
   return '<details id="watch-match" class="spectator-panel"><summary class="button">'+ui('Watch ongoing match')+'</summary>'+
@@ -988,9 +988,11 @@ function numberTable(game) {
 }
 function pokerControls(g){
   const o=g.options, blind=g.settings.bigBlind;
+  if(g.paused)return '<p class="poker-paused-message" role="status">'+t('Game paused · waiting for the host to resume')+'</p>';
   if(!o.fold) return g.canCheckFold?'<div class="actions poker-wait">'+
     button('Check/Fold','move','quiet','data-move="checkFold" data-value="'+(!g.checkFold)+'" aria-pressed="'+g.checkFold+'"')+
-    (g.checkFold?'<small>'+t('Check/Fold queued')+'</small>':'')+'</div>':'';
+    button('Call Any','move','quiet','data-move="callAny" data-value="'+(!g.callAny)+'" aria-pressed="'+g.callAny+'" title="Check if possible or call any legal bet, including all-in"')+
+    (g.checkFold?'<small>'+t('Check/Fold queued')+'</small>':g.callAny?'<small>'+t('Call Any queued')+'</small>':'')+'</div>':'';
   const actions=control('Fold','fold',undefined,'quiet')+
     (o.check?control('Check','check',undefined,'primary'):control('Call '+o.call,'call',undefined,'primary'));
   if(!o.bet)return '<div class="actions poker-decisions">'+actions+'</div>';
@@ -1088,14 +1090,14 @@ function pokerBoard(game,status) {
   const total = settled ? game.pots.filter(pot=>!pot.refund).reduce((sum,pot)=>sum+pot.amount,0) : game.pot;
   const board = Array.from({length:5}, (_,index) =>
     '<span class="community-slot">'+(game.board[index]?
-      !settled?card(game.board[index]):game.recapUntil>Date.now()?previewSlot(card(game.board[index]),game.recapUntil):emptyCardSlot():
+      card(game.board[index]):
       emptyCardSlot())+'</span>').join('');
   const street = ['Pre-flop','Flop','Turn','River'][game.street];
   return '<div class="poker-pot '+(settled?'settled':'')+'" aria-label="'+t(settled?'Pot awarded':'Total pot')+
     '"><span class="eyebrow">'+ui(settled?'Pot awarded':'Total pot')+'</span><div class="pot-value">'+
     '<strong>'+chipAmount(total)+'</strong><span class="pot-unit">'+t('chips')+'</span></div>'+
     '<div class="pot-chips">'+chipStack(total)+'</div></div>'+
-    '<div class="community cards"'+(settled?' data-board-cleared':'')+' aria-label="'+t('Community cards')+'">'+board+'</div>'+
+    '<div class="community cards" aria-label="'+t('Community cards')+'">'+board+'</div>'+
     '<p class="table-note">'+t(street)+' <span aria-hidden="true">·</span> '+t('Blinds')+' '+
     chipAmount(game.settings.smallBlind)+' / '+chipAmount(game.settings.bigBlind)+'</p>'+
     '<div class="poker-callout"'+(settled?' aria-hidden="true"':' role="status"')+'>'+
@@ -1110,28 +1112,25 @@ function pokerFan(game, hand, seat) {
   const folded=game.phase!=='result'&&game.folded[seat];
   const balance=game.stacks[seat];
   const cards=hand.length?'<div class="cards">'+hand.map(value=>card(folded?null:value)).join('')+
-    '</div><span class="eyebrow poker-pocket-label">'+ui(folded?'Folded':'Your private cards')+'</span>':'';
+    '</div><span class="eyebrow poker-pocket-label">'+ui(folded?'Folded':game.revealed?.[seat]?.length?'Cards shown at table':'Your private cards')+'</span>':'';
   const stack='<div class="poker-pocket-stack" role="group" aria-label="'+t('Your stack')+' · '+chipAmount(balance)+' '+t('chips')+
     '"><span class="eyebrow" aria-hidden="true">'+ui('Your stack')+'</span>'+
     (balance?chipStack(balance):'<span class="poker-empty-stack" aria-hidden="true">0 '+t('chips')+'</span>')+'</div>';
   return '<div class="poker-player-cards">'+cards+stack+'</div>';
 }
 function pokerRevealControls(g){
-  const previous=g.phase==='play';
-  const offer=previous?g.previousReveal:g.canShow?g:null;
-  if(!offer)return '';
+  if(!g.canShow||g.paused)return '';
   const action=(label,choice)=>button(label,'pokerShow','quiet',
-    'data-choice="'+choice+'" data-deal="'+h(offer.dealId)+'"');
-  const title=previous?'Show cards from the last hand?':'Show your cards?';
-  const expiry=previous?' data-expire="'+offer.until+'"':'';
-  return '<div class="poker-reveal-controls"'+expiry+' role="group" aria-label="'+t(title)+'"><strong>'+t(title)+'</strong>'+
-    '<div class="actions">'+offer.hand.map((value,i)=>action(h(tr('Show {0}',caption(value))),i)).join('')+
-    action('Show both','both')+action('Muck','muck')+'</div></div>';
+    'data-choice="'+choice+'" data-deal="'+h(g.dealId)+'"');
+  return '<div class="poker-reveal-controls" role="group" aria-label="Show cards (optional)"><strong>'+t('Won by folds · show cards?')+'</strong>'+
+    '<div class="actions">'+action(tr('Show left · {0}',caption(g.hand[0])),0)+action(tr('Show right · {0}',caption(g.hand[1])),1)+
+    action('Show both','both')+action('Don’t show','muck')+'</div></div>';
 }
-function previousPokerShows(g){
-  const shows=(g.previousRevealed||[]).flatMap((cards,i)=>cards.length?
-    ['<div><span>'+player(i)+'</span><div class="cards">'+cards.map(value=>card(value)).join('')+'</div></div>']:[]);
-  return shows.length?'<div class="last-shown"><strong>'+t('Cards shown from the last hand')+'</strong>'+shows.join('')+'</div>':'';
+function pokerAward(g,i){
+  const won=g.wonPots?.[i]??0, refund=g.refunds?.[i]??0, rank=g.winningRanks?.[i];
+  return (won?'<span class="payout poker-winnings">'+h(tr('Won {0} chips',chipAmount(won)))+'</span>':'')+
+    (refund?'<small class="poker-refund">'+h(tr('Returned {0}',chipAmount(refund)))+'</small>':'')+
+    (rank?'<small class="poker-winning-rank">'+t(rank)+'</small>':'');
 }
 function lastPokerHand(g){
   const pots=g.phase==='result'?g.pots:g.lastPots;
@@ -1146,12 +1145,15 @@ function lastPokerHand(g){
   return tableDetail('Last hand',cards+'<ul class="last-pots">'+lines+'</ul>');
 }
 function pokerDealControls(g){
+  const host=mayManageRoom()&&!room.ranked;
   const finished=g.phase==='result'&&g.matchWinners.length;
-  if(finished||room.nextGame&&g.phase==='result')return '';
+  const pause=host&&(!finished||g.paused)?button(g.paused?'Resume game':'Pause game','pokerPause',g.paused?'primary':'quiet','aria-pressed="'+Boolean(g.paused)+'"'):'';
+  if(g.paused)return '<div class="deal-controls poker-game-paused">'+(g.pausedDealMs!=null?'<small>'+h(tr('Next hand paused · {0}s left',Math.ceil(g.pausedDealMs/1000)))+'</small>':'<small>'+t('Game paused')+'</small>')+pause+'</div>';
+  if(finished||room.nextGame&&g.phase==='result')return pause;
   const status=room.pokerPaused?'<small>'+t('Auto-deal paused')+'</small>':
     room.dealAt?'<small class="deal-countdown">'+t('Next hand in')+' <span data-deadline="'+room.dealAt+'">5s</span></small>':'';
   const toggle=mayManageRoom()?button(room.pokerPaused?'Resume auto-deal':'Pause auto-deal','pokerAuto','quiet','aria-pressed="'+Boolean(room.pokerPaused)+'"'):'';
-  return status||toggle?'<div class="deal-controls">'+status+toggle+'</div>':'';
+  return status||toggle||pause?'<div class="deal-controls">'+status+pause+toggle+'</div>':'';
 }
 function fastForwardControl(g){
   if(!room.fastForward)return '';
@@ -1162,9 +1164,9 @@ function fastForwardControl(g){
 }
 function pokerActionSlots(g,next){
   const running=room.fastForward==='running';
-  return '<div class="poker-action-slot">'+fastForwardControl(g)+(running?'':pokerControls(g)+next)+'</div>'+
+  return '<div class="poker-action-slot">'+fastForwardControl(g)+(running?'':pokerControls(g)+(g.paused?'':next))+'</div>'+
     '<div class="poker-deal-slot">'+(running?'':pokerDealControls(g))+'</div>'+
-    '<div class="poker-reveal-slot">'+pokerRevealControls(g)+previousPokerShows(g)+pokerSidePots(g)+'</div>';
+    '<div class="poker-reveal-slot">'+pokerRevealControls(g)+pokerSidePots(g)+'</div>';
 }
 function pokerBreakdown(g, entry, isLatest){
   const seat=room.seat;
@@ -1815,12 +1817,12 @@ function table(){
     const badges=poker?(i===g.dealer?'<span class="dealer-button">D</span>':'')+(i===g.smallSeat?'<span class="blind-tag">SB</span>':'')+(i===g.bigSeat?'<span class="blind-tag">BB</span>':''):'';
     let fan='';
     if(flip&&i!==room.seat)fan='<div class="seat-cards public-line">'+g.lines[i].map(c=>numberCard(c)).join('')+'</div>';
-    else if(poker&&i!==room.seat&&g.revealed[i]?.length)fan='<div class="seat-cards poker-voluntary" aria-label="'+t('Cards shown')+'">'+
-      g.revealed[i].map(c=>card(c)).join('')+'</div>';
+    else if(poker&&i!==room.seat&&g.counts[i])fan='<div class="seat-cards poker-hole-cards" aria-label="'+t(g.revealed[i]?.length?'Cards shown':'Hidden cards')+'">'+
+      Array.from({length:g.counts[i]},(_,slot)=>{const face=g.revealed[i]?.[slot];return '<span class="poker-hole-slot'+(face?' poker-hole-revealed':'')+'" data-hole-slot="'+slot+'">'+card(face??null)+'</span>';}).join('')+'</div>';
     else if(!result&&g.key==='gulam'&&o.take?.length&&o.from===i)fan='<div class="seat-draw"><span class="eyebrow">'+t('Draw from')+' '+player(i)+
       '</span><div class="draw-fan">'+o.take.map(index=>card(null,'take',index,tr('Draw covered card {0}',index+1))).join('')+'</div></div>';
     else if(i!==room.seat&&g.counts[i])fan='<div class="seat-cards card-fan" aria-label="'+g.counts[i]+' hidden cards">'+Array.from({length:Math.min(g.counts[i],3)},()=>card(null)).join('')+'<small>×'+g.counts[i]+'</small></div>';
-    const pokerResult=poker&&result?(g.payouts[i]?'<span class="payout">+'+chipAmount(g.payouts[i])+' '+t('received')+'</span>':'')+(i===room.seat&&g.ownRank?'<small>'+t(g.ownRank)+'</small>':''):'';
+    const pokerResult=poker&&result?pokerAward(g,i):'';
     const placement=i===room.seat?'self':'opponent';
     const progress=flip?'<span class="six-progress" aria-label="'+h(tr('{0} of 6 unique numbers',new Set(g.lines[i]).size))+'">'+
       new Set(g.lines[i]).size+' / 6</span>':'';
@@ -1867,8 +1869,8 @@ function table(){
     (manualDeal?button('Reset match chips','resetPoker','quiet'):'')+'</div>':result&&!room.dealAt?
     '<p class="subtle">'+h(tr((flip||g.key==='zhabbu')?'Waiting for {0} to start the next round':'Waiting for {0} to start the next hand',room.hostName))+'</p>':'';
   const trump=g.trump?'<span class="trump-badge">'+t('Hukum')+' '+g.trump+(g.topSeven?' · '+t('Top sevens'):'')+'</span>':'';
-  const clock=g.deadline&&g.key!=='bluff'?'<span class="turn-clock" data-deadline="'+g.deadline+'"></span>':'';
-  const turn='<div role="status" class="turn-status '+(result?'hand-result':mine?'your-turn':'')+'"><span class="turn-dot"></span><strong>'+status+'</strong><span class="reconnect-label">'+t('Reconnecting…')+'</span>'+trump+clock+'</div>';
+  const clock=poker&&g.paused&&g.remainingMs!=null?'<span class="turn-clock frozen">'+Math.ceil(g.remainingMs/1000)+'s</span>':g.deadline&&g.key!=='bluff'?'<span class="turn-clock" data-deadline="'+g.deadline+'"></span>':'';
+  const turn='<div role="status" class="turn-status '+(result?'hand-result':mine?'your-turn':'')+'"><span class="turn-dot"></span><strong>'+(poker&&g.paused?t('Game paused')+' · '+status:status)+'</strong><span class="reconnect-label">'+t('Reconnecting…')+'</span>'+trump+clock+'</div>';
   const invalid=g.notice?.match(/^Invalid Show\. Seat (\d+) receives 80 points\.$/);
   const notice=invalid?t('Invalid declaration · 80 lost lives')+' · '+player(Number(invalid[1])-1):
     g.notice?.startsWith('Zhabbu: seat ')?'':t(g.notice);
@@ -1963,6 +1965,14 @@ function mountTable(html,layout){
           }else part.replaceWith(replacement);
         }
       }else{current.prepend(...nextParts);for(const part of oldParts)part.remove();}
+    }else if(current.classList.contains('game-poker')){
+      const alreadyShown=new Set([...current.querySelectorAll('.poker-hole-revealed')].map(slot=>slot.closest('[data-player-index]').dataset.playerIndex+':'+slot.dataset.holeSlot));
+      const nextParts=[...next.children];
+      current.prepend(...nextParts);for(const part of oldParts)part.remove();
+      if(tableMotionEnabled())for(const slot of current.querySelectorAll('.poker-hole-revealed')){
+        const id=slot.closest('[data-player-index]').dataset.playerIndex+':'+slot.dataset.holeSlot;
+        if(!alreadyShown.has(id))slot.animate?.([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:260,easing:'ease-out'});
+      }
     }else{current.prepend(...next.children);for(const part of oldParts)part.remove();}
     for(const [element,left,top] of scrollPositions)if(element?.isConnected)element.scrollTo({left,top,behavior:'instant'});
     current.dataset.size=next.dataset.size;
@@ -2802,7 +2812,7 @@ app.addEventListener('click',event=>{
       if(verandaPlay)verandaPending(el,value);
       try{
         out=await api('move',{move:el.dataset.move,value,
-          ...(room.game==='badaam'?{turnId:room.gameState?.turnId}:room.game==='fillFifteen'?{turnId:el.dataset.turnId}:{})});selected=[];zhabbuKeep=null;
+          ...(room.game==='badaam'?{turnId:room.gameState?.turnId}:room.game==='fillFifteen'?{turnId:el.dataset.turnId}:room.game==='poker'?{dealId:room.gameState.dealId}:{})});selected=[];zhabbuKeep=null;
         if(verandaPlay){update(out);return;}
       }finally{
         if(isCard)el.classList.remove('sending-card');
@@ -2812,6 +2822,8 @@ app.addEventListener('click',event=>{
       if(action==='switchGame'&&!confirm(say('End this hand? It won’t count toward the match.')))return;
       out=await api(action,{game,size,players:selectedPlayers(),multi:multiZhabbu??room.multi,...fillFifteenSettings(game,'fill-range'),...quizSettings(game,'quiz-category')});
       if(action!=='queueGame')tablePicks=null;
+    }else if(action==='pokerPause'){
+      out=await api('pokerPause',{paused:!room.gameState.paused});
     }else if(action==='pokerAuto'){
       out=await api('pokerAuto',{paused:!room.pokerPaused});
     }else if(action==='fastForward'){
@@ -2822,7 +2834,7 @@ app.addEventListener('click',event=>{
       out=await api('pokerShow',{choice,dealId:el.dataset.deal});
       toast(choice==='muck'?'Cards kept private':'Cards shown');
     }else if(action==='pokerBet'){
-      out=await api('move',{move:'bet',value:Number(document.querySelector('#bet-amount').value)});
+      out=await api('move',{move:'bet',dealId:room.gameState.dealId,value:Number(document.querySelector('#bet-amount').value)});
     }else if(action==='claim'){
       out=await api('move',{move:'claim',value:{rank:Number(document.querySelector('#claim-rank').value),cards:selected}});selected=[];
     }else{
