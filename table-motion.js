@@ -315,3 +315,77 @@ function animateCommunityCards(stage,layer,origin,board,alreadyDealt,delay=0){
     if(dealt)landCard(target,230,offset);
   });
 }
+
+// v2.44.0: compare public state, never a polling timestamp or DOM replacement.
+// Fresh joins, deal/round changes, repeated snapshots and paused turns are silent.
+function tablePresentationChanges(previous,current){
+  const plan={turn:false,buzz:false,points:[],winnings:[],clues:[]};
+  if(!previous||!current||previous.key!==current.key)return plan;
+  const identity=g=>g.key==='fasterFinger'||g.key==='fillFifteen'?g.roundId:g.tableDeal?.id;
+  if(!identity(current)||identity(previous)!==identity(current))return plan;
+  if(current.key==='fasterFinger'){
+    const oldClues=previous.clues??[],newClues=current.clues??[];
+    for(let i=0;i<Math.min(newClues.length,2);i++)if(oldClues[i]===undefined&&newClues[i]!==undefined)plan.clues.push(i);
+    plan.buzz=current.phase==='answer'&&previous.phase!=='answer';
+  }else if(!current.paused&&current.phase!=='result'&&Number.isInteger(current.turn)&&previous.turn!==current.turn){
+    plan.turn=true;
+  }
+  if(current.key==='poker'){
+    // No score bounce on ordinary bets, or when only uncalled chips are returned.
+    if(current.phase==='result'&&previous.phase!=='result')
+      plan.winnings=(current.wonPots??[]).flatMap((amount,i)=>amount>0?[i]:[]);
+  }else if(Array.isArray(previous.points)&&Array.isArray(current.points)&&previous.points.length===current.points.length){
+    plan.points=current.points.flatMap((amount,i)=>Number.isFinite(amount)&&Number.isFinite(previous.points[i])&&amount!==previous.points[i]?[i]:[]);
+  }
+  return plan;
+}
+
+function animateTablePresentation(previous,current){
+  if(!tableMotionEnabled())return;
+  const plan=tablePresentationChanges(previous,current);
+  if(!plan.turn&&!plan.buzz&&!plan.points.length&&!plan.winnings.length&&!plan.clues.length)return;
+  const stage=app.querySelector('.table-stage');
+  if(!stage)return;
+  const pulse=(element,kind)=>{
+    if(!element?.animate)return;
+    // Safari versions without a compatible Web Animations implementation must
+    // still render and play normally; animation failures are non-essential.
+    try{
+      const frames=kind==='flip'?[
+        {transform:'scaleX(.28)',opacity:.86},
+        {transform:'scaleX(1.018)',opacity:1,offset:.8},
+        {transform:'scaleX(1)',opacity:1}
+      ]:kind==='turn'?[
+        {transform:'scale(.82)',opacity:.82},
+        {transform:'scale(1.16)',opacity:1,offset:.55},
+        {transform:'scale(1)',opacity:1}
+      ]:[
+        {transform:'scale(1)'},{transform:'scale(1.09)',offset:.4},{transform:'scale(1)'}
+      ];
+      element.animate(frames,{duration:kind==='flip'?210:235,easing:'cubic-bezier(.2,.7,.2,1)'});
+    }catch{ /* decorative motion only */ }
+  };
+  if(plan.turn)pulse(stage.querySelector('.turn-dot,.mk-turn-dot'),'turn');
+  if(plan.buzz)pulse(stage.querySelector('.quiz-clock'),'turn');
+  if(plan.clues.length){
+    const slots=[...stage.querySelectorAll('[data-quiz-card]')];
+    for(const i of plan.clues){
+      const slot=slots.find(el=>el.dataset.quizCard===current.roundId+':'+i);
+      pulse(slot?.querySelector('.quiz-card-face'),'flip');
+    }
+  }
+  for(const i of plan.winnings)
+    pulse(stage.querySelector('[data-player-index="'+i+'"] .poker-winnings'),'score');
+  if(plan.points.length){
+    if(current.key==='fasterFinger'){
+      for(const i of plan.points)pulse(stage.querySelector('[data-quiz-seat="'+i+'"] .quiz-number'),'score');
+    }else if(current.key==='mendhi'){
+      for(const i of plan.points)pulse(stage.querySelector('.mk-team[data-team="'+i+'"] .mk-match-points b'),'score');
+    }else{
+      for(const seat of stage.querySelectorAll('[data-player-index]')){
+        const index=Number(seat.dataset.playerIndex);
+        if(plan.points.includes(current.key==='ladis'?index%2:index))pulse(seat.querySelector('.score-amount'),'score');
+      }
+    }
+  }
+}
