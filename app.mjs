@@ -68,6 +68,7 @@ const assets=new Map([
   ['/table-session.js','table-session.js','text/javascript; charset=utf-8'],
   ['/table-session.css','table-session.css','text/css; charset=utf-8'],
   ['/table-motion.css','table-motion.css','text/css; charset=utf-8'],
+  ['/design-polish.css','design-polish.css','text/css; charset=utf-8'],
   ['/table-motion.js','table-motion.js','text/javascript; charset=utf-8'],
   ['/mendhi.css','mendhi.css','text/css; charset=utf-8'],
   ['/mendhi-courts.webp','mendhi-courts.webp','image/webp'],

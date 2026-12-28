@@ -1,0 +1,122 @@
+/* v2.44.0: independent presentation layer. Game rules, layout grids, polling
+   and hit targets belong to the existing styles and client. No assets or
+   animation dependencies are loaded. */
+.veranda-entry { max-inline-size: 100%; }
+.veranda-hero.hero p { max-width: 37ch; line-height: 1.45; }
+.veranda-entry-fields { gap: 10px; margin-top: clamp(16px, 2.4vw, 23px); }
+.veranda-entry-fields > .actions { width: 100%; gap: 8px; }
+.veranda-entry-fields > .actions > .button { flex: 1 1 135px; min-inline-size: 0; min-height: 44px; }
+.veranda-entry-fields > .actions > .button.gold { box-shadow: 0 2px 0 #a88b53; font-weight: 750; }
+.veranda-entry #join-form { gap: 7px; }
+.veranda-entry-fields > .avatar-trigger {
+  color: #f5e8c8; background: #203e32; border-color: #a19268;
+  margin-block-start: 2px; min-height: 44px;
+}
+.veranda-entry-fields > .avatar-trigger:hover { background: #315743; color: #fff2d6; }
+.veranda-entry :is(input,button,summary):focus-visible { outline: 2px solid #f2d299; outline-offset: 3px; }
+.player-lane :is(.button,select,input:not([type=checkbox])) { min-height: 44px; }
+.player-lane:not(.player-ranked) { border-color: #cbb992; }
+.player-ranked > .player-gold { box-shadow: 0 2px 0 #b99a5c; }
+
+/* Distinct suits and genres within the existing cream card cabinet. The
+   accents are supplementary: all game names and player counts remain visible. */
+.card-cabinet .tile {
+  --cabinet-accent: #446052;
+  --cabinet-wash: #edf1e5;
+  --cabinet-paper: #fff9e9;
+  background: linear-gradient(135deg,var(--cabinet-paper) 56%,var(--cabinet-wash));
+  border: 1px solid #cdbb98;
+  border-inline-start: 4px solid var(--cabinet-accent);
+  box-shadow: 0 2px 0 #dacbb1, 0 4px 9px #3e301213;
+}
+.card-cabinet .tile[data-game="poker"],
+.card-cabinet .tile[data-game="mendhi"],
+.card-cabinet .tile[data-game="pach"] {
+  --cabinet-accent: #325c49; --cabinet-wash: #e0eadf;
+}
+.card-cabinet .tile[data-game="sixSafe"],
+.card-cabinet .tile[data-game="bhikar"] {
+  --cabinet-accent: #6d536e; --cabinet-wash: #efe4ef;
+}
+.card-cabinet .tile[data-game="fasterFinger"],
+.card-cabinet .tile[data-game="fillFifteen"] {
+  --cabinet-accent: #35636a; --cabinet-wash: #e1edf0;
+}
+.card-cabinet .tile[data-game="badaam"],
+.card-cabinet .tile[data-game="ladis"],
+.card-cabinet .tile[data-game="bluff"] {
+  --cabinet-accent: #94584b; --cabinet-wash: #f4e3dd;
+}
+.card-cabinet .tile[data-game="rummy"],
+.card-cabinet .tile[data-game="gulam"] {
+  --cabinet-accent: #3e6175; --cabinet-wash: #e3eaf0;
+}
+.card-cabinet .tile[data-game="saat"],
+.card-cabinet .tile[data-game="zhabbu"] {
+  --cabinet-accent: #887044; --cabinet-wash: #efe7d1;
+}
+.card-cabinet .tile .suit-mark {
+  color: var(--cabinet-accent); background: var(--cabinet-wash);
+  border-color: var(--cabinet-accent);
+}
+.card-cabinet .tile .suit-mark::after { color: var(--cabinet-accent); opacity: .11; }
+.card-cabinet .tile h3 { color: #213b30; line-height: 1.04; }
+.card-cabinet .tile small { color: #354a40; font-size: clamp(.77rem,1.15vw,.9rem); font-weight: 600; line-height: 1.3; }
+.card-cabinet .tile[aria-pressed="true"] {
+  border-color: #315e4a; border-inline-start-color: #315e4a;
+  background: linear-gradient(135deg,#f5f4df,#dce8d8);
+  box-shadow: 0 0 0 2px #315e4a, 0 3px 8px #25433225;
+}
+.card-cabinet .tile[aria-pressed="true"]::before { border-color: #688972; }
+.card-cabinet .tile[aria-pressed="false"]:hover { border-color: var(--cabinet-accent); background: linear-gradient(135deg,var(--cabinet-paper),var(--cabinet-wash)); }
+.card-cabinet .tile:focus-visible { outline: 3px solid #315e4a; outline-offset: 3px; }
+.catalog-toolbar .filter-counts button { min-height: 36px; font-variant-numeric: tabular-nums; }
+.catalog-toolbar .filter-counts button:focus-visible { outline: 2px solid #315e4a; outline-offset: 2px; }
+
+/* Native controls keep their semantics. Motion is only an optional enhancement:
+   no visibility, hit-testing, pointer events or gameplay timing depends on it. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.table-motion-off) :is(.veranda-entry,.player-lobby,.card-cabinet,.cabinet-selection,.room-head,.mk-tools,.play-rail,.quiz-main) :is(button.button,button.tile,button[data-action="catalogSeats"],summary.button,summary) {
+    transition: transform 130ms cubic-bezier(.2,.7,.25,1), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  :root:not(.table-motion-off) :is(.veranda-entry,.player-lobby,.card-cabinet,.cabinet-selection,.room-head,.mk-tools,.play-rail,.quiz-main) :is(button.button,button.tile,button[data-action="catalogSeats"],summary.button,summary):active:not(:disabled) {
+    transform: scale(.975);
+  }
+  :root:not(.table-motion-off) :is(.room-head,.mk-tools,.play-rail,.quiz-main,.card-cabinet) button[aria-pressed]:active:not(:disabled) {
+    transform: scaleX(1.035) scaleY(.94);
+  }
+  :root:not(.table-motion-off) .veranda-deck[open] .veranda-fan {
+    animation: patte-deck-open 160ms ease-out;
+  }
+  :root:not(.table-motion-off) #game-nav[open] nav,
+  :root:not(.table-motion-off) dialog.room-dialog[open],
+  :root:not(.table-motion-off) #feedback:not([hidden]) {
+    animation: patte-panel-arrive 175ms cubic-bezier(.2,.7,.2,1);
+  }
+}
+/* The existing rule flipped any face that re-entered the DOM. This release uses
+   one server-state-triggered animation instead, including on Safari. */
+:root:not(.table-motion-off) .quiz-card-open .quiz-card-face { animation: none; }
+@keyframes patte-panel-arrive {
+  from { opacity: .75; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes patte-deck-open {
+  from { opacity: .8; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :root:not(.table-motion-off) .card-cabinet .tile:hover:not(:active) { transform: translateY(-1px); }
+}
+/* Touch devices get the same layout and larger actual filter targets. No hover
+   dependency, no animation-driven layout shifts, no continuous animation. */
+@media (pointer: coarse) {
+  .catalog-toolbar .filter-counts button { min-height: 44px; min-width: 44px; }
+}
+@media (max-width: 640px) {
+  .veranda-hero.hero p { max-width: 34ch; }
+  .veranda-entry-fields { gap: 9px; margin-top: 15px; }
+  .card-cabinet .tile { padding-inline: 11px; }
+  .card-cabinet .tile h3 { font-size: clamp(22px,5.6vw,31px); }
+  .card-cabinet .tile small { font-size: .77rem; }
+}

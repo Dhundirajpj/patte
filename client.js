@@ -513,7 +513,7 @@ function home(){
     '<button type="button" class="veranda-mini" data-action="game" data-game="'+key+'"><span aria-hidden="true">'+coverSuits[key]+'</span>'+ui(catalog[key].name)+'</button>').join('');
   const guestHome='<section class="hero veranda-hero" aria-labelledby="veranda-title">'+
     '<picture class="veranda-picture"><source media="(max-width: 640px)" srcset="/veranda-small-v2.10.0.webp"><img src="/veranda-v2.10.0.webp" alt="" width="1440" height="960" fetchpriority="high" decoding="async"></picture>'+
-    '<div class="veranda-entry"><h1 id="veranda-title">'+ui('Cards on the veranda.')+'</h1><p>'+t('Play Indian card games and more with friends.')+'</p>'+
+    '<div class="veranda-entry"><h1 id="veranda-title">'+ui('Cards on the veranda.')+'</h1><p>'+t('Play card games, word riddles and strategy games with friends or bots.')+'</p>'+
     '<div class="veranda-entry-fields"><label class="field" for="nickname">'+ui('Your nickname')+
       '<input id="nickname" maxlength="24" autocomplete="nickname" value="'+h(name)+'" placeholder="'+t('Enter a nickname')+'"></label>'+
     '<div class="actions">'+(invited?button('Join invited table','invite','gold'):resume?button('Resume table','resume','gold'):'')+
@@ -1762,7 +1762,7 @@ function patchQuizLeaderboard(oldScores,newScores){
     const previous=positions.get(row.dataset.quizSeat);
     if(previous===undefined)continue;
     const offset=previous-row.getBoundingClientRect().top;
-    if(Math.abs(offset)>1)row.animate?.([{transform:'translateY('+offset+'px)'},{transform:'translateY(0)'}],{duration:300,easing:'ease-out'});
+    if(Math.abs(offset)>1)row.animate?.([{transform:'translateY('+offset+'px)'},{transform:'translateY(0)'}],{duration:250,easing:'cubic-bezier(.2,.7,.2,1)'});
   }
 }
 
@@ -2163,6 +2163,7 @@ function update(out,{newSolo=false}={}){
     }
   }
   if(!skipping){
+    animateTablePresentation(previous,out.gameState);
     if(out.gameState?.key!=='fasterFinger')animateTable(previous,out,oldCards,freshTable);
     showZhabbuFinishes(previous,out.gameState);
     if(soundOn)for(const [kind,time] of tableSoundCues(previous,out.gameState,freshTable,out.seat))playSound(kind,time);
