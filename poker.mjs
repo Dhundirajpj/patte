@@ -44,7 +44,7 @@ export function newPoker(n,config,previous,shuffle){
   pokerConfig(config);
   const repeat=previous&&!previous.matchWinners.length&&previous.n===n;
   const stacks=repeat?[...previous.stacks]:Array(n).fill(config.chips);
-  const g={key:'poker',dealId:randomUUID(),lastPots:previous?.pots??[],lastBoard:previous?.board?.slice()??[],n,config,stacks,initial:[...stacks],points:[...stacks],history:repeat?[...previous.history]:[],matchWinners:[],hands:Array.from({length:n},()=>[]),board:[],stock:shuffle(['♠','♥','♦','♣'].flatMap(s=>Array.from({length:13},(_,i)=>(i+1)+s))),phase:'play',street:0,bets:zeros(n),contributed:zeros(n),folded:stacks.map(v=>v===0),acted:stacks.map(v=>v===0),actedAt:Array(n).fill(null),lastRaise:config.bigBlind,currentBet:config.bigBlind,moves:0,notice:'',payouts:zeros(n),pots:[],actions:Array(n).fill(''),checkFold:Array(n).fill(false),log:[]};
+  const g={key:'poker',dealId:randomUUID(),lastPots:previous?.pots??[],lastBoard:previous?.board?.slice()??[],n,config,stacks,initial:[...stacks],points:[...stacks],history:repeat?[...previous.history]:[],matchWinners:[],hands:Array.from({length:n},()=>[]),board:[],stock:shuffle(['♠','♥','♦','♣'].flatMap(s=>Array.from({length:13},(_,i)=>(i+1)+s))),phase:'play',street:0,bets:zeros(n),contributed:zeros(n),folded:stacks.map(v=>v===0),acted:stacks.map(v=>v===0),actedAt:Array(n).fill(null),lastRaise:config.bigBlind,currentBet:config.bigBlind,moves:0,notice:'',payouts:zeros(n),pots:[],actions:Array(n).fill(''),checkFold:Array(n).fill(false),callAny:Array(n).fill(false),log:[]};
   g.sessionActions=[];
   const oldDealer=repeat?previous.dealer:randomInt(n);
   g.dealer=repeat?next(g,oldDealer,i=>stacks[i]>0):oldDealer;
@@ -58,7 +58,7 @@ export function newPoker(n,config,previous,shuffle){
   advance(g,g.bigSeat);return g;
 }
 export function pokerOptions(g,i){
-  if(g.phase==='result'||g.turn!==i)return {};
+  if(g.pausedAt!=null||g.phase==='result'||g.turn!==i)return {};
   const call=Math.max(0,g.currentBet-g.bets[i]);
   const max=g.bets[i]+g.stacks[i];
   // Multiple short all-ins cumulatively reopen action once a full raise is faced.
@@ -140,39 +140,70 @@ function act(g,i,action,value){
     g.currentBet=total;g.actions[i]=g.stacks[i]?(opening?'Bet ':'Raise to ')+total:'All-in '+total;
   }else throw Error('That poker action is unavailable.');
   recordPokerAction(g,i,statAction,Boolean(o.bet));
-  g.acted[i]=true;g.actedAt[i]=g.currentBet;g.moves++;
+  g.checkFold[i]=false;g.callAny[i]=false;g.acted[i]=true;g.actedAt[i]=g.currentBet;g.moves++;
   g.log.push({seat:i,text:g.actions[i],street:g.street});g.log=g.log.slice(-24);
   advance(g,i);
 }
 export function pokerMove(g,i,action,value){
+  if(g.pausedAt!=null)throw Error('The host has paused poker.');
   g.checkFold??=Array(g.n).fill(false);
-  if(action==='checkFold'){
-    if(g.phase==='result'||g.turn===i||!canAct(g,i)||typeof value!=='boolean')throw Error('Check/Fold is only available while waiting for your turn.');
-    g.checkFold[i]=value;
+  g.callAny??=Array(g.n).fill(false);
+  if(action==='checkFold'||action==='callAny'){
+    if(g.phase==='result'||g.turn===i||!canAct(g,i)||typeof value!=='boolean')throw Error('Queue an action only while waiting for your turn.');
+    g[action][i]=value;
+    if(value)g[action==='checkFold'?'callAny':'checkFold'][i]=false;
     return;
   }
   act(g,i,action,value);
-  while(g.phase!=='result'&&g.checkFold[g.turn]){
-    const seat=g.turn;
-    g.checkFold[seat]=false;
-    act(g,seat,pokerOptions(g,seat).check?'check':'fold');
+  while(g.phase!=='result'&&(g.checkFold[g.turn]||g.callAny[g.turn])){
+    const seat=g.turn, callAny=g.callAny[seat], options=pokerOptions(g,seat);
+    act(g,seat,options.check?'check':callAny?'call':'fold');
   }
 }
-export function pokerTick(g,now){if(g.phase!=='result'&&now>=g.deadline){pokerMove(g,g.turn,pokerOptions(g,g.turn).check?'check':'fold');g.notice='Turn timer expired · checked or folded automatically';return true;}return false;}
-export const canShowPoker=(g,seat)=>g.phase==='result'&&g.hands[seat]?.length===2&&!Object.hasOwn(g.shows??{},seat);
-export const shownPokerCards=(g,now=Date.now())=>g.hands.map((_,seat)=>g.shows?.[seat]?.until>now?g.shows[seat].cards:[]);
-export function pokerShow(g,seat,choice,now=Date.now()){
-  if(!canShowPoker(g,seat)||
-    ![0,1,'both','muck'].includes(choice))throw Error('Card reveal is unavailable.');
-  const indices=choice==='both'?[0,1]:choice==='muck'?[]:[choice];
-  (g.shows??={})[seat]={cards:indices.map(index=>g.hands[seat][index]),until:now+2000};
+export function pokerTick(g,now){if(g.pausedAt==null&&g.phase!=='result'&&now>=g.deadline){pokerMove(g,g.turn,pokerOptions(g,g.turn).check?'check':'fold');g.notice='Turn timer expired · checked or folded automatically';return true;}return false;}
+export function pausePoker(g,paused,now=Date.now()){
+  if(paused===(g.pausedAt!=null))return false;
+  if(paused){
+    g.pausedAt=now;
+    g.pausedTurnMs=g.deadline==null?null:Math.max(0,g.deadline-now);
+    g.deadline=null;
+  }else{
+    const duration=now-g.pausedAt;
+    if(g.pausedTurnMs!=null)g.deadline=now+g.pausedTurnMs;
+    if(g.recapUntil>g.pausedAt)g.recapUntil+=duration;
+    delete g.pausedAt;delete g.pausedTurnMs;
+  }
+  return true;
 }
-export function pokerView(g,i,now=Date.now()){
+export const canShowPoker=(g,seat)=>g.pausedAt==null&&g.phase==='result'&&g.showdown===false&&
+  g.handWinners?.includes(seat)&&g.hands[seat]?.length===2&&!Object.hasOwn(g.shows??{},seat);
+export const shownPokerCards=g=>g.hands.map((hand,seat)=>{
+  if(g.phase!=='result'||!g.handWinners?.includes(seat))return [];
+  if(g.showdown)return [...hand];
+  const shown=g.shows?.[seat];
+  if(!shown)return [];
+  const indices=shown.indices??hand.flatMap((card,i)=>shown.cards?.includes(card)?[i]:[]);
+  return indices.length?hand.map((card,i)=>indices.includes(i)?card:null):[];
+});
+export function pokerShow(g,seat,choice){
+  if(!canShowPoker(g,seat)||![0,1,'both','muck'].includes(choice))throw Error('Card reveal is unavailable.');
+  const indices=choice==='both'?[0,1]:choice==='muck'?[]:[choice];
+  (g.shows??={})[seat]={indices};
+}
+export function pokerPublicResult(g){
+  const revealed=shownPokerCards(g);
+  const refunds=zeros(g.n);
+  for(const pot of g.pots??[])if(pot.refund)refunds[pot.winners[0]]+=pot.amount;
+  return {revealed,showdown:Boolean(g.showdown),refunds,wonPots:g.payouts.map((amount,i)=>amount-refunds[i]),
+    winningRanks:revealed.map((cards,i)=>g.showdown&&cards.length?g.ranks?.[i]??null:null)};
+}
+export function pokerView(g,i){
+  const canQueue=g.pausedAt==null&&g.phase!=='result'&&g.turn!==i&&canAct(g,i);
   return {key:g.key,dealId:g.dealId,phase:g.phase,turn:g.turn,dealer:g.dealer,points:g.stacks,history:g.history,matchWinners:g.matchWinners,handWinners:g.handWinners,notice:g.notice,help:g.config.help,
     hand:g.hands[i],counts:g.hands.map((h,j)=>g.folded[j]?0:h.length),options:pokerOptions(g,i),board:g.board,stacks:g.stacks,bets:g.bets,contributed:g.contributed,pot:sum(g.contributed),folded:g.folded,street:g.street,
-    smallSeat:g.smallSeat,bigSeat:g.bigSeat,actions:g.actions,deadline:g.deadline,checkFold:Boolean(g.checkFold?.[i]),canCheckFold:g.phase!=='result'&&g.turn!==i&&canAct(g,i),settings:g.config,payouts:g.payouts,pots:g.pots,lastPots:g.lastPots??[],lastBoard:g.lastBoard??[],ownRank:g.ranks?.[i],log:g.log,moves:g.moves,
-    canShow:canShowPoker(g,i),
-    revealed:shownPokerCards(g,now)};
+    smallSeat:g.smallSeat,bigSeat:g.bigSeat,actions:g.actions,deadline:g.deadline,paused:g.pausedAt!=null,remainingMs:g.pausedTurnMs??null,pausedDealMs:g.pausedDealMs??null,
+    checkFold:Boolean(g.checkFold?.[i]),callAny:Boolean(g.callAny?.[i]),canCheckFold:canQueue,canCallAny:canQueue,settings:g.config,payouts:g.payouts,pots:g.pots,lastPots:g.lastPots??[],lastBoard:g.lastBoard??[],ownRank:g.ranks?.[i],log:g.log,moves:g.moves,
+    canShow:canShowPoker(g,i),...pokerPublicResult(g)};
 }
 export function pokerBot(g,i){
   const o=pokerOptions(g,i);if(!o.fold)return null;

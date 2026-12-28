@@ -1,0 +1,78 @@
+// In-process HTTP request-handler integration: no listening socket needed.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+test('Poker HTTP routes freeze and resume server time, gate reveals and preserve seat privacy',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'patte-poker-http-'));
+ const original=http.createServer,originalInterval=globalThis.setInterval,realNow=Date.now;
+ let sweep;globalThis.setInterval=(fn,ms,...args)=>ms===250?(sweep=()=>fn(...args),{unref(){return this;}}):originalInterval(fn,ms,...args);
+ let handler;
+ http.createServer=fn=>{handler=fn;return {listen(){return this;},address(){return {port:0};},close(){}};};
+ process.env.PATTE_DATA=directory;process.env.PATTE_FIREBASE_WEB_CONFIG='';process.env.PATTE_FIREBASE_SERVICE_ACCOUNT='';
+ try{
+  await import('../app.mjs');
+  assert.equal(typeof handler,'function');
+  const request=async(path,body,method='POST',cookie)=>{
+   const headers={},request={url:path,method,headers:{host:'localhost','content-type':'application/json',...(cookie?{cookie}:{})},socket:{remoteAddress:'127.0.0.1'},
+    async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(body));}};
+   let status,data;
+   const response={hasHeader:k=>Object.hasOwn(headers,k),setHeader:(k,v)=>{headers[k]=v;},writeHead(s,h){status=s;Object.assign(headers,h);},end(v){data=v;}};
+   await handler(request,response);
+   return {status,data:typeof data==='string'&&headers['Content-Type']?.includes('json')?JSON.parse(data):data,headers};
+  };
+  const post=(body,path='/api',cookie)=>request(path,body,'POST',cookie);
+  const ids=[];for(const name of ['Host','Friend','Viewer'])ids.push((await post({action:'guest',name})).data.id);
+  const call=(action,fields={},seat=0)=>post({action,id:ids[seat],...fields});
+  const code=(await call('create',{game:'poker',size:2})).data.code;
+  assert.equal((await call('join',{code},1)).status,200);
+  const now0=Date.now();let now=now0;Date.now=()=>now;
+  let state=(await call('start',{code})).data;
+  const deal=state.gameState.dealId,turn=state.gameState.turn,other=1-turn;
+  const get=async seat=>(await call('get',{code},seat)).data;
+  const move=async(seat,move,value)=>call('move',{code,move,value,dealId:deal},seat);
+  assert.equal((await call('pokerPause',{code,paused:true},1)).status,403);
+  assert.equal((await move(other,'callAny',true)).status,200);
+  now+=5000;
+  state=(await call('pokerPause',{code,paused:true})).data;
+  assert.equal(state.gameState.paused,true);
+  assert.equal(state.gameState.remainingMs,25000);
+  assert.equal(state.gameState.deadline,null);
+  now+=180000;
+  await get(1);await get(0);sweep();
+  assert.equal((await get(turn)).gameState.remainingMs,25000);
+  assert.equal((await get(other)).gameState.callAny,true);
+  assert.equal((await move(turn,'fold')).status,400);
+  assert.equal((await move(other,'callAny',false)).status,400);
+  state=(await call('pokerPause',{code,paused:false})).data;
+  assert.equal(state.gameState.deadline,now+25000);
+  assert.equal((await move(other,'callAny',false)).status,200);
+  state=(await move(turn,'fold')).data;
+  assert.equal(state.gameState.phase,'result');
+  assert.deepEqual(state.gameState.revealed,[[],[]]);
+  const win=await get(other);assert.equal(win.gameState.canShow,true);
+  assert.equal((await call('pokerShow',{code,choice:1,dealId:deal},turn)).status,400);
+  assert.equal((await call('pokerShow',{code,choice:1,dealId:deal},other)).status,200);
+  const shown=other===0?[[null,win.gameState.hand[1]],[]]:[[],[null,win.gameState.hand[1]]];
+  assert.deepEqual((await get(turn)).gameState.revealed,shown);
+  assert.equal((await call('join',{code},2)).status,200);
+  assert.deepEqual((await get(2)).spectatorState.revealed,shown);
+  assert.equal((await get(2)).spectatorState.hand,undefined);
+  now+=2000;
+  const paused=(await call('pokerPause',{code,paused:true})).data;
+  assert.equal(paused.gameState.pausedDealMs,3000);
+  assert.equal(paused.dealAt,null);
+  now+=180000;await get(0);await get(1);sweep();
+  assert.equal((await get(0)).gameState.dealId,deal);
+  const resumed=(await call('pokerPause',{code,paused:false})).data;
+  assert.equal(resumed.dealAt,now+3000);
+  now+=2999;sweep();assert.equal((await get(0)).gameState.dealId,deal);
+  now+=1;sweep();const next=await get(0);
+  assert.notEqual(next.gameState.dealId,deal);
+  assert.deepEqual(next.gameState.revealed,[[],[]]);
+  assert.equal((await call('pokerShow',{code,choice:'both',dealId:deal},other)).status,400);
+  assert.equal((await move(other,'callAny',true)).status,409);
+ }finally{http.createServer=original;globalThis.setInterval=originalInterval;Date.now=realNow;await rm(directory,{recursive:true,force:true});}
+});

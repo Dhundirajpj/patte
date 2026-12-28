@@ -314,11 +314,15 @@ test('HTTP rooms, host settings, private cards, bots, rejoin and restart persist
   assert.equal(firstDone.gameState.phase,'result');
   assert.equal(firstDone.dealAt,null);
   const firstDeal=firstDone.gameState.dealId;
-  const hostCards=(await call('get',{code:auto})).data.gameState.hand;
+  const winnerId=foldId===host?friend:host;
+  const winnerSeat=foldId===host?1:0;
+  const winnerCards=(await call('get',{code:auto},winnerId)).data.gameState.hand;
   assert.equal((await call('pokerShow',{code:auto,choice:0,dealId:firstDeal},outsider)).status,403);
-  await call('pokerShow',{code:auto,choice:0,dealId:firstDeal});
-  const opp=(await call('get',{code:auto},friend)).data;
-  assert.deepEqual(opp.gameState.revealed,[[hostCards[0]],[]]);
+  assert.equal((await call('pokerShow',{code:auto,choice:0,dealId:firstDeal},foldId)).status,400);
+  assert.equal((await call('pokerShow',{code:auto,choice:0,dealId:firstDeal},winnerId)).status,200);
+  const opp=(await call('get',{code:auto},foldId)).data;
+  const shown=winnerSeat===0?[[winnerCards[0],null],[]]:[[],[winnerCards[0],null]];
+  assert.deepEqual(opp.gameState.revealed,shown);
   const resumed=(await call('pokerAuto',{code:auto,paused:false})).data;
   assert.ok(resumed.dealAt>=Date.now()+4600);
   assert.equal(firstDone.sessionScore.matches,0);
@@ -329,7 +333,7 @@ test('HTTP rooms, host settings, private cards, bots, rejoin and restart persist
   await wait(5150);
   const still=(await call('get',{code:auto})).data;
   assert.equal(still.gameState.dealId,firstDeal);
-  assert.deepEqual(still.gameState.revealed,[[],[]]);
+  assert.deepEqual(still.gameState.revealed,shown);
   await call('pokerAuto',{code:auto,paused:false});
   let dealt;
   for(let attempt=0;attempt<26;attempt++){
@@ -342,13 +346,8 @@ test('HTTP rooms, host settings, private cards, bots, rejoin and restart persist
   assert.equal(dealt.sessionScore.pokerHands,1);
   assert.ok(dealt.gameState.lastPots.length);
   assert.equal(dealt.gameState.previousReveal,undefined);
-  const friendOffer=(await call('get',{code:auto},friend)).data.gameState.previousReveal;
-  assert.equal(friendOffer.dealId,firstDeal);
-  assert.deepEqual(dealt.gameState.previousRevealed,[[],[]]);
-  const showPrevious=await call('pokerShow',{code:auto,choice:1,dealId:firstDeal},friend);
-  assert.equal(showPrevious.status,200);
-  assert.deepEqual((await call('get',{code:auto})).data.gameState.previousRevealed,[[],[friendOffer.hand[1]]]);
-  assert.equal((await call('pokerShow',{code:auto,choice:'both',dealId:firstDeal})).status,400);
+  assert.deepEqual(dealt.gameState.revealed,[[],[]]);
+  assert.equal((await call('pokerShow',{code:auto,choice:1,dealId:firstDeal},friend)).status,400);
   const session=(await call('create',{game:'poker',size:2})).data.code;
   await call('join',{code:session},friend);
   assert.equal((await call('pokerSettings',{code:session,settings:{hands:1}})).status,200);

@@ -2485,3 +2485,33 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
  .table-fullscreen .game-fasterFinger .quiz-card-face p { font-size:1rem; }
  .table-fullscreen .game-fasterFinger .quiz-choice p { font-size:.9rem; }
 }
+
+/* Full screen is a game-only surface. All normal table tools return on exit. */
+.table-fullscreen #app > .room-head,
+.table-fullscreen #app .mk-top {
+  display:flex; justify-content:flex-end; align-items:center; flex-wrap:nowrap;
+  gap:0; min-height:0; padding-block:max(3px,env(safe-area-inset-top)) 3px;
+  padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));
+}
+.table-fullscreen #app > .room-head > :not(.room-actions),
+.table-fullscreen #app .mk-top > :not(.mk-tools),
+.table-fullscreen #app :is(.room-actions,.mk-tools) > :not([data-fullscreen-toggle]) { display:none !important; }
+.table-fullscreen #app :is(.room-actions,.mk-tools) { display:flex; flex:0 0 auto; width:auto; gap:0; margin:0; padding:0; }
+.table-fullscreen #app [data-fullscreen-toggle] { min-height:34px; padding:5px 12px; font-size:.8rem; white-space:nowrap; }
+.table-fullscreen #app:has(> .game-fasterFinger) > .room-head { padding-block:max(3px,env(safe-area-inset-top)) 3px; }
+
+.game-poker .poker-hole-cards { display:flex; gap:3px; align-items:center; justify-content:center; }
+.game-poker .poker-hole-slot { display:block; transform-origin:center; }
+.game-poker .poker-hole-slot .playing-card { width:27px;height:36px; padding:0; }
+.game-poker .poker-hole-slot .card-pip { font-size:15px; }
+.game-poker .poker-hole-slot .card-corner { font-size:8px; }
+.game-poker .poker-seat-stakes { display:flex; flex-wrap:wrap; justify-content:center; gap:2px 5px; line-height:1.1; }
+.game-poker .poker-winnings { font-size:.8rem; font-weight:800; white-space:nowrap; color:#eadd9f; }
+.game-poker .poker-refund,.game-poker .poker-winning-rank { font-size:.67rem; color:#f4e8cf; }
+.game-poker .poker-wait [aria-pressed="true"] { background:#f2cb78; color:#1c352a; border-color:#f2cb78; }
+.game-poker .frozen { color:#f2cb78; }
+.game-poker .poker-paused-message { margin:0; color:#f2cb78; font-weight:700; }
+.game-poker .deal-controls { flex-wrap:wrap; justify-content:center; gap:5px; }
+.game-poker .poker-game-paused { color:#f2cb78; }
+.table-fullscreen .game-poker .opponent-seats .table-seat.opponent { grid-template-rows:1.85rem 1.9rem 1.1rem 2.25rem minmax(1.7rem,auto); }
+.table-fullscreen .game-poker .poker-deal-slot { align-self:center; }
