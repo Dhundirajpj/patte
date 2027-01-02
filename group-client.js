@@ -41,13 +41,14 @@ function groupStatus(){
   return '<p id="group-feedback" class="group-message" role="status">'+h(groupError)+'</p>';
 }
 function groupCard(title,content,extra=''){
-  return '<section class="panel group-card"><h2>'+ui(title)+'</h2>'+content+extra+'</section>';
+  const kind=['Active table','Start a game'].includes(title)?' craft-group-table':title==='Group overview'?' craft-group-overview':['Group Stats','Group Scorebook'].includes(title)?' craft-group-scorebook':'';
+  return '<section class="panel group-card'+kind+'"><h2>'+ui(title)+'</h2>'+content+extra+'</section>';
 }
 function renderGroupDirectory(){
   const groups=groupList?.groups??[];
   const cards=groups.length?'<ul class="group-directory">'+groups.map(row=>'<li><a href="'+groupPath(row.id)+'">'+
     h(row.name)+'</a><small>'+t(groupRole(row.role))+'</small></li>').join('')+'</ul>':
-    '<p>'+ui(groupList?'Open a group invite to join your friends.':'Loading groups…')+'</p>';
+    groupList?'<p>'+ui('Open a group invite to join your friends.')+'</p>':'<div class="craft-skeleton" role="status"><span aria-hidden="true"></span><span aria-hidden="true"></span><p>'+ui('Loading groups…')+'</p></div>';
   return '<div class="group-shell"><header class="group-banner"><h1>'+ui('Groups')+'</h1></header>'+groupStatus()+
     '<div class="group-columns">'+groupCard('Your groups',cards)+groupCard('Create a group',groupList?.signedIn?
       '<form data-group-form="create" class="group-form"><label class="field">'+ui('Group name')+
@@ -305,7 +306,7 @@ function activityControls(){
     groupSelect('activity-game','Game',[['all',say('All games')],...Object.keys(groupData.games)
       .map(key=>[key,say(groupGameName(key))])],activitySelection.game)+
     groupSelect('activity-player','Player',[['',say('All players')],...groupPlayerOptions()],activitySelection.player)+'</div>'+
-    '<div class="actions group-activity-views" role="group" aria-label="'+t('Group stats view')+'">'+
+    '<div id="craft-group-segment" class="actions group-activity-views craft-segment" role="group" style="--craft-count:4;--craft-index:'+Object.keys(activityViews).indexOf(activitySelection.view)+'" aria-label="'+t('Group stats view')+'"><span aria-hidden="true" class="craft-segment-pill"></span>'+
     Object.entries(activityViews).map(([view,label])=>button(label,'groupActivityView',view===activitySelection.view?'primary':'',
       'data-view="'+view+'" aria-pressed="'+(view===activitySelection.view)+'"')).join('')+'</div>';
 }
@@ -340,7 +341,7 @@ function activityMatchTable(rows){
 }
 function renderGroupActivity(){
   if(activityError)return '<p role="status">'+ui('Could not load group stats.')+'</p>'+button('Retry','groupActivityRetry');
-  if(!activityData)return '<p role="status">'+ui('Loading group stats…')+'</p>';
+  if(!activityData)return '<div class="craft-skeleton" role="status"><span aria-hidden="true"></span><span aria-hidden="true"></span><p>'+ui('Loading group stats…')+'</p></div>';
   const {totals,rows,next,size,offset}=activityData,{drill,view}=activitySelection;
   const counters=[['Days played',totals.days],['Table sessions',totals.tables],
     ['Games played',totals.games.length],['Matches completed',totals.completed]];
@@ -499,17 +500,18 @@ function bindGroupDialog(dialog,onSuccess){
       await handleGroupForm(event.target);
       dialog.close();onSuccess?.();
       if(room)update(await api('get'));
-    },dialog);
+    },dialog,event.submitter);
   });
 }
-async function groupOperate(fn,dialog){
+async function groupOperate(fn,dialog,source){
   if(locked)return;
   locked=true;version++;
-  try{await fn();}
+  let finish=()=>{};
+  try{if(source)try{finish=globalThis.PatteCraft?.pending(source)??finish;}catch{/* optional */}await fn();}
   catch(error){
     if(dialog?.open)dialog.querySelector('.change-error').textContent=say(error.message);
     else groupOutput(error.message,true);
-  }finally{locked=false;}
+  }finally{locked=false;try{finish();}catch{/* optional */}}
 }
 function groupInviteURL(){
   const url=new URL(groupPath(groupId),location.origin);
@@ -587,6 +589,7 @@ function handleGroupAction(action,el){
       paintGroupScores();document.getElementById('group-game-filter')?.focus();
       return true;
     }
+    const priorView=activitySelection.view;
     if(action==='groupActivityView'){
       activitySelection.view=el.dataset.view;
       activitySelection.drill=null;
@@ -599,6 +602,7 @@ function handleGroupAction(action,el){
     }
     activitySelection.offset=action==='groupActivityPage'?Number(el.dataset.offset):0;
     refreshActivityControls();
+    globalThis.PatteCraft?.segment(document.getElementById('craft-group-segment'),Object.keys(activityViews).indexOf(activitySelection.view),Object.keys(activityViews).indexOf(priorView));
     const tab=()=>app.querySelector('[data-action="groupActivityView"][aria-pressed="true"]');
     tab()?.focus({preventScroll:true});
     void loadGroupActivity({reset:true}).then(()=>{

@@ -1,0 +1,251 @@
+/* v2.45.0: Patte's club design. Scoped to discovery, entry and ornament.
+   Table geometry, hit targets, fullscreen sizing and game state are owned by
+   the existing styles. No external assets, JS animation libraries or timers. */
+:root { --club-green:#123c2c; --club-ink:#163b2c; --club-gold:#f9c75c; --club-paper:#f8f3e7; }
+body.club-discovery-page { background:var(--club-paper); }
+body.club-discovery-page > .header { background:var(--club-paper); border-bottom:1px solid #d3d6c4; }
+body.club-discovery-page > .header .wordmark { font-size:clamp(39px,3.6vw,53px); color:var(--club-ink); }
+body.club-discovery-page > .header .wordmark span { color:#9c643b; }
+body.club-discovery-page > .header .nav-ranked { text-decoration:none; font-weight:700; }
+body.club-discovery-page > .header .nav-ranked:hover { text-decoration:underline; text-underline-offset:4px; }
+body.club-discovery-page #app { padding-top:20px; }
+.club-home { width:100%; }
+.club-hero { display:grid; grid-template-columns:minmax(0,.94fr) minmax(0,1.12fr); background:var(--club-green); color:#fff5d9; overflow:hidden; border-radius:3px; }
+.club-hero-copy { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-width:0; padding:clamp(28px,4.2vw,64px); padding-right:clamp(18px,2.9vw,44px); }
+.club-hero h1 { font-family:var(--serif); font-weight:400; font-size:clamp(61px,7.5vw,116px); line-height:.83; letter-spacing:-.045em; max-width:8ch; text-wrap:balance; }
+.club-hero h1:lang(mr),.club-hero h1:lang(hi) { font-size:clamp(40px,5vw,75px); line-height:1.14; max-width:14ch; letter-spacing:-.025em; }
+.club-hero h1 .ui-english { font-family:var(--sans); font-size:.23em; line-height:1.2; letter-spacing:0; }
+.club-hero p { margin-top:clamp(20px,3vw,32px); color:#e7ead8; font-size:clamp(15px,1.5vw,19px); max-width:34ch; line-height:1.45; font-weight:500; }
+.club-hero-action { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-top:clamp(20px,3.2vw,37px); }
+.club-hero .club-main-action.button { min-height:54px; padding:14px 21px; gap:26px; border-radius:3px; background:var(--club-gold); border-color:var(--club-gold); color:#213422; font-size:1rem; font-weight:750; box-shadow:0 3px 0 #b78236; }
+.club-hero-action>a:not(.button) { color:#ffebae; text-underline-offset:4px; }
+.club-main-action>span:last-child { font-size:1.2em; line-height:1; }
+.club-main-action>span:first-child { display:inline-block; }
+.club-hero-picture { display:block; position:relative; min-width:0; min-height:clamp(390px,39vw,530px); overflow:hidden; }
+.club-hero-picture img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:100% 61%; transform:scale(1.18); transform-origin:right 62%; }
+.club-entry { padding:clamp(16px,2.2vw,25px) 0; display:grid; grid-template-columns:minmax(0,1.25fr) auto minmax(0,1fr); align-items:end; gap:20px; border-bottom:1px solid #c9cbb7; }
+.club-entry-heading { min-width:0; }
+.club-entry h2 { font:400 clamp(31px,3vw,44px)/1 var(--serif); margin:0 0 14px; }
+.club-identity { display:flex; align-items:end; gap:8px; }
+.club-identity .field,.club-join .field { flex:1; min-width:0; }
+.club-identity input,.club-join input { width:100%; min-width:0; border:1px solid #9ba791; border-radius:3px; background:#fffdf7; min-height:46px; }
+.club-identity .avatar-trigger { min-height:46px; flex:none; padding-inline:10px; border-radius:3px; font-size:12px; white-space:nowrap; }
+.club-create .button,.club-join .button { min-height:46px; border-radius:3px; padding-inline:16px; white-space:normal; }
+.club-create .button { background:var(--club-green); border-color:var(--club-green); color:#fff8e8; font-weight:700; }
+.club-join { display:flex; align-items:end; gap:8px; min-width:0; }
+.club-join .button { color:var(--club-green); background:transparent; border-color:#637e68; }
+.club-entry :is(a,button,input,select):focus-visible,.club-library :is(a,button,input,select,summary):focus-visible { outline:3px solid #946326; outline-offset:3px; }
+
+/* Editorial library: two illustrated feature spreads, two compact posters,
+   then actual Indian card-game titles as a ruled bookshelf. */
+.club-library { margin-top:clamp(30px,4vw,60px); scroll-margin-top:12px; }
+.club-library .catalog-heading { margin:0 0 18px; }
+.club-library .section-title { font-size:clamp(46px,5.8vw,83px); line-height:.96; letter-spacing:-.035em; color:var(--club-ink); }
+.club-toolbar { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px 22px; padding:0 0 18px; border-bottom:1px solid #bebfae; }
+.club-tabs { --club-tab:0; position:relative; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); isolation:isolate; max-width:530px; padding:4px; background:#e3e7d4; border-radius:5px; }
+.club-tab-glide { position:absolute; z-index:-1; inset:4px auto 4px 4px; width:calc((100% - 8px)/3); border-radius:3px; background:var(--club-green); transform:translateX(calc(var(--club-tab)*100%)); }
+.club-tabs button { min-width:0; min-height:44px; border:0; border-radius:3px; color:#214631; background:transparent; font-size:.85rem; font-weight:750; padding:7px 4px; white-space:normal; line-height:1.2; }
+.club-tabs button[aria-pressed="true"] { color:#fff5dc; }
+.club-tabs .ui-english { font-size:.7em; }
+.club-discovery { min-width:0; display:flex; flex-wrap:wrap; align-items:end; justify-content:flex-end; gap:8px 14px; }
+.club-seat-filter { display:flex; align-items:center; gap:9px; min-width:0; font-size:.82rem; font-weight:650; }
+.club-seat-filter select { min-height:44px; max-width:120px; background:#fffdf7; border-color:#9ba791; border-radius:3px; padding-inline:9px; }
+.club-search { position:relative; min-width:0; }
+.club-search summary { display:flex; align-items:center; gap:7px; cursor:pointer; list-style:none; min-height:44px; white-space:nowrap; padding:8px 10px; border:1px solid #9ba791; border-radius:3px; color:#1b432f; font-size:.82rem; font-weight:700; background:#fffdf7; }
+.club-search summary::-webkit-details-marker { display:none; }
+.club-search-icon { display:inline-block; width:13px; height:13px; border:2px solid currentColor; border-radius:50%; position:relative; flex:none; margin-right:4px; }
+.club-search-icon::after { content:""; position:absolute; width:6px; height:2px; background:currentColor; transform:rotate(45deg); right:-5px; bottom:-3px; }
+.club-search input { display:block; position:absolute; z-index:5; top:calc(100% + 5px); right:0; width:clamp(175px,26vw,270px); min-height:46px; border-radius:3px; border-color:#637e68; background:#fffdf7; box-shadow:0 6px 14px #153b2520; }
+.club-search:not([open]) input { display:none; }
+.club-toolbar .catalog-count { grid-column:1/-1; color:#526454; font-weight:650; font-size:.79rem; }
+.club-collection { margin-top:24px; }
+.club-collection-heading { font:600 .95rem/1.3 var(--sans); color:#284a36; margin-bottom:12px; letter-spacing:-.01em; }
+.club-game-grid { display:grid; min-width:0; gap:14px; }
+.club-collection-table .club-game-grid { grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr); }
+.card-cabinet.club-library .club-tile { display:grid; position:relative; isolation:isolate; min-width:0; background:var(--club-tile-bg); color:var(--club-tile-ink); border:0; border-radius:3px; box-shadow:none; padding:0; gap:0; overflow:hidden; text-align:left; align-content:stretch; --club-tile-bg:#e5e7d5; --club-tile-ink:#214735; --club-card-paper:#fff6de; --club-card-ink:#1b3d2e; }
+.card-cabinet.club-library .club-tile::before { display:none; }
+.card-cabinet.club-library .club-tile:hover:not(:disabled),.card-cabinet.club-library .club-tile[aria-pressed="true"] { background:var(--club-tile-bg); color:var(--club-tile-ink); border:0; box-shadow:inset 0 0 0 3px var(--club-tile-ink); }
+.card-cabinet.club-library .club-tile[aria-pressed="true"] { box-shadow:inset 0 0 0 3px currentColor; }
+.club-tile-copy { min-width:0; z-index:1; position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:6px; }
+.card-cabinet.club-library .club-tile h3 { color:inherit; font:400 clamp(27px,3.6vw,55px)/.98 var(--serif); letter-spacing:-.03em; margin:0; overflow-wrap:anywhere; }
+.card-cabinet.club-library .club-tile small { color:inherit; font:550 .85rem/1.33 var(--sans); margin:0; }
+.club-seat-count { display:block; font:700 .75rem/1.35 var(--sans); }
+.club-tile-arrow { position:absolute; top:13px; right:13px; font-size:22px; font-weight:700; line-height:1; z-index:3; }
+.club-tile[aria-pressed="true"] .club-tile-arrow { color:#fff7dc; background:#1c4b34; border:1px solid #fff7dc; border-radius:50%; width:29px;height:29px;display:grid;place-items:center; font-size:17px; }
+.card-cabinet.club-library .club-poster { grid-template-columns:minmax(0,1fr) minmax(0,.85fr); min-height:210px; padding:clamp(18px,2vw,30px); }
+.card-cabinet.club-library .club-poster .club-tile-copy { grid-column:1; grid-row:1; padding-right:5px; }
+.club-poster .club-cover-art { grid-column:2; grid-row:1; width:100%; align-self:stretch; position:relative; min-width:0; }
+.card-cabinet.club-library .club-poster[data-game="poker"] { --club-tile-bg:#153c2c;--club-tile-ink:#fff1cf; min-height:246px; }
+.card-cabinet.club-library .club-poster[data-game="fasterFinger"] { --club-tile-bg:#dc7646;--club-tile-ink:#211e14; min-height:246px; }
+.card-cabinet.club-library .club-poster[data-game="sixSafe"] { --club-tile-bg:#efc957;--club-tile-ink:#29351f; }
+.card-cabinet.club-library .club-poster[data-game="fillFifteen"] { --club-tile-bg:#bacbc1;--club-tile-ink:#173f38; }
+.club-cover-art { --cover-size:clamp(46px,7vw,103px); display:grid; place-items:center; position:relative; pointer-events:none; }
+.cover-playing,.cover-hint,.cover-number { width:var(--cover-size); aspect-ratio:2.2/3; border-radius:5%; background:var(--club-card-paper); color:var(--club-card-ink); display:grid; place-items:center; position:absolute; border:1px solid #9b875f; box-shadow:2px 4px 0 #13291f36; font:400 calc(var(--cover-size)*.62)/1 var(--serif); }
+.cover-playing b { position:absolute; top:7%; left:9%; font:700 calc(var(--cover-size)*.22)/1 var(--sans); }
+.cover-playing i { font-style:normal; }
+.cover-playing.cover-red { color:#9c392f; }
+.cover-playing:nth-child(1),.cover-hint:nth-child(1),.cover-number:nth-child(1) { transform:translate(-33%,1%) rotate(-17deg); }
+.cover-playing:nth-child(2),.cover-hint:nth-child(2),.cover-number:nth-child(2) { transform:translate(19%,-8%) rotate(13deg); }
+.cover-playing:nth-child(3),.cover-number:nth-child(3) { transform:translate(46%,16%) rotate(24deg); }
+.cover-chip { position:absolute; width:calc(var(--cover-size)*.61); aspect-ratio:1; border-radius:50%; background:#bd4d39; border:5px dashed #f8e5b9; box-shadow:0 4px 0 #7c372e; transform:translate(75%,70%); display:grid;place-items:center; }
+.cover-chip i { width:58%;height:58%;border:1px solid #f8e5b9;border-radius:50%; }
+.cover-hint { --club-card-paper:#fde8ae; --club-card-ink:#412a1d; font-weight:700; }
+.cover-hint:nth-child(2) { background:#382f2a; color:#ffdc86; font-size:calc(var(--cover-size)*.35); }
+.cover-hint:nth-child(2) span { font-size:.6em; }
+.cover-flash { position:absolute; color:#ffecae; font-size:calc(var(--cover-size)*.7); transform:translate(78%,-72%) rotate(12deg); }
+.cover-number { font-weight:600; }
+.cover-number:nth-child(2) { background:#355744;color:#f7d77f; }
+.cover-numbers { width:min(100%,calc(var(--cover-size)*1.45)); display:grid; grid-template-columns:repeat(3,1fr); gap:4px; transform:rotate(9deg); padding:6px; border-radius:5px; background:#2c5348; box-shadow:3px 5px 0 #173b3a36; }
+.cover-numbers i { aspect-ratio:1; background:#eef0de;color:#204636;font:650 clamp(9px,1.45vw,22px)/1 var(--sans); font-style:normal; display:grid;place-items:center; border-radius:2px; }
+.cover-numbers i:empty { background:#698c78; border:1px solid #88a897; }
+.club-collection-classics .club-game-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; border-top:1px solid #bdc2ad; }
+.card-cabinet.club-library .club-classic { --club-tile-bg:transparent;--club-tile-ink:#183c2c; border-bottom:1px solid #bdc2ad; border-radius:0; grid-template-columns:90px minmax(0,1fr); align-items:center; padding:15px 14px 15px 5px; gap:13px; min-height:120px; }
+.card-cabinet.club-library .club-classic:hover,.card-cabinet.club-library .club-classic[aria-pressed="true"] { --club-tile-bg:#e4e7d2; box-shadow:none; border-bottom:1px solid #7c8f71; }
+.card-cabinet.club-library .club-classic[aria-pressed="true"] { box-shadow:inset 4px 0 #1f5638; }
+.card-cabinet.club-library .club-classic h3 { font-size:clamp(24px,2.6vw,34px); }
+.card-cabinet.club-library .club-classic small { font-size:.78rem; }
+.club-classic .club-cover-art { --cover-size:47px; width:90px; height:72px; color:inherit; }
+.club-classic .club-tile-copy { padding-right:11px; gap:4px; }
+.club-classic .club-tile-arrow { font-size:16px; top:12px; right:7px; }
+.club-classic[aria-pressed="true"] .club-tile-arrow { width:23px;height:23px;font-size:13px; }
+.club-library [hidden] { display:none!important; }
+.club-empty { padding:27px 0; color:#385340; }
+.club-empty button { color:var(--club-green); background:transparent; border:0; text-decoration:underline; font-weight:700; padding:8px; }
+.club-selection { margin-top:20px; padding:clamp(18px,3vw,30px); border:0; border-radius:3px; border-top:4px solid #1d5135; background:#e7ead9; box-shadow:none; }
+.club-selection h2 { font-size:clamp(37px,5vw,58px); color:#153d2d; }
+.club-selection>p { max-width:90ch; }
+.club-selection :is(input,select,.button) { border-radius:3px; }
+.club-selection .button.primary { background:#174731; }
+.club-selection .button:not(.primary) { border-color:#8e9f7e; }
+.club-mayasabha { display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr); background:#562f33; color:#fff1cf; margin-top:30px; overflow:hidden; border-radius:3px; }
+.club-mayasabha>div { padding:clamp(20px,3vw,40px); align-self:center; }
+.club-mayasabha h2 { font-size:clamp(40px,5vw,68px); line-height:1; }
+.club-mayasabha p { margin:9px 0 18px; }
+.club-mayasabha picture { display:block; position:relative; min-height:220px; }
+.club-mayasabha img { position:absolute; inset:0; width:100%;height:100%;object-fit:cover; object-position:center; }
+.club-mayasabha .button { background:var(--club-gold);border-color:var(--club-gold); color:#2f2620; gap:8px; border-radius:3px; }
+
+/* Signed-in lobby: avoid another three matching floating cards. */
+.club-player-lobby .player-welcome { border-bottom:1px solid #bdc2ad; padding-bottom:13px; margin-bottom:16px; }
+.club-player-lobby .player-welcome h1 { font-size:clamp(45px,6.5vw,82px); letter-spacing:-.035em; }
+.club-player-lobby .player-lanes { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); gap:0; border-top:1px solid #c4c7b4; }
+.club-player-lobby .player-lane { border:0; border-radius:0; box-shadow:none; background:transparent; padding:clamp(16px,2.3vw,26px); }
+.club-player-lobby .player-ranked { grid-row:span 2; color:#fff4d6; background:var(--club-green); border-radius:3px; }
+.club-player-lobby .player-ranked .player-gold { color:#29351f;background:var(--club-gold);border-color:var(--club-gold);box-shadow:none; }
+.club-player-lobby .player-friends { border-top:1px solid #c4c7b4; }
+.club-player-lobby .player-lane :is(input,select,.button) { border-radius:3px; }
+
+/* State-driven, static-size switches. Existing pressed state remains the
+   authoritative value; disabled and keyboard behaviour are native buttons. */
+.club-toggle.button { display:inline-flex; align-items:center; justify-content:space-between; gap:8px; }
+.club-switch { display:inline-flex; width:36px; height:22px; padding:3px; flex:none; border:1px solid #829487; border-radius:14px; align-items:center; background:#838b7b; position:relative; }
+.club-switch-knob { display:block; width:14px;height:14px; border-radius:50%; background:#fff8e6; transform:translateX(0); }
+.club-toggle[aria-pressed="true"] .club-switch { background:#2a6945; border-color:#70ad80; }
+.club-toggle[aria-pressed="true"] .club-switch-knob { transform:translateX(14px); }
+
+/* Keep every table's size and geometry: color, border shadows and typography
+   only. New decoration does not render during polls or intercept input. */
+.game-poker .table-center .pot strong { color:#ffe4a2; font-variant-numeric:tabular-nums; }
+.game-poker .poker-winnings { color:#ffe8a4; font-weight:750; }
+.game-badaam .table-center .row .playing-card:not(.back) { border-color:#bba779; }
+.game-fasterFinger .quiz-status { background:#153b2f; border-color:#76947e; }
+.game-fasterFinger .quiz-opening { color:#173f2f; background:#f1d88e; border-color:#b49756; }
+.game-fasterFinger .quiz-card-slot.quiz-card-open .quiz-card-face { background:#fff1d3; color:#123f34; border-color:#d4b974; }
+.game-fasterFinger .quiz-card-slot:not(.quiz-card-open) .quiz-card-face { background:#184d48; border-color:#8ba99a; }
+.game-fasterFinger .quiz-buzz.button { background:#f9c75c; color:#202c21; border-color:#d3a344; box-shadow:0 3px 0 #9c7535; }
+.game-fasterFinger .quiz-score.quiz-self { border-color:#b0d2aa; }
+.game-fasterFinger .quiz-score.quiz-giver { border-color:#dcbd77; }
+.game-fasterFinger .quiz-number { font-variant-numeric:tabular-nums; }
+.game-fasterFinger .quiz-scores>header { box-shadow:0 1px 0 #6c9884; }
+.game-fillFifteen .ff-slot { font-variant-numeric:tabular-nums; }
+:is(#game-links,.table-tools-panel,.mk-menu-panel,.invite-card,.music-dock-panel) { transform-origin:top right; }
+.invite-card { transform-origin:top left; }
+/* Cancel v2.44's re-entry animation on dropdowns replaced by render(), then
+   animate only genuine interactions through the optional WAAPI helper. */
+:root:not(.table-motion-off) #game-nav[open] nav { animation:none; }
+[data-club-pending="true"] { position:relative; overflow:hidden; cursor:progress; }
+[data-club-pending="true"]::after { content:""; position:absolute; inset:auto 0 0 0; height:3px;background:currentColor; opacity:.35; transform-origin:left; }
+.club-loading { min-height:340px; display:grid; grid-template-columns:1fr 1fr; background:#e4e8d6; border-radius:3px; overflow:hidden; }
+.club-loading-copy { display:grid; align-content:center; gap:14px; padding:30px; }
+.club-loading-copy span { display:block; max-width:100%; width:85%;height:35px;background:#c1cbb5;border-radius:3px; }
+.club-loading-copy span:nth-child(2) { width:65%; }
+.club-loading-copy span:nth-child(3) { width:45%;height:15px; }
+.club-loading-copy strong { color:#284a36; font-weight:650; }
+.club-loading-picture { background:#c1cbb5; }
+.club-load-error { padding:32px 0; }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.table-motion-off) .club-toggle:active:not(:disabled) .club-switch-knob { scale:1.18 .9; }
+  :root:not(.table-motion-off) .club-tab-glide { transition:transform 220ms cubic-bezier(.2,.8,.25,1); }
+  :root:not(.table-motion-off) .club-tabs button { transition:color 150ms; }
+  :root:not(.table-motion-off) .club-search[open] input { animation:club-search-in 170ms cubic-bezier(.2,.75,.25,1) both; transform-origin:top right; }
+  :root:not(.table-motion-off) .club-hero .club-main-action>span:first-child { transition:transform 110ms ease-out; }
+  :root:not(.table-motion-off) .club-hero .club-main-action:active { transform:translateY(2px);box-shadow:0 1px 0 #b78236; }
+  :root:not(.table-motion-off) [data-club-pending="true"]::after { animation:club-pending 800ms ease-out both; }
+  :root:not(.table-motion-off) .club-loading-copy span { animation:club-skeleton 450ms ease-out both; }
+}
+@keyframes club-search-in { from { transform:scaleX(.25);opacity:.4 } to { transform:scaleX(1);opacity:1 } }
+@keyframes club-pending { from { transform:scaleX(.08) } to { transform:scaleX(1) } }
+@keyframes club-skeleton { from { opacity:.5 } to { opacity:1 } }
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  :root:not(.table-motion-off) .club-poster .club-cover-art { transition:transform 180ms cubic-bezier(.22,.75,.3,1); }
+  :root:not(.table-motion-off) .club-poster:hover .club-cover-art { transform:translateY(-4px) rotate(-2deg); }
+}
+@media (max-width:1000px) {
+ .club-hero h1 { font-size:clamp(57px,8.4vw,94px); }
+ .club-entry { grid-template-columns:minmax(0,1fr) auto; gap:14px; }
+ .club-entry-heading { grid-column:1/-1; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:16px; }
+ .club-entry h2 { margin:0; }
+ .club-create { grid-column:2;grid-row:2; }
+ .club-join { grid-column:1;grid-row:2; }
+ .club-toolbar { grid-template-columns:1fr; }
+ .club-discovery { justify-content:flex-start; }
+ .club-collection-classics .club-game-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:640px) {
+ body.club-discovery-page #app { padding-top:10px; }
+ .club-hero { grid-template-columns:minmax(0,1fr); }
+ .club-hero-copy { padding:24px 22px 25px; }
+ .club-hero h1 { font-size:clamp(57px,14vw,84px); line-height:.87;max-width:10ch; }
+ .club-hero p { margin-top:15px; font-size:.91rem; max-width:36ch; }
+ .club-hero-action { margin-top:19px; }
+ .club-hero .club-main-action.button { min-height:48px; padding:10px 16px; }
+ .club-hero-picture { min-height:clamp(196px,52vw,290px); }
+ .club-hero-picture img { object-position:64% 67%; transform:none; }
+ .club-entry { grid-template-columns:minmax(0,1fr); gap:10px; padding-block:16px 20px; }
+ .club-entry-heading { grid-column:auto; grid-template-columns:minmax(0,1fr); gap:8px; }
+ .club-entry h2 { font-size:33px; }
+ .club-identity { align-items:flex-end; gap:7px; }
+ .club-identity .avatar-trigger { max-width:118px; white-space:normal; padding:5px; }
+ .club-create,.club-join { grid-column:auto;grid-row:auto; }
+ .club-create .button { width:100%; }
+ .club-join .button { flex:none; }
+ .club-library { margin-top:25px; }
+ .club-library .catalog-heading { margin-bottom:12px; }
+ .club-library .section-title { font-size:clamp(45px,10vw,61px); }
+ .club-toolbar { gap:9px; padding-bottom:12px; }
+ .club-tabs { width:100%;max-width:none; }
+ .club-tabs button { font-size:.79rem; }
+ .club-seat-filter { flex:1; justify-content:space-between; }
+ .club-discovery { align-items:center; gap:8px; }
+ .club-search input { width:min(280px,calc(100vw - 40px)); }
+ .club-collection { margin-top:17px; }
+ .club-game-grid { gap:8px; }
+ .club-collection-table .club-game-grid { grid-template-columns:minmax(0,1fr); }
+ .card-cabinet.club-library .club-poster,.card-cabinet.club-library .club-poster[data-game="poker"],.card-cabinet.club-library .club-poster[data-game="fasterFinger"] { min-height:150px; padding:18px; }
+ .club-poster .club-cover-art { --cover-size:clamp(54px,16vw,82px); }
+ .card-cabinet.club-library .club-poster h3 { font-size:clamp(34px,8vw,46px); }
+ .club-collection-classics .club-game-grid { grid-template-columns:minmax(0,1fr); }
+ .card-cabinet.club-library .club-classic { min-height:92px; padding:9px 12px; grid-template-columns:77px minmax(0,1fr); gap:11px; }
+ .club-classic .club-cover-art { width:74px; height:65px; --cover-size:42px; }
+ .card-cabinet.club-library .club-classic h3 { font-size:30px; }
+ .club-mayasabha { grid-template-columns:minmax(0,1fr); }
+ .club-mayasabha picture { min-height:155px; }
+ .club-player-lobby .player-lanes { grid-template-columns:minmax(0,1fr); }
+ .club-player-lobby .player-ranked { grid-row:auto; }
+ .club-player-lobby .player-lane { padding:15px; }
+ .club-loading { grid-template-columns:minmax(0,1fr); min-height:250px; }
+ .club-loading-picture { min-height:115px; }
+}
+
+body.club-discovery-page footer .maker-credit { display:inline-flex; align-items:center; gap:5px; }
+.club-back { justify-self:start; font-weight:700; font-size:.82rem; color:#284d32; text-underline-offset:3px; }

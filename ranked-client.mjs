@@ -25,9 +25,10 @@ function bind(id,callback,event='click'){
   $(id).addEventListener(event,async e=>{
     if(event==='submit')e.preventDefault();
     const button=e.submitter??(event==='click'&&e.currentTarget.tagName==='BUTTON'?e.currentTarget:null);
+    const finish=globalThis.PatteCraft?.pending(button)??(()=>{});
     if(button)button.disabled=true;
     try{await callback(e);}catch(error){report(error);}
-    finally{if(button)button.disabled=false;updateFind();}
+    finally{if(button)button.disabled=false;finish();updateFind();}
   });
 }
 const inputs=form=>Object.fromEntries(new FormData(form));
@@ -123,6 +124,9 @@ function sparkline(entries){
 function paintHistory(){
   const entries=personal?.history?.filter(row=>row.track===historyTrack)??[];
   const record=personal?.[historyTrack];
+  const previous=$('human-history').getAttribute('aria-pressed')==='true'?0:1;
+  $('craft-history-segment')?.style.setProperty('--craft-index',historyTrack==='human'?'0':'1');
+  globalThis.PatteCraft?.segment($('craft-history-segment'),historyTrack==='human'?0:1,previous);
   $('human-history').setAttribute('aria-pressed',String(historyTrack==='human'));
   $('bot-history').setAttribute('aria-pressed',String(historyTrack==='bot'));
   $('rank-record').textContent=record?`${record.wins} wins · ${record.draws} draws · ${record.losses} losses`:'';
@@ -170,11 +174,14 @@ async function loadBoard(cursor=null){
   const region=inputs($('region-filter'));
   const revision=++requestNo;
   if(scope!=='global'&&(!region.country||scope==='state'&&!region.state.trim())){
-    $('board').replaceChildren();$('board-note').textContent='Choose a region, then select Apply.';
+    $('board').removeAttribute('aria-busy');$('board').replaceChildren();$('board-note').textContent='Choose a region, then select Apply.';
     $('paging').hidden=$('near-section').hidden=true;
     return;
   }
-  const data=await api('leaderboard',{game:gameId(),scope,...region,cursor});
+  $('board').setAttribute('aria-busy','true');
+  let data;
+  try{data=await api('leaderboard',{game:gameId(),scope,...region,cursor});}
+  finally{if(revision===requestNo)$('board').removeAttribute('aria-busy');}
   if(revision===requestNo){
     paintBoard(data,cursor===null);
     if(profile?.name&&jumpToResults){
@@ -200,7 +207,9 @@ bind('first-page',()=>loadBoard());
 bind('human-history',()=>{historyTrack='human';rememberSelection();paintHistory();});
 bind('bot-history',()=>{historyTrack='bot';rememberSelection();paintHistory();});
 document.querySelectorAll('[data-scope]').forEach(button=>button.addEventListener('click',()=>{
+  const scopes=['global','country','state'],previous=scopes.indexOf(scope);
   scope=button.dataset.scope;
+  globalThis.PatteCraft?.segment($('craft-region-segment'),scopes.indexOf(scope),previous);
   for(const item of document.querySelectorAll('[data-scope]'))item.setAttribute('aria-pressed',String(item===button));
   $('region-filter').hidden=scope==='global';
   $('state-filter').hidden=scope!=='state';
@@ -208,6 +217,7 @@ document.querySelectorAll('[data-scope]').forEach(button=>button.addEventListene
 }));
 try{
   settings=await api('config');
+  message();
   firebase=settings.firebase;
   $('rank-game').innerHTML=Object.entries(settings.formats).map(([key,format])=>'<option value="'+key+'">'+esc(format.name)+'</option>').join('');
   const selected=initial.get('game')??rememberedGame;

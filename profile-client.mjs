@@ -31,11 +31,12 @@ function bind(id,run,event='click',feedback='account-message'){
   $(id).addEventListener(event,async e=>{
     if(event==='submit')e.preventDefault();
     const button=e.submitter??(event==='click'?e.currentTarget:null);
+    const finish=globalThis.PatteCraft?.pending(button)??(()=>{});
     if(button)button.disabled=true;
     message('',false,feedback);
     try{await run(e);}
     catch(error){message(explanations[error.code]??(error.code?'This request could not be completed. Try again.':error.message),true,feedback);}
-    finally{if(button)button.disabled=false;}
+    finally{if(button)button.disabled=false;finish();}
   });
 }
 function showProfile(row,identity){

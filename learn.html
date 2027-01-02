@@ -9,14 +9,18 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/membership.css">
   <script type="module" src="/learn-ads.mjs"></script>
+  <link rel="stylesheet" href="/club-craft.css">
+  <script src="/club-craft.js" defer></script>
 </head>
-<body class="club-page">
+<body class="club-page craft-guide-page">
   <header class="header"><div class="shell"><a class="wordmark" href="/">Patte<span>.in</span></a><a href="/">Back to games</a></div></header>
   <main class="shell club-content">
     <section class="club-hero">
       <h1>Find a game for your table</h1>
       <p>Choose by group size and learn what to watch for in your first hand.</p>
     </section>
+    <div class="craft-guide-tools"><label for="guide-query">Search card guides<input id="guide-query" type="search" placeholder="Game, players or rule" autocomplete="off"></label><button type="button" class="button" id="guide-clear" hidden>Clear</button><span id="guide-count" role="status"></span></div>
+    <p id="guide-empty" hidden>No guides match your search.</p>
     <div class="card-guide">
       <article><div class="guide-type">2 players</div><h2>Saat-Aath</h2><p>Both players have a trick quota. Follow the suit that was led. Your hand and the face-up cards in front of you both count when deciding which cards you can play.</p><a href="/#game-saat">Read the Saat-Aath rules</a></article>
       <article><div class="guide-type">3 players</div><h2>Pach-Teen-Do</h2><p>The quotas for the three players are five, three, and two tricks. The quotas rotate. Count how many tricks you still need before deciding whether to spend a high card.</p><a href="/#game-pach">Read the Pach-Teen-Do rules</a></article>

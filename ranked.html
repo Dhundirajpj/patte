@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/ranked.css">
   <script type="module" src="/ranked-client.mjs"></script>
+  <link rel="stylesheet" href="/club-craft.css">
+  <script src="/club-craft.js" defer></script>
 </head>
 <body class="rankings">
   <header class="header"><div class="shell"><a class="wordmark" href="/">Patte<span>.in</span></a><div class="header-tools"><a class="rank-back" href="/">Play lobby</a><!--site-account--></div></div></header>
@@ -17,7 +19,7 @@
       <div><h1 id="rank-title">Patte Rankings</h1><p>Find your next opponent. See how your game is changing.</p></div>
       <span class="rank-suits" aria-hidden="true">♠ ♡ ♣ ♢</span>
     </section>
-    <p class="rank-message" id="rank-message" role="status"></p>
+    <p class="rank-message" id="rank-message" role="status">Loading rankings…</p>
     <div class="rank-layout">
       <aside class="rank-side" id="account" aria-label="Ranked account">
         <section class="rank-panel" id="signin" hidden>
@@ -41,7 +43,7 @@
           <h2 id="standing-title">Your standing</h2>
           <p class="rank-help" id="standing-status" role="status" hidden></p>
           <div class="rank-metrics" id="ratings"></div>
-          <div class="rank-actions">
+          <div id="craft-history-segment" class="rank-actions craft-segment" style="--craft-count:2;--craft-index:0"><span aria-hidden="true" class="craft-segment-pill"></span>
             <button class="button" id="human-history" aria-pressed="true">Player results</button>
             <button class="button" id="bot-history" aria-pressed="false">Bot results</button>
           </div>
@@ -51,7 +53,7 @@
         </section>
         <section class="rank-panel" aria-labelledby="leaders">
           <h2 id="leaders">Leaderboard</h2>
-          <div class="rank-actions rank-scopes" aria-label="Leaderboard region">
+          <div id="craft-region-segment" class="rank-actions rank-scopes craft-segment" aria-label="Leaderboard region" style="--craft-count:3;--craft-index:0"><span aria-hidden="true" class="craft-segment-pill"></span>
             <button class="button" data-scope="global" aria-pressed="true">Global</button>
             <button class="button" data-scope="country" aria-pressed="false">Country</button>
             <button class="button" data-scope="state" aria-pressed="false">State</button>

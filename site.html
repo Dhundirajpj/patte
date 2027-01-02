@@ -13,19 +13,23 @@
   <link rel="stylesheet" href="/table-session.css">
   <link rel="stylesheet" href="/table-motion.css">
   <link rel="stylesheet" href="/design-polish.css">
+  <link rel="stylesheet" href="/club-experience.css">
   <script src="/locales.js" defer></script>
   <script src="/table-session.js" defer></script>
   <script src="/table-motion.js" defer></script>
   <script src="/group-client.js" defer></script>
+  <script src="/club-experience.js" defer></script>
   <script src="/client.js" defer></script>
+  <link rel="stylesheet" href="/club-craft.css">
+  <script src="/club-craft.js" defer></script>
 </head>
 <body><!--site-player-->
   <header class="header"><div class="shell">
     <a class="wordmark" href="/">Patte<span>.in</span></a>
-    <div class="header-tools"><a class="nav-ranked" href="/ranked">Rankings</a><a class="nav-ranked nav-groups" id="nav-groups" href="/groups">Groups</a><label class="language-control"><span id="language-label">Language</span><select id="language"><option value="en">English</option><option lang="mr" value="mr">मराठी</option><option lang="hi" value="hi">हिन्दी</option></select></label><details class="game-nav" id="game-nav"><summary id="browse-label">Browse games</summary><nav id="game-links" aria-label="Game links"></nav></details><!--site-account--></div>
+    <div class="header-tools"><a class="nav-ranked" href="/ranked">Rankings</a><a class="nav-ranked nav-groups" id="nav-groups" href="/groups">Groups</a><label class="language-control"><span id="language-label">Language</span><select id="language"><option value="en">English</option><option lang="mr" value="mr">मराठी</option><option lang="hi" value="hi">हिन्दी</option></select></label><details class="game-nav" id="game-nav"><summary id="browse-label">Game rules</summary><nav id="game-links" aria-label="Game links"></nav></details><!--site-account--></div>
   </div></header>
   <!--site-announcement-->
-  <main class="shell" id="app"></main>
+  <main class="shell" id="app"><div class="club-loading" role="status" aria-label="Loading Patte"><div class="club-loading-copy"><span></span><span></span><span></span><strong>Loading Patte…</strong></div><div class="club-loading-picture" aria-hidden="true"></div></div></main>
   <div id="feedback" hidden role="status"></div>
   <footer class="shell"><span class="maker-credit"><span id="credit-label">Developed by Dhundi</span> <span class="maker-heart" aria-label="with love">♥︎</span></span><span id="site-totals" hidden></span><a href="/learn">Card guides</a></footer>
 </body>

@@ -50,6 +50,7 @@ async function perform(action,fields){
   if(busy)return;
   busy=true;
   const buttons=[...document.querySelectorAll('.membership-actions button')];
+  const source=$('membership-'+action),finish=globalThis.PatteCraft?.pending(source)??(()=>{});
   for(const button of buttons)button.disabled=true;
   feedbackText();
   try{
@@ -58,7 +59,7 @@ async function perform(action,fields){
     if(action==='start'&&data.checkout)location.assign(data.checkout);
     if(action==='cancel')feedbackText(data.premium?'Renewal cancelled. Your paid access continues until the end of its billing period.':'Billing status updated.');
   }catch(error){feedbackText(error.message,true);}
-  finally{for(const button of buttons)button.disabled=false;busy=false;}
+  finally{for(const button of buttons)button.disabled=false;finish();busy=false;}
 }
 
 $('membership-start').addEventListener('click',()=>{

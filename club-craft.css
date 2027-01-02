@@ -1,0 +1,164 @@
+/* Patte club design system — editorial surfaces, truthful state, and bounded
+   interactions. Never changes table viewport geometry, card dimensions,
+   positioning, touch targets, timer logic, overflow or full-screen controls. */
+:root{--craft-forest:#123c2c;--craft-paper:#f8f3e7;--craft-cream:#fff9eb;--craft-gold:#f9c75c;--craft-ink:#173b2c;--craft-line:#c3c8b2;--craft-muted:#496351;}
+/* Setup follows the artwork rather than a generic settings card. */
+.club-selection .craft-setup-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(78px,145px);gap:16px;align-items:center;border-bottom:1px solid #aebda2;padding-bottom:14px;}
+.craft-setup-head .club-cover-art{--club-card-paper:#fff5d6;--club-card-ink:#173b2c;--cover-size:clamp(42px,7vw,75px);height:100px;overflow:visible;}
+.club-selection .craft-setup-description{line-height:1.65;color:#274a36;}
+.club-selection .craft-setup-actions{border-top:1px solid #aebda2;padding-top:16px;align-items:end;}
+.club-selection .craft-setup-actions .primary{min-height:46px;font-weight:750;box-shadow:0 2px 0 #0d2a1d;}
+.club-selection .selection-rules{font-weight:650;text-underline-offset:4px;}
+.club-selection .quiz-setup{background:#f6f3e5;color:#173c2c;border:1px solid #aab79b;border-radius:3px;padding:clamp(12px,2vw,20px);}
+.club-selection .quiz-setup legend{font-weight:750;}
+.club-selection .quiz-genres label{border-color:#a9b69b;}
+/* Rules as an editorial index rather than fourteen floating panels. */
+body.club-discovery-page .rulebook{border-top:2px solid var(--craft-forest);padding-top:24px;margin-top:40px;}
+body.club-discovery-page .rulebook-heading h2{font-size:clamp(38px,5.5vw,70px);letter-spacing:-.035em;}
+body.club-discovery-page .rule-entry{border:0;border-bottom:1px solid var(--craft-line);border-radius:0;background:transparent;box-shadow:none;margin:0;}
+body.club-discovery-page .rule-entry summary{padding-block:14px;min-height:44px;color:var(--craft-ink);font-weight:700;}
+body.club-discovery-page .rule-entry[open]{background:#e9eddb;}
+body.club-discovery-page .rule-detail{border-top:1px solid var(--craft-line);padding:12px clamp(12px,3vw,26px) 20px;}
+body.club-discovery-page .rule-steps{line-height:1.65;max-width:90ch;}
+.craft-lobby-browse{background:var(--craft-forest);color:#fff4d7;border-color:var(--craft-forest);min-height:44px;}
+/* Before play: truthful room capacity and stronger table/setup hierarchy.
+   The felt and seat placements remain original. */
+.craft-lobby-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.craft-lobby-heading h2,.craft-lobby-heading p{margin:0 0 6px;}
+.craft-capacity{min-width:min(145px,100%);display:grid;gap:7px;color:var(--craft-ink);}
+.craft-capacity strong{font-size:1.35rem;font-variant-numeric:tabular-nums;}
+.craft-capacity progress{width:100%;height:9px;border:0;border-radius:3px;accent-color:#245d3e;}
+.craft-capacity progress::-webkit-progress-bar{background:#dbe1ce;border-radius:3px;}
+.craft-capacity progress::-webkit-progress-value{background:#245d3e;border-radius:3px;}
+.private-lobby.club-lobby{border:1px solid var(--craft-line);border-radius:4px;background:var(--craft-paper);box-shadow:none;}
+.club-lobby .room-picker{border-top:1px solid var(--craft-line);padding-top:17px;}
+.club-lobby .lobby-game-card{border-radius:3px;}
+.club-lobby .lobby-game-card[aria-pressed=true]{outline:2px solid #235538;outline-offset:-2px;background:#e1ebd7;}
+.club-lobby .club-seat.occupied{border-color:#dbca95;}
+.club-lobby .club-seat.own{box-shadow:inset 0 0 0 1px #f6d879;}
+.club-lobby .club-table-center .gold{background:var(--craft-gold);color:#253625;font-weight:750;}
+.club-lobby .club-seating summary{font-weight:700;}
+/* Group spaces: one featured live table, quiet membership/statistics. */
+.group-shell .group-banner{background:var(--craft-forest);border:0;border-radius:3px;padding:clamp(18px,3vw,36px);}
+.group-banner h1{font-size:clamp(38px,5vw,70px);letter-spacing:-.035em;line-height:1.06;}
+.group-shell .group-card{border:0;border-top:1px solid var(--craft-line);border-radius:0;box-shadow:none;background:transparent;}
+.group-shell .group-card h2{font-size:clamp(25px,3vw,38px);letter-spacing:-.02em;color:var(--craft-ink);}
+.group-shell .craft-group-table{background:var(--craft-forest);color:#fff4d7;border:0;border-radius:3px;min-width:0;}
+.group-shell .craft-group-table h2{color:#fff4d7;font-size:clamp(32px,4vw,50px);}
+.craft-group-table p>strong{font:500 clamp(22px,3vw,35px)/1.2 var(--serif);display:inline;}
+.craft-group-table .button{background:#f2e7c8;color:#193b2a;border-color:#d9c58f;}
+.craft-group-table .button.primary{background:var(--craft-gold);border-color:var(--craft-gold);color:#293322;font-weight:750;}
+.craft-group-table summary{color:#293322;}
+.craft-group-table .field,.craft-group-table .inline-check,.craft-group-table legend,.craft-group-table small{color:#f3eddb;}
+.craft-group-table .quiz-setup{background:#254d3a;color:#fff4d7;}
+.craft-group-table input,.craft-group-table select{background:#fff9eb;color:#173b2c;}
+.group-shell .group-totals{border-bottom:1px solid var(--craft-line);padding-bottom:14px;gap:18px;}
+.group-shell .group-totals b{font-weight:650;}
+.group-shell .group-directory li{border-bottom:1px solid var(--craft-line);padding-block:12px;}
+.group-shell .group-directory a{font-size:1.15rem;font-weight:700;text-underline-offset:3px;}
+.group-shell .group-activity-totals{gap:0;border-block:1px solid var(--craft-line);}
+.group-shell .group-activity-totals>div{background:transparent;border:0;border-inline-end:1px solid var(--craft-line);border-radius:0;}
+.group-shell .group-activity-totals>div:last-child{border-inline-end:0;}
+.group-shell .group-activity-totals dd{font-weight:650;}
+.group-shell .group-stat-scroll{background:var(--craft-cream);}
+.group-shell .group-stats thead th{background:#e1e8d5;color:var(--craft-ink);}
+.group-shell .group-stats tbody th{background:var(--craft-cream);}
+.group-shell .group-stats tbody tr:nth-child(even){background:#eeeedf;}
+/* Shared selection pill. Native buttons own clicks, focus and aria-pressed. */
+.craft-segment{--craft-count:3;--craft-index:0;position:relative;isolation:isolate;display:grid!important;grid-template-columns:repeat(var(--craft-count),minmax(0,1fr));gap:0!important;padding:4px;border-radius:5px;background:#e2e8d7;max-width:100%;width:fit-content;min-width:min(100%,270px);}
+.craft-segment-pill{position:absolute;z-index:-1;inset:4px auto 4px 4px;width:calc((100% - 8px)/var(--craft-count));border-radius:3px;background:var(--craft-forest);transform:translateX(calc(var(--craft-index)*100%));pointer-events:none;}
+.craft-segment .button,.rank-panel .craft-segment .button{position:relative;min-width:0;min-height:44px;white-space:normal;border:0!important;box-shadow:none!important;border-radius:3px;background:transparent!important;color:var(--craft-ink);font-weight:650;padding:8px 12px;line-height:1.25;}
+.craft-segment .button[aria-pressed=true],.rank-panel .craft-segment .button[aria-pressed=true]{color:#fff6dc!important;}
+.craft-segment .button:focus-visible{outline:2px solid #b27231;outline-offset:-2px;}
+/* Ranking page, real statistics with a single focus on finding a table. */
+body.rankings,body.account-page,body.club-page{background:var(--craft-paper);color:var(--craft-ink);}
+.rankings .rank-hero{background:var(--craft-forest);color:#fff3d6;box-shadow:none;border:0;border-radius:3px;padding:clamp(22px,4vw,42px);margin-bottom:25px;}
+.rankings .rank-hero h1{font-size:clamp(44px,6.7vw,88px);letter-spacing:-.035em;}
+.rankings .rank-suits{color:var(--craft-gold);}
+.rankings .rank-layout{grid-template-columns:minmax(235px,1fr) minmax(0,2.5fr);gap:24px;}
+.rankings .rank-panel{border:0;border-top:1px solid var(--craft-line);border-radius:0;background:transparent;box-shadow:none;padding:clamp(12px,2vw,22px) 0;}
+.rankings .rank-play{padding:clamp(16px,2.5vw,24px);background:var(--craft-forest);color:#fff4d7;border-radius:3px;}
+.rankings .rank-play h2{font-size:clamp(25px,3vw,36px);}
+.rankings .rank-play :is(.rank-help,label){color:#ede9d3;}
+.rankings .rank-play .button{background:#f9edcf;color:#193b2a;border-color:#d6c389;min-height:44px;}
+.rankings .rank-play .button.primary{background:var(--craft-gold);font-weight:700;border-color:var(--craft-gold);}
+.rankings .rank-metrics{gap:0;border-block:1px solid var(--craft-line);margin-bottom:12px;}
+.rankings .rank-metrics>div{background:transparent;border:0;border-inline-end:1px solid var(--craft-line);border-radius:0;padding:12px;}
+.rankings .rank-metrics>div:last-child{border-inline-end:0;}
+.rankings .rank-table thead{background:#e1e8d5;}
+.rankings .rank-table :is(td,th){padding-block:12px;}
+.rankings .rank-table tbody tr[data-you=true]{background:#e4edd9;}
+.rankings .rank-table td:nth-child(3){font-weight:700;}
+.rankings .rank-table tbody tr:nth-child(1) td:first-child{color:#79510f;font-weight:750;}
+/* Account and membership: distinct sections; real plan/status only. */
+.account-page .account-intro{border-color:var(--craft-line);}
+.account-page .account-intro h1{font-size:clamp(45px,6.5vw,83px);letter-spacing:-.035em;}
+.account-page .account-panel{border:0;border-top:1px solid var(--craft-line);border-radius:0;background:transparent;box-shadow:none;}
+.account-page .account-plan{background:var(--craft-forest);color:#fff4d7;border-radius:3px;}
+.account-page .account-plan-name{font-size:clamp(33px,5vw,55px);color:var(--craft-gold);}
+.account-page .account-plan .button{background:var(--craft-gold);border-color:var(--craft-gold);}
+.account-page .account-signin{background:#e5ead8;padding:clamp(18px,4vw,36px);border-radius:3px;}
+.account-page .account-signin #google{width:100%;min-height:46px;background:var(--craft-forest);}
+.account-page .account-signin .account-actions .button{min-height:44px;}
+.account-page .account-panel input,.account-page .account-panel select{border-radius:3px;}
+.club-page .club-hero{background:var(--craft-forest);border:0;box-shadow:none;border-radius:3px;padding:clamp(22px,4.5vw,48px);}
+.club-page .club-hero h1{font-size:clamp(43px,6.5vw,83px);letter-spacing:-.035em;line-height:.98;}
+.craft-membership-page .membership-panel{border:0;border-top:1px solid var(--craft-line);border-radius:0;background:transparent;max-width:100%;padding-inline:0;}
+.craft-membership-page #membership-details:not([hidden]){background:var(--craft-forest);color:#fff4d7;padding:clamp(16px,3vw,27px);border-radius:3px;}
+.craft-membership-page .membership-price{color:var(--craft-gold);font-size:clamp(35px,5vw,60px);}
+.craft-membership-page .membership-actions .primary{min-height:46px;font-weight:750;}
+/* Guides: useful in-page search and a readable index, not matching cards. */
+.craft-guide-tools{display:flex;align-items:end;flex-wrap:wrap;gap:10px;border-bottom:1px solid var(--craft-line);padding:0 0 14px;margin-bottom:8px;}
+.craft-guide-tools label{display:grid;gap:5px;flex:1 1 220px;max-width:460px;font-weight:700;}
+.craft-guide-tools input{min-width:0;width:100%;min-height:44px;border-radius:3px;background:#fffdf7;}
+.craft-guide-tools #guide-count{color:var(--craft-muted);font-size:.85rem;align-self:center;}
+.craft-guide-page .card-guide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;}
+.craft-guide-page .card-guide article{border:0;border-bottom:1px solid var(--craft-line);border-radius:0;box-shadow:none;background:transparent;padding:20px 22px 20px 0;display:flex;flex-direction:column;min-width:0;}
+.craft-guide-page .card-guide article:nth-child(even){border-inline-start:1px solid var(--craft-line);padding-inline:22px 0;}
+.craft-guide-page .card-guide h2{order:-1;font-size:clamp(24px,3vw,37px);letter-spacing:-.02em;}
+.craft-guide-page .guide-type{margin:6px 0 0;color:var(--craft-muted);font-weight:650;}
+.craft-guide-page .card-guide article a{margin-top:auto;font-weight:700;text-underline-offset:4px;}
+/* Mayasabha keeps its own narrative artwork and visual identity. */
+.kt .kt-seat.mine{box-shadow:inset 0 0 0 2px #ddc17c;}
+.kt .kt-result .gh-verdict{font-weight:650;letter-spacing:-.02em;}
+/* All live games: never enlarge, move or animate hit targets. Only stable
+   affordances, typography and colors. Existing server-state motion remains. */
+.table-stage .turn-status.your-turn,.table-stage .mk-turn.your-turn{color:#ffe5a0;font-weight:700;}
+.table-stage .hand-result{color:#ffe4a2;font-weight:750;}
+.table-stage .seat-score b,.table-stage .score-amount,.table-stage .turn-clock,.table-stage .mk-match-points b{font-variant-numeric:tabular-nums;}
+.table-stage .match-winner{outline-color:#eacb80;}
+.table-stage .playing-card:focus-visible,.table-stage .button:focus-visible{outline-color:#f4d582;}
+.table-stage .table-detail[open]>summary,.table-stage .table-chat[open]>summary{color:#ffe5a0;}
+/* Real request state, stable dimensions. One limited movement, no shimmer
+   loop; the original label, submitter value and input behavior stay intact. */
+[data-craft-busy=true]{position:relative;cursor:progress;overflow:hidden;}
+[data-craft-busy=true]::after{content:"";position:absolute;pointer-events:none;left:8%;right:8%;bottom:2px;height:3px;background:currentColor;opacity:.65;transform-origin:left;}
+@media(prefers-reduced-motion:no-preference){
+ :root:not(.table-motion-off) [data-craft-busy=true]::after{animation:craft-ack 220ms cubic-bezier(.2,.8,.2,1) both;}
+ :root:not(.table-motion-off) .craft-lobby-browse:active,:root:not(.table-motion-off) .club-lobby .club-table-center button:active{translate:0 1px;}
+}
+@keyframes craft-ack{from{transform:scaleX(.12);opacity:.3}to{transform:scaleX(1);opacity:.65}}
+@media(max-width:720px){
+ .rankings .rank-layout{grid-template-columns:minmax(0,1fr);gap:12px;}
+ .group-shell .group-activity-totals{grid-template-columns:repeat(2,minmax(0,1fr));}
+ .group-shell .group-activity-totals>div:nth-child(2){border-inline-end:0;}
+ .group-shell .group-activity-totals>div:nth-child(-n+2){border-bottom:1px solid var(--craft-line);}
+ .craft-segment{min-width:0;width:100%;}
+ .craft-segment .button,.rank-panel .craft-segment .button{padding:7px 4px;font-size:.82rem;}
+}
+@media(max-width:560px){
+ .craft-guide-page .card-guide{grid-template-columns:minmax(0,1fr);}
+ .craft-guide-page .card-guide article,.craft-guide-page .card-guide article:nth-child(even){border-inline-start:0;padding-inline:0;}
+ .club-selection .craft-setup-head{grid-template-columns:minmax(0,1fr) 74px;gap:8px;}
+ .craft-setup-head .club-cover-art{--cover-size:42px;height:66px;}
+ .craft-capacity{flex:1;}
+}
+/* Static, honest first-load placeholders: no looping shimmer. */
+.craft-skeleton{display:grid;gap:9px;max-width:360px;padding-block:8px;}
+.craft-skeleton>span{height:13px;background:#d9dfca;border-radius:3px;width:90%;}
+.craft-skeleton>span:nth-child(2){width:65%;}
+.craft-skeleton p{margin:3px 0;color:var(--craft-muted);}
+.rank-table tbody[aria-busy=true]{opacity:.83;}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ :root:not(.table-motion-off) :is(.club-entry,.club-selection) .primary .ui-label{display:inline-flex;transition:transform 120ms ease-out;}
+}

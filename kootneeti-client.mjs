@@ -73,16 +73,17 @@ function accept(next,token,force=false){
  else if(old&&!old.match&&next.match)content.querySelector('.gh-private .gh-card')?.classList.add('gh-deal-reveal');
  paintClock();
 }
-async function send(action,extra={},feedback){
+async function send(action,extra={},feedback,source){
  if(busy)return;
  busy=true;const token=++sequence;
- try{
+ let finish=()=>{};
+ try{if(source)try{finish=globalThis.PatteCraft?.pending(source)??finish;}catch{/* optional */}
   let next=await call(action,extra);remember(next);
   if(action==='groupStart'){next=await call('view');remember(next);}
   accept(next,token,true);
   if(feedback)message(feedback);
  }catch(error){message(error.message);}
- finally{busy=false;}
+ finally{busy=false;try{finish();}catch{/* optional */}}
 }
 function languageLinks(){
  const url=new URL(location.href);
@@ -294,13 +295,13 @@ app.addEventListener('submit',event=>{
  if(kind==='create'){
   const input={...parse(fields),name:fields.get('name'),avatar:fields.get('avatar'),password:fields.get('password'),
    fill:fields.has('fill'),game:'kootneeti'};
-  void send(group?'groupStart':'create',input);return;
+  void send(group?'groupStart':'create',input,undefined,event.submitter);return;
  }
- if(kind==='settings'){void send(kind,{config:parse(fields)});return;}
+ if(kind==='settings'){void send(kind,{config:parse(fields)},undefined,event.submitter);return;}
  if(kind==='voice'){void send(kind,{voice:Object.fromEntries(fields)});return;}
  if(kind==='join'||kind==='watch'){
   code=uppercase(fields.get('code'));password=String(fields.get('password')??'').trim();
-  void send(kind,{name:fields.get('name'),avatar:fields.get('avatar')});return;
+  void send(kind,{name:fields.get('name'),avatar:fields.get('avatar')},undefined,event.submitter);return;
  }
  const match=state.match;
  if(kind==='chat'){void send(kind,{text:fields.get('text'),phaseId:match.phaseId,channel:match.phase==='night'&&match.me.circleChat?'circle':'council'});return;}
@@ -341,7 +342,7 @@ app.addEventListener('click',event=>{
  if(action==='enter'){state=null;render();app.querySelector('[name=name]')?.focus();return;}
  if(action==='pass'){void send(seat,{value:'pass',phaseId:state.match.phaseId},'Choice cleared.');return;}
  if(action==='replace'&&!confirm('Replace this offline player with a bot for the rest of the match?'))return;
- void send(action,{seat});
+ void send(action,{seat},undefined,['addBot','fill','start','replay','remove','cohost'].includes(action)?button:undefined);
 });
 async function refresh(){
  if(!code||!state||busy||polling)return;
