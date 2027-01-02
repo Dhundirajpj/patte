@@ -439,3 +439,55 @@ test('Badaam Saat board patch retains unchanged slots and updates only changed s
   assert.equal(before.querySelector('seven'),seven);
   assert.ok(before.querySelector('eight'));assert.equal(before.querySelector('empty'),null);
 });
+
+// The fullscreen rearrangement deliberately moves real DOM nodes instead of
+// duplicating forms. A small DOM fixture tests ownership/identity across each
+// game's maximum supported seating, independently of viewport-dependent CSS.
+test('Fullscreen companion retains every game reference and live control node at maximum seats',()=>{
+ class Node {
+   constructor(cls='',id='',attrs={}){this.className=cls;this.id=id;this.attrs=attrs;this.children=[];this.parentElement=null;this._html='';}
+   matches(selector){
+     return selector.split(',').some(raw=>{
+       const s=raw.trim(),parts=s.split(' ');
+       if(parts.length===2){let p=this.parentElement;while(p&&!p.matches(parts[0]))p=p.parentElement;return !!p&&this.matches(parts[1]);}
+       if(s.startsWith('.'))return this.className.split(' ').includes(s.slice(1));
+       if(s.startsWith('#'))return this.id===s.slice(1);
+       const match=s.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);
+       return Boolean(match&&Object.hasOwn(this.attrs,match[1])&&(match[2]===undefined||this.attrs[match[1]]===match[2]));
+     });
+   }
+   querySelectorAll(s){return this.children.flatMap(n=>[...(n.matches(s)?[n]:[]),...n.querySelectorAll(s)]);}
+   querySelector(s){return this.querySelectorAll(s)[0]??null;}
+   remove(){const p=this.parentElement;if(p){p.children.splice(p.children.indexOf(this),1);this.parentElement=null;}}
+   append(...nodes){for(const n of nodes){n.remove();n.parentElement=this;this.children.push(n);}}
+   insertBefore(n,b){n.remove();n.parentElement=this;this.children.splice(b?this.children.indexOf(b):this.children.length,0,n);}
+   before(n){this.parentElement.insertBefore(n,this);}
+   after(n){const p=this.parentElement;p.insertBefore(n,p.children[p.children.indexOf(this)+1]??null);}
+   set innerHTML(html){this._html=html;if(this.className==='fullscreen-companion'){const detail=new Node('fullscreen-game-info','fullscreen-game-info');detail.append(new Node('fullscreen-info-panel'));this.append(new Node('fullscreen-context'),detail);}}
+   get innerHTML(){return this._html;}
+ }
+ const app={addEventListener(){}},ctx=vm.createContext({document:{addEventListener(){},querySelector:s=>s==='#app'?app:null,createElement:()=>new Node(),getElementById:()=>null,querySelectorAll:()=>[]},location:{pathname:'/',search:''},URLSearchParams,localStorage:{},sessionStorage:{},window:{addEventListener(){}},setInterval(){},setTimeout(){},clearTimeout(){}});
+ vm.runInContext(readFileSync(new URL('../locales.js',import.meta.url),'utf8'),ctx);
+ vm.runInContext(clientSource,ctx);ctx.definitions=catalog;vm.runInContext('catalog=definitions',ctx);
+ for(const [key,def] of Object.entries(catalog)){
+   const n=def.sizes.at(-1),game=newGame(key,n,defaults(key)),view=gameView(game,0);
+   const root=new Node(),stage=new Node('table-stage game-'+key),head=new Node(key==='mendhi'?'mk-top':'room-head'),actions=new Node(key==='mendhi'?'mk-tools':'room-actions');
+   const identity=new Node(key==='mendhi'?'mk-heading':'room-identity'),menu=new Node('',key==='mendhi'?'mk-menu':'table-tools'),music=new Node('music-dock'),exit=new Node('','table-fullscreen',{'data-fullscreen-toggle':''}),duplicateExit=new Node('','',{'data-fullscreen-toggle':''});
+   const settings=new Node('panel','poker-settings'),history=new Node('panel','score-history'),rules=new Node('panel','game-help'),control=new Node('test-game-action'),ranked=new Node('ranked-status');
+   const scorecard=new Node('mk-scorecard'),felt=new Node('mk-felt'),bottom=new Node('mk-bottom');
+   menu.append(duplicateExit);actions.append(menu,music,exit);identity.append(ranked);head.append(identity,actions);
+   if(key==='mendhi'){const content=new Node('mk-content');head.append(scorecard);bottom.append(control);felt.append(bottom);content.append(head,felt);stage.append(content);menu.append(settings,history,rules);root.append(stage);}
+   else {stage.append(control);root.append(head,stage,settings,history,rules);}
+   ctx.root=root;ctx.snapshot={game:key,gameState:view,seat:0,seats:Array.from({length:n},(_,i)=>({name:'Player '+i})),teamNames:['Our team','Other team']};
+   vm.runInContext('room=snapshot;prepareFullscreenTable(root)',ctx);
+   const panel=root.querySelector('.fullscreen-info-panel'),companion=root.querySelector('.fullscreen-companion');
+   assert.ok(panel&&companion,key);
+   for(const node of [settings,history,rules,menu,music,identity])assert.ok((()=>{let p=node.parentElement;while(p&&p!==panel)p=p.parentElement;return p===panel;})(),key);
+   assert.equal(root.querySelectorAll('[data-fullscreen-toggle]').length,1,key);
+   assert.equal(exit.parentElement,actions,key);
+   assert.ok(stage.querySelectorAll('.test-game-action').includes(control),key);
+   assert.equal(ranked.parentElement,companion.querySelector('.fullscreen-context'),key);
+   assert.equal((panel.querySelector('.fullscreen-score-list').innerHTML.match(/<li>/g)||[]).length,['mendhi','ladis'].includes(key)?2:n,key);
+   if(key==='mendhi'){assert.equal(scorecard.parentElement.className,'mk-live-score');assert.equal(bottom.parentElement.className,'mk-content');}
+ }
+});

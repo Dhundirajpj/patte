@@ -584,7 +584,9 @@ function setTableFullscreen(active){
   if(active)pageScrollBeforeFullscreen=window.scrollY;
   tableFullscreen=active;
   document.documentElement.classList.toggle('table-fullscreen',active);
-  placePokerHand(app.querySelector?.('.game-poker'),active);
+  // Rebuild the presentation only: server state and the active turn do not change.
+  if(room?.gameState&&!room.lobby)render();
+  else placePokerHand(app.querySelector?.('.game-poker'),active);
   app.scrollTop=0;
   if(!active)window.scrollTo({top:pageScrollBeforeFullscreen,behavior:'instant'});
   const toggle=document.getElementById('table-fullscreen');
@@ -1697,7 +1699,7 @@ function quizTable(g){
   }else controls='<p class="quiz-wait">'+h(g.phase==='answer'?'Only '+seatName(g.buzzSeat)+' can answer.':'Wait for the hint-giver to release a clue.')+'</p>';
   const meta='<div class="quiz-meta"><div><small>Playing as</small><strong>'+(giver?'Hint-giver':'Contestant')+'</strong></div><div><small>First to</small><strong>'+goal+' pts</strong></div><div><small>Hints</small><strong>'+g.clues.length+'/2</strong></div></div>';
   const tableKey=room.code+':'+g.key+':'+language;
-  mountTable(roomHead()+roomControls()+'<section class="table-stage game-fasterFinger" data-layout="'+h(tableKey)+'" data-size="'+room.size+'" aria-label="Game table"><div class="quiz-felt"><div class="quiz-main"><div class="quiz-toolbar">'+meta+'<div class="quiz-rules-link">'+button('How to play','quizRules')+'</div></div>'+quizPublic(g)+
+  mountTable(roomHead()+roomControls()+'<section class="table-stage game-fasterFinger" data-layout="'+h(tableKey)+'" data-size="'+room.size+'" aria-label="Game table"><div class="quiz-felt" data-quiz-phase="'+h(g.phase)+'" data-quiz-round="'+h(g.roundId)+'"><div class="quiz-main"><div class="quiz-toolbar">'+meta+'<div class="quiz-rules-link">'+button('How to play','quizRules')+'</div></div>'+quizPublic(g)+
     '<div class="quiz-stakes-slot">'+(!result?'<div class="quiz-stakes"><span>Correct +'+(second?1:2)+'</span><span>Wrong −1 · hint-giver +'+(second?2:1)+'</span></div>':'')+'</div>'+
     '<div class="quiz-controls-slot">'+controls+'</div></div>'+quizScores(g)+'</div>'+chatPanel()+'<div class="table-motion" aria-hidden="true"></div></section>'+
     scoreHistory(g)+quizRulesPanel(result&&(g.matchWinners.length>0||g.exhausted)),tableKey);
@@ -1707,6 +1709,9 @@ function patchQuizFelt(oldFelt,newFelt){
   const oldMain=oldFelt.querySelector('.quiz-main'),newMain=newFelt.querySelector('.quiz-main');
   const oldScores=oldFelt.querySelector('.quiz-scores'),newScores=newFelt.querySelector('.quiz-scores');
   if(!oldMain||!newMain||!oldScores||!newScores){oldFelt.replaceWith(newFelt);return;}
+  const samePhase=oldFelt.dataset.quizPhase===newFelt.dataset.quizPhase&&oldFelt.dataset.quizRound===newFelt.dataset.quizRound;
+  const scroll=samePhase?['.quiz-public','.quiz-controls-slot'].map(selector=>[selector,oldMain.querySelector(selector)?.scrollTop??0]):[];
+  oldFelt.dataset.quizPhase=newFelt.dataset.quizPhase;oldFelt.dataset.quizRound=newFelt.dataset.quizRound;
   const oldParts=[...oldMain.children],newParts=[...newMain.children];
   if(oldParts.length!==newParts.length){oldFelt.replaceWith(newFelt);return;}
   const patch=(oldPart,newPart)=>{
@@ -1729,6 +1734,7 @@ function patchQuizFelt(oldFelt,newFelt){
   };
   oldParts.forEach((part,i)=>patch(part,newParts[i]));
   patchQuizLeaderboard(oldScores,newScores);
+  for(const [selector,top] of scroll){const element=oldMain.querySelector(selector);if(element)element.scrollTop=top;}
 }
 
 function patchQuizLeaderboard(oldScores,newScores){
@@ -1899,6 +1905,76 @@ function placePokerHand(stage,fullscreen){
   if(fullscreen)arena.after(pocket);
   else arena.append(pocket);
 }
+// Fullscreen has one exit control above the table. Move the existing, authoritative
+// game panels into a reachable companion drawer, rather than hiding them or cloning
+// forms. The same markup and delegated handlers continue to serve normal mode.
+function prepareFullscreenTable(root){
+  const stage=root.querySelector('.table-stage');
+  if(!stage||!room?.gameState)return;
+  const g=room.gameState;
+  const companion=document.createElement('footer');
+  companion.className='fullscreen-companion';
+  const title=catalog[g.key]?.name??g.key;
+  companion.innerHTML='<div class="fullscreen-context"><strong>'+ui(title)+'</strong><span>'+tableTarget(g).replace(/^ · /,'')+'</span></div>'+
+    '<details id="fullscreen-game-info" class="fullscreen-game-info"><summary class="button" id="fullscreen-info-toggle"><span>'+ui('Game info')+'</span><span class="fullscreen-info-chevron" aria-hidden="true">⌃</span></summary><div class="fullscreen-info-panel" aria-label="'+t('Game information')+'"><div class="fullscreen-info-heading"><strong>'+ui(title)+'</strong><span>'+t('Scores, rules and table options')+'</span></div></div></details>';
+  const panel=companion.querySelector('.fullscreen-info-panel');
+  const context=companion.querySelector('.fullscreen-context');
+  const ranked=root.querySelector('.ranked-status');
+  if(ranked)context.append(ranked);
+  // A short, always-visible score reference for tables whose opponents may need
+  // their own scroll area on a small device. Full scores remain in the drawer.
+  const scores=document.createElement('section');
+  scores.className='fullscreen-score-list';
+  const team=teamGame(g.key), penalty=penaltyGames.has(g.key), poker=g.key==='poker';
+  const unit=poker?t('chips'):penalty?t('Lost lives'):t('pts');
+  const totals=g.points.map((value,i)=>({value,name:team?teamName(i):seatName(i),i}));
+  const own=totals[team?room.seat%2:room.seat];
+  if(own&&!['mendhi','fasterFinger'].includes(g.key)){
+    const status=document.createElement('span');
+    status.className='fullscreen-live-total';
+    status.textContent=t('You')+' '+chipAmount(own.value)+' '+unit;
+    context.append(status);
+  }
+  const settled=g.phase==='result'?g.history.at(-1):null;
+  scores.innerHTML='<h3>'+ui('Scores')+'</h3><ul>'+totals.map(({value,name,i})=>'<li><span>'+h(name)+(i===(team?room.seat%2:room.seat)?' · '+t('you'):'')+'</span><b>'+chipAmount(value)+' '+unit+(settled?' · '+signed(settled.delta[i]):'')+'</b></li>').join('')+'</ul>';
+  if(poker&&g.phase==='result'){
+    const payouts=g.handWinners.map(seat=>{const refund=g.pots.filter(pot=>pot.refund&&pot.winners.includes(seat)).reduce((sum,pot)=>sum+pot.amount,0);return seatName(seat)+' +'+chipAmount(g.payouts[seat]-refund);});
+    if(payouts.length){const won=document.createElement('span');won.className='fullscreen-payout';won.textContent=t('Pot awarded')+' · '+payouts.join(' · ');context.append(won);}
+  }
+  panel.append(scores);
+  // Preserve full round/ranked context and score history, along with settings and
+  // existing room actions. The single top exit remains in its original location.
+  const identity=root.querySelector('.room-identity,.mk-heading');
+  if(identity)panel.append(identity);
+  const scorecard=stage.querySelector('.mk-scorecard');
+  if(scorecard){
+    const felt=stage.querySelector('.mk-felt');
+    const live=document.createElement('div');
+    live.className='mk-live-score';
+    felt.before(live);
+    live.append(scorecard);
+    // Keep the hand and result actions out of the scrolling opponent/board area.
+    const bottom=felt.querySelector('.mk-bottom');
+    if(bottom)felt.after(bottom);
+  }
+  const ribbon=root.querySelector('.score-ribbon');
+  if(ribbon)panel.append(ribbon);
+  for(const selector of ['#mk-last','#mk-menu','#table-tools','.music-dock','.room-actions [data-action="sessionRecap"]']){
+    const item=root.querySelector(selector);
+    if(item){
+      item.querySelectorAll('[data-fullscreen-toggle]').forEach(button=>button.remove());
+      panel.append(item);
+    }
+  }
+  // The normal table keeps these panels as siblings. In fullscreen they use the
+  // same IDs, forms, links and event delegation; no hidden duplicate controls.
+  for(const item of [...root.children]){
+    if(item!==stage&&!item.matches('.room-head'))panel.append(item);
+  }
+  // Keep high-value references above optional preferences.
+  for(const id of ['#score-history','#poker-settings','#game-help','#quiz-rules']){const item=panel.querySelector(id);if(item&&item.parentElement===panel)panel.insertBefore(item,panel.querySelector('#table-tools,.music-dock'));}
+  root.append(companion);
+}
 function mountTable(html,layout){
   const current=app.querySelector?.('.table-stage');
   const chat=current?.querySelector('#table-chat');
@@ -1907,9 +1983,9 @@ function mountTable(html,layout){
     const template=document.createElement('template');
     template.innerHTML=html;
     const next=template.content.querySelector('.table-stage');
-    if(tableFullscreen)placePokerHand(next,true);
+    if(tableFullscreen){placePokerHand(next,true);prepareFullscreenTable(template.content);}
     const scrollPositions=[];
-    const scrolling=tableFullscreen?['.table-arena','.felt-hand','.play-rail','.mk-felt']:[];
+    const scrolling=tableFullscreen?['.table-arena','.felt-hand','.play-rail','.mk-felt','.mk-content > .mk-bottom']:[];
     if(current.classList.contains('game-fillFifteen')){
       if(tableFullscreen)scrolling.push('.ff-felt');
       for(const details of current.querySelectorAll('.ff-opponent[open]')){
@@ -1962,7 +2038,7 @@ function mountTable(html,layout){
     current.dataset.size=next.dataset.size;
   }else{
     app.innerHTML=html;
-    if(tableFullscreen)placePokerHand(app.querySelector?.('.game-poker'),true);
+    if(tableFullscreen){placePokerHand(app.querySelector?.('.game-poker'),true);prepareFullscreenTable(app);}
   }
   updateClock();
 }
@@ -1994,7 +2070,21 @@ function replaceTablePanels(current,next,before){
   for(const [index,panel] of next.entries()){
     const previous=current[index];
     if(!previous)app.insertBefore(panel,before);
-    else if(!previous.isEqualNode(panel))previous.replaceWith(panel);
+    else {
+      const oldInfo=previous.querySelector?.('.fullscreen-info-panel');
+      const newInfo=panel.querySelector?.('.fullscreen-info-panel');
+      if(oldInfo&&newInfo){
+        // Native disclosure state is UI state, not a server change. Carry it
+        // across before comparing trees so idle polling does not replace an
+        // open drawer (or restart focus/animation) every time.
+        const openIds=new Set([...previous.querySelectorAll('details[open][id]')].map(node=>node.id));
+        for(const detail of panel.querySelectorAll('details[id]'))if(openIds.has(detail.id))detail.open=true;
+      }
+      if(previous.isEqualNode(panel))continue;
+      const scroll=oldInfo?.scrollTop??0;
+      previous.replaceWith(panel);
+      if(newInfo&&oldInfo)newInfo.scrollTop=scroll;
+    }
   }
   for(const panel of current.slice(next.length))panel.remove();
 }
