@@ -2515,3 +2515,221 @@ html:not(.table-fullscreen):has(.game-poker) { scrollbar-gutter: stable; }
 .game-poker .poker-game-paused { color:#f2cb78; }
 .table-fullscreen .game-poker .opponent-seats .table-seat.opponent { grid-template-rows:1.85rem 1.9rem 1.1rem 2.25rem minmax(1.7rem,auto); }
 .table-fullscreen .game-poker .poker-deal-slot { align-self:center; }
+
+/* v2.46.0 - complete table view. The exit belongs to the header; scores,
+   controls and the reference sheet belong to the game. No viewport-wide scroll. */
+.table-fullscreen #app:has(.table-stage) > .fullscreen-companion {
+  display:flex; flex:0 0 auto; justify-content:space-between; align-items:center;
+  gap:12px; min-width:0; position:relative; z-index:9;
+  background:#102b23; color:#f7edda; border-top:1px solid #b89a605c;
+  padding:4px max(10px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+}
+.fullscreen-context { display:flex; align-items:baseline; gap:9px; flex-wrap:wrap; min-width:0; font-size:.78rem; }
+.fullscreen-context > strong { font-family:var(--serif,Georgia,serif); font-size:1rem; font-weight:600; }
+.fullscreen-context > span { color:#dcc38e; }
+.fullscreen-game-info { flex:0 0 auto; }
+.fullscreen-game-info > summary { min-height:40px; display:flex; align-items:center; gap:9px; padding:5px 11px; list-style:none; }
+.fullscreen-game-info > summary::-webkit-details-marker { display:none; }
+.fullscreen-game-info[open] > summary { background:#f1d28c; color:#18382d; }
+.fullscreen-game-info[open] .fullscreen-info-chevron { transform:rotate(180deg); }
+.fullscreen-info-panel {
+  position:absolute; inset-inline-end:max(8px,env(safe-area-inset-right)); bottom:calc(100% + 5px);
+  width:min(520px,calc(100vw - 16px)); max-height:min(75dvh,620px);
+  padding:12px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  background:#17382e; color:#faefda; border:1px solid #c5a56f; border-radius:12px;
+  box-shadow:0 10px 28px #081b18a6; display:grid; gap:8px; align-content:start;
+}
+.fullscreen-info-heading { display:grid; gap:3px; padding:5px 6px 8px; border-bottom:1px solid #e4c88855; }
+.fullscreen-info-heading strong { font:600 1.3rem/1.15 var(--serif,Georgia,serif); }
+.fullscreen-info-heading span { font-size:.8rem; color:#d5c9a6; }
+.fullscreen-info-panel :is(.room-identity,.mk-heading) { display:none; } /* context already in bottom strip */
+.fullscreen-info-panel :is(.panel,.score-ribbon,.table-note) { margin:0; max-width:100%; min-width:0; }
+.fullscreen-info-panel :is(.table-tools,.mk-menu,.mk-last,.music-dock) { position:static; max-width:100%; }
+.fullscreen-info-panel :is(.table-tools-panel,.mk-drawer,.music-dock-panel) {
+  position:static; inset:auto; transform:none; width:auto; max-width:100%; max-height:none; overflow:visible;
+  margin-block:5px; box-shadow:none;
+}
+.fullscreen-info-panel .score-ribbon { display:flex; flex-wrap:wrap; }
+.fullscreen-info-panel .scorebook { overflow-x:auto; }
+.fullscreen-info-panel .ranked-status { color:#ead9a8; }
+.table-fullscreen .table-stage { padding-bottom:0; min-block-size:0; }
+.table-fullscreen .table-stage:not(.game-poker) .play-rail {
+  flex:0 0 auto; max-block-size:42dvh; min-block-size:0; align-content:start;
+}
+.table-fullscreen .game-poker .play-rail {
+  flex:0 0 auto; grid-template-rows:auto auto auto; max-block-size:58dvh;
+  gap:4px 8px; padding:4px 8px; align-items:start;
+}
+.table-fullscreen .game-poker :is(.poker-action-slot,.poker-reveal-slot) { block-size:auto; min-block-size:0; overflow:visible; }
+.table-fullscreen .game-poker .poker-deal-slot { min-block-size:0; }
+.table-fullscreen .game-poker :is(.poker-action-slot,.poker-deal-slot,.poker-reveal-slot):empty { display:none; }
+.table-fullscreen .game-poker .play-rail:has(#table-last-hand[open]) { grid-template-rows:auto auto auto; }
+.table-fullscreen .game-poker .play-rail .button { min-height:40px; }
+.table-fullscreen .game-poker .play-rail .poker-presets .button { min-height:30px; }
+.table-fullscreen .game-poker .rail-ident { min-block-size:0; }
+.table-fullscreen .game-poker .poker-action-slot { align-content:start; }
+.table-fullscreen .game-poker > .poker-player-cards { flex:0 0 auto; }
+
+/* Mendhikot: the two real team scorecards and hand remain visible, even while
+   looking through opponents on a short screen. */
+.table-fullscreen .mk-live-score { flex:0 0 auto; min-width:0; padding:3px 8px; display:flex; justify-content:center; }
+.table-fullscreen .mk-live-score .mk-scorecard { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px 9px; }
+.table-fullscreen .mk-live-score .mk-score { padding:3px 6px; }
+.table-fullscreen .mk-live-score .mk-team { padding:0 6px; min-width:0; column-gap:6px; }
+.table-fullscreen .mk-live-score .mk-team-name { white-space:normal; overflow-wrap:anywhere; }
+.table-fullscreen .mk-live-score .mk-team-tens { min-height:0; }
+.table-fullscreen .mk-live-score .mk-hand-count { min-height:0; padding-top:0; }
+.table-fullscreen .mk-content > .mk-bottom {
+  flex:0 0 auto; min-height:0; max-height:45dvh; overflow:auto; align-content:start;
+  margin:0 8px; padding:5px 8px; gap:4px; background:#183c30; border-top:1px solid #c6a56b55;
+}
+.table-fullscreen .mk-content > .mk-bottom .mk-hand { --hand-card:clamp(38px,min(7.3vw,10dvh),90px); }
+.table-fullscreen .mk-felt { flex:1 1 0; grid-template-rows:auto minmax(max-content,1fr); margin-block:3px; }
+
+/* FFF: independent clue/reference viewport, with the current action area pinned.
+   On small screens the score list scrolls separately rather than displacing Buzz. */
+.table-fullscreen .game-fasterFinger .quiz-felt {
+  grid-template-rows:minmax(0,1fr); align-items:stretch; overflow:hidden;
+  padding-bottom:var(--quiz-gap);
+}
+.table-fullscreen .game-fasterFinger .quiz-main {
+  min-height:0; grid-template-rows:auto minmax(0,1fr) auto auto;
+  align-content:stretch; overflow:hidden;
+}
+.table-fullscreen .game-fasterFinger .quiz-public { min-height:0; align-content:start; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.table-fullscreen .game-fasterFinger .quiz-controls-slot { min-height:0; max-height:48dvh; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.table-fullscreen .game-fasterFinger .quiz-scores { align-self:stretch; display:flex; flex-direction:column; overflow:hidden; }
+.table-fullscreen .game-fasterFinger .quiz-scores ol { min-height:0; flex:0 1 auto; max-height:none; overflow:auto; }
+.table-fullscreen .game-fasterFinger .quiz-card-face { overflow-wrap:anywhere; }
+.table-fullscreen .game-fasterFinger .quiz-controls-slot :is(.quiz-answer,.quiz-settlement,.quiz-private) { margin:0; }
+.table-fullscreen .game-fillFifteen .ff-felt { gap:7px; padding:8px; }
+.table-fullscreen .game-fillFifteen .ff-round { gap:4px; }
+.table-fullscreen .game-fillFifteen .ff-own { padding:6px; }
+.table-fullscreen .game-fillFifteen .ff-draw strong { min-height:42px; padding:3px 10px; }
+@media (max-width:759px) {
+  .table-fullscreen .game-fasterFinger .quiz-felt { grid-template-rows:auto minmax(0,1fr); }
+  .table-fullscreen .game-fasterFinger .quiz-scores { max-height:clamp(85px,17dvh,140px); }
+  .table-fullscreen .game-fasterFinger .quiz-scores ol { max-height:none; }
+  .table-fullscreen .game-fasterFinger .quiz-scores h3 { margin:0; }
+  .table-fullscreen .game-fasterFinger .quiz-controls-slot { max-height:40dvh; }
+  .table-fullscreen .mk-live-score .mk-score { width:100%; }
+  .table-fullscreen .mk-live-score .mk-team { flex:1 1 0; }
+}
+@media (max-height:530px) {
+  .table-fullscreen .fullscreen-game-info > summary { min-height:32px; font-size:.76rem; }
+  .table-fullscreen .fullscreen-companion { gap:6px; padding-block:2px; }
+  .table-fullscreen .game-poker .play-rail { max-block-size:58dvh; }
+  .table-fullscreen .game-poker .play-rail .button { min-height:32px; }
+  .table-fullscreen .game-poker .play-rail .poker-presets .button { min-height:25px; }
+  .table-fullscreen .game-poker > .poker-player-cards { --pocket-card:clamp(29px,7.6dvh,44px); min-height:0; padding:1px 5px; }
+  .table-fullscreen .mk-content > .mk-bottom .mk-hand { --hand-card:clamp(29px,8dvh,46px); }
+  .table-fullscreen .mk-live-score .mk-score { font-size:.71rem; }
+  .table-fullscreen .mk-live-score .mk-match-points b { font-size:1.15rem; }
+  .table-fullscreen .game-fasterFinger .quiz-status { padding:4px 7px; }
+  .table-fullscreen .game-fasterFinger .quiz-meta>div { padding:3px 5px; }
+  .table-fullscreen .game-fasterFinger .quiz-controls-slot { max-height:45dvh; }
+  .table-fullscreen .game-fillFifteen .ff-felt { grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:start; }
+  .table-fullscreen .game-fillFifteen .ff-opponents { grid-column:1/-1; }
+  .table-fullscreen .game-fillFifteen .ff-own .ff-board { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .table-fullscreen .game-fillFifteen .ff-slot { min-height:30px; }
+}
+.table-fullscreen #app:has(.table-stage) > .fullscreen-companion { margin:0; width:100%; box-sizing:border-box; border-radius:0; }
+.fullscreen-context .ranked-status { margin:0; color:#f2dfad; font-size:.72rem; }
+.fullscreen-context .ranked-status a { color:#f3dfb4; }
+.fullscreen-live-total { font-weight:600; white-space:nowrap; }
+.fullscreen-info-panel :is(.room-identity,.mk-heading) { display:block; }
+.fullscreen-info-panel :is(.room-title,.mk-heading h1,.mk-emblem) { display:none; }
+.fullscreen-info-panel :is(.room-identity .subtle,.mk-heading small) { color:#decda9; margin:0; font-size:.78rem; }
+.fullscreen-score-list { padding:6px; }
+.fullscreen-score-list h3 { font-size:.88rem; margin:0 0 6px; color:#f1d59b; }
+.fullscreen-score-list ul { list-style:none; margin:0; padding:0; display:grid; gap:3px; }
+.fullscreen-score-list li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 7px; border-bottom:1px solid #baa46e35; color:#f8efd9; font-size:.84rem; }
+.fullscreen-score-list li b { white-space:nowrap; font-variant-numeric:tabular-nums; }
+@media (max-width:759px) {
+  .table-fullscreen .game-fasterFinger .quiz-scores { max-height:clamp(80px,13dvh,110px); }
+  .table-fullscreen .game-fasterFinger .quiz-controls-slot { max-height:35dvh; }
+  .table-fullscreen .game-fasterFinger .quiz-main { grid-template-rows:auto minmax(95px,1fr) auto auto; }
+}
+@media (min-width:680px) and (max-height:530px) {
+  .table-fullscreen .mk-content { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); }
+  .table-fullscreen .mk-content > :is(.mk-top,.mk-live-score) { grid-column:1/-1; }
+  .table-fullscreen .mk-content > .mk-bottom { margin:4px 5px; max-height:none; align-content:center; }
+  .table-fullscreen .mk-felt { min-height:0; margin:4px 5px; }
+  .table-fullscreen .game-fasterFinger .quiz-felt { grid-template-columns:minmax(0,1fr) minmax(126px,20vw); grid-template-rows:minmax(0,1fr); }
+  .table-fullscreen .game-fasterFinger .quiz-scores { order:0; max-height:none; }
+  .table-fullscreen .game-fasterFinger .quiz-main { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; }
+  .table-fullscreen .game-fasterFinger .quiz-toolbar { grid-column:1/-1; }
+  .table-fullscreen .game-fasterFinger .quiz-public { grid-column:1; grid-row:2; }
+  .table-fullscreen .game-fasterFinger .quiz-controls-slot { grid-column:2; grid-row:2; max-height:none; align-self:stretch; }
+  .table-fullscreen .game-fasterFinger .quiz-stakes-slot { grid-column:1/-1; grid-row:3; }
+  .table-fullscreen .game-fasterFinger .quiz-private-grid { grid-template-columns:minmax(0,1fr); }
+  .table-fullscreen .game-fasterFinger .quiz-choice { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 5px; align-items:center; }
+  .table-fullscreen .game-fasterFinger .quiz-choice small { grid-column:1/-1; }
+  .table-fullscreen .game-fasterFinger .quiz-choice .button { font-size:.74rem; width:auto; min-height:40px; margin:0; padding-inline:5px; }
+  .table-fullscreen .game-fasterFinger .quiz-choice p { font-size:.8rem; }
+  .table-fullscreen .game-fasterFinger .quiz-votes { grid-template-columns:1fr; }
+  .table-fullscreen .game-fasterFinger .quiz-answer { grid-template-columns:minmax(0,1fr); }
+}
+.fullscreen-payout { color:#f8d68f!important; font-weight:700; overflow-wrap:anywhere; }
+.fullscreen-info-chevron { transition:transform .16s ease-out; }
+@media (prefers-reduced-motion:reduce) { .fullscreen-info-chevron { transition:none; } }
+/* Keep the hint-giver's three authored cards prominent; don't reserve a large
+   blank second-hint area when the giver already sees all private choices. */
+@media (min-height:531px) {
+  .table-fullscreen .game-fasterFinger .quiz-main:has(.quiz-private) { grid-template-rows:auto auto auto minmax(0,1fr); }
+  .table-fullscreen .game-fasterFinger .quiz-main:has(.quiz-private) .quiz-controls-slot { max-height:none; }
+  .table-fullscreen .game-fasterFinger .quiz-main:has(.quiz-private) .quiz-private { min-height:100%; grid-template-rows:auto auto minmax(0,1fr); }
+  .table-fullscreen .game-fasterFinger .quiz-main:has(.quiz-private) .quiz-private-grid { align-items:stretch; }
+}
+@media (max-width:759px) and (min-height:531px) {
+  .table-fullscreen .game-fasterFinger .quiz-main:has(.quiz-private) .quiz-private { min-height:0; }
+  .table-fullscreen .game-fasterFinger .quiz-main:has(.quiz-private) .quiz-choice { padding:6px; }
+}
+@media (min-width:680px) and (max-height:530px) {
+  .table-fullscreen .mk-content > .mk-top { grid-area:1/1/2/-1; }
+  .table-fullscreen .mk-content > .mk-live-score { grid-area:2/1/3/-1; }
+  .table-fullscreen .mk-content > .mk-felt { grid-area:3/1/4/2; }
+  .table-fullscreen .mk-content > .mk-bottom { grid-area:3/2/4/3; }
+  .table-fullscreen #app > .table-stage.game-poker {
+    display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) auto; gap:0;
+  }
+  .table-fullscreen .game-poker > .table-arena { grid-area:1/1/2/2; padding:3px 6px; min-height:0; }
+  .table-fullscreen .game-poker > .poker-player-cards { grid-area:2/1/3/2; min-width:0; }
+  .table-fullscreen .game-poker > .play-rail { grid-area:1/2/3/3; max-height:none; border-inline-start:1px solid #bea76a60; align-content:start; }
+  .table-fullscreen .game-poker .rail-ident { max-width:100%; }
+  .table-fullscreen .game-poker .poker-action-slot { width:100%; }
+  .table-fullscreen .game-poker .poker-action-slot > .poker-decisions { flex-wrap:wrap; justify-content:start; }
+  .table-fullscreen .game-poker .poker-bet-box { flex:1 1 100%; }
+  .table-fullscreen .game-poker .poker-reveal-slot { grid-column:1/-1; justify-self:stretch; }
+  .table-fullscreen .game-poker .opponent-seats { overflow-x:auto; justify-content:safe start; }
+  .table-fullscreen .game-poker .table-center { min-width:0; }
+  .table-fullscreen .game-poker .community .playing-card { width:clamp(28px,5dvh,40px); height:auto; aspect-ratio:5/7; }
+}
+@media (min-width:680px) and (max-height:530px) {
+  .table-fullscreen .table-stage.game-poker .table-arena {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:[opponents] max-content [board] minmax(max-content,1fr) [pocket] 0;
+    row-gap:4px;
+  }
+  .table-fullscreen .game-poker .table-arena .opponent-seats {
+    display:flex; grid-row:opponents; grid-column:1; gap:4px; min-width:0;
+    justify-content:safe center; overflow-x:auto; padding:2px 0;
+  }
+  .table-fullscreen .game-poker .table-arena .seat-group { display:contents; }
+  .table-fullscreen .game-poker .table-arena .opponent-seats .table-seat.opponent {
+    flex:0 0 clamp(95px,14vw,130px); width:auto; min-width:0; max-width:none;
+    grid-template-rows:auto auto auto auto auto; gap:1px; padding:3px 4px; font-size:.72rem;
+  }
+  .table-fullscreen .game-poker .table-arena .opponent .seat-name { min-height:0; }
+  .table-fullscreen .game-poker .table-arena .opponent .seat-name strong { font-size:.74rem; }
+  .table-fullscreen .game-poker .table-arena .opponent .seat-score .score-amount { font-size:.92rem; }
+  .table-fullscreen .game-poker .table-arena .opponent .poker-hole-slot .playing-card { width:18px; height:25px; }
+  .table-fullscreen .game-poker .table-arena .opponent .poker-seat-cards { min-height:0; }
+  .table-fullscreen .game-poker .table-arena .opponent .poker-seat-stakes { min-height:0; }
+  .table-fullscreen .game-poker .table-arena .table-center { grid-column:1; grid-row:board; }
+  .table-fullscreen .game-poker .table-arena .poker-pot { display:flex; gap:5px; align-items:center; }
+  .table-fullscreen .game-poker .table-arena .pot-chips { min-height:0; height:auto; }
+  .table-fullscreen .game-poker .table-arena .table-note { font-size:.7rem; margin:0; }
+  .table-fullscreen .game-poker .table-arena .poker-callout { font-size:.74rem; }
+}

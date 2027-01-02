@@ -26,7 +26,7 @@ test('private quiz HTTP routes enforce seats, privacy, votes, deadlines and stal
   const post=(body,path='/api',cookie)=>request(path,body,'POST',cookie);
   const catalog=(await post({action:'get'},'/api/catalog')).data;assert.equal(catalog.fasterFinger.rankedAvailable,false);
   assert.equal((await request('/faster-finger-questions.mjs',{},'GET')).status,404);
-  assert.equal((await request('/api/version',{},'GET')).data.version,'2.45.0');
+  assert.equal((await request('/api/version',{},'GET')).data.version,'2.46.0');
   const polish=await request('/design-polish.css',{},'GET');
   assert.equal(polish.status,200);assert.match(polish.headers['Content-Type'],/text\/css/);
   assert.match(String(polish.data),/v2\.44\.0/);
