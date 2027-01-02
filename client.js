@@ -48,7 +48,7 @@ function buttonLabel(text){
 function updateLanguageHeader(){
   if(document.documentElement)document.documentElement.lang=language;
   if(languagePicker)languagePicker.value=language;
-  for(const [id,label] of Object.entries({'language-label':'Language','browse-label':'Browse games','credit-label':'Developed by Dhundi','nav-groups':'Groups'})){
+  for(const [id,label] of Object.entries({'language-label':'Language','browse-label':'Game rules','credit-label':'Developed by Dhundi','nav-groups':'Groups'})){
     const el=document.getElementById(id);
     if(el)el.innerHTML=ui(label);
   }
@@ -196,7 +196,11 @@ async function playTableMusic(track){
   musicSource.connect(musicGain);musicSource.start();
 }
 let messageTimer,resume=false,suppressInvite=false;
-const button=(text,action,variant='',attributes='')=>'<button type="button" class="button '+variant+'" data-action="'+action+'" '+attributes+'>'+buttonLabel(text)+'</button>';
+const button=(text,action,variant='',attributes='')=>{
+  const toggle=['sound','turnChime','suitStacks','deck','tableMotion'].includes(action)&&attributes.includes('aria-pressed');
+  return '<button type="button" class="button '+variant+(toggle?' club-toggle':'')+'" data-action="'+action+'" '+attributes+'>'+buttonLabel(text)+
+    (toggle?'<span class="club-switch" aria-hidden="true"><span class="club-switch-knob"></span></span>':'')+'</button>';
+};
 const control=(text,action,value,variant='')=>button(text,'move',variant,'data-move="'+action+'"'+
   (value===undefined?'':' data-value="'+h(JSON.stringify(value))+'"'));
 const teamGame=key=>['mendhi','ladis'].includes(key);
@@ -503,33 +507,12 @@ function zhabbuVariant(id,multi=false){
 }
 function home(){
   const active=catalog[game];
-  const games=matchingGames(catalogSeats);
-  const coverSuits={fasterFinger:'⚡',poker:'♣',sixSafe:'6',fillFifteen:'15',saat:'♠',pach:'♣',badaam:'♥',rummy:'♦',mendhi:'♣',bluff:'♦',bhikar:'♠',zhabbu:'♠',gulam:'♦',ladis:'♥'};
-  const tiles=games.map(([key,g],i)=>'<button class="tile '+(key===game?'active':'')+
-    '" data-action="game" data-game="'+key+'" aria-pressed="'+(key===game)+'"><span class="suit-mark" data-cover="'+(coverSuits[key]??symbols[i%4])+'" data-motif="'+key+'" aria-hidden="true">'+(coverSuits[key]??symbols[i%4])+
-    '</span><h3>'+ui(g.name)+'</h3><small>'+t(g.type)+' · '+sizeText(g.sizes)+'</small></button>').join('');
   const invited=invite&&!suppressInvite;
-  const gameShortcuts=['saat','badaam','sixSafe'].filter(key=>catalog[key]&&catalog[key].available!==false).map(key=>
-    '<button type="button" class="veranda-mini" data-action="game" data-game="'+key+'"><span aria-hidden="true">'+coverSuits[key]+'</span>'+ui(catalog[key].name)+'</button>').join('');
-  const guestHome='<section class="hero veranda-hero" aria-labelledby="veranda-title">'+
-    '<picture class="veranda-picture"><source media="(max-width: 640px)" srcset="/veranda-small-v2.10.0.webp"><img src="/veranda-v2.10.0.webp" alt="" width="1440" height="960" fetchpriority="high" decoding="async"></picture>'+
-    '<div class="veranda-entry"><h1 id="veranda-title">'+ui('Cards on the veranda.')+'</h1><p>'+t('Play card games, word riddles and strategy games with friends or bots.')+'</p>'+
-    '<div class="veranda-entry-fields"><label class="field" for="nickname">'+ui('Your nickname')+
-      '<input id="nickname" maxlength="24" autocomplete="nickname" value="'+h(name)+'" placeholder="'+t('Enter a nickname')+'"></label>'+
-    '<div class="actions">'+(invited?button('Join invited table','invite','gold'):resume?button('Resume table','resume','gold'):'')+
-      button('Create private room','create',invited||resume?'veranda-secondary':'gold')+'</div>'+
-    '<form id="join-form"><label class="field" for="join-code">'+ui('Room code')+
-      '<input id="join-code" maxlength="8" autocapitalize="characters" spellcheck="false" value="'+(invited?h(invite):'')+'" placeholder="'+t('8-character code')+'"></label>'+
-      '<button class="button">'+ui('Join room')+'</button></form>'+avatarButton()+'</div></div>'+
-    '<details class="veranda-deck" id="veranda-deck"><summary class="button"><span aria-hidden="true">♠</span>'+ui('Browse games')+'</summary>'+
-    '<div class="veranda-fan">'+gameShortcuts+'<a href="#games">'+ui('View all games')+' <span aria-hidden="true">↓</span></a></div></details></section>';
-  app.innerHTML=(signedPlayer?playerLobby(active,invited):guestHome)+
-    '<section id="games" class="card-cabinet"><div class="catalog-heading"><h2 class="section-title">'+ui('Choose your game.')+'</h2></div>'+
-    playerFilters(games.length)+'<div class="catalog">'+tiles+'</div></section>'+
-    '<section id="selection" class="panel selection cabinet-selection" tabindex="-1"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+
-    '<p>'+(language==='en'?h(active.rules):h(patteGuides[game]?.[languageIndex()]?.[0]??active.rules))+'</p><div class="actions">'+sizes(game,size)+
+  app.innerHTML=(signedPlayer?playerLobby(active,invited):clubHome(invited))+clubLibrary()+
+    '<section id="selection" class="panel selection cabinet-selection club-selection" data-selected-game="'+game+'" tabindex="-1"><a class="club-back" href="#games">← '+ui('Browse games')+'</a><div class="craft-setup-head"><div><h2>'+ui(active.name)+'</h2><p class="subtle">'+(language==='en'?h(active.native):t(active.type))+' · '+sizeText(active.sizes)+'</p></div>'+clubCover(game)+'</div>'+
+    '<p class="craft-setup-description">'+(language==='en'?h(active.rules):h(patteGuides[game]?.[languageIndex()]?.[0]??active.rules))+'</p><div class="actions">'+sizes(game,size)+
     (game==='zhabbu'?zhabbuVariant('zhabbu-variant',multiZhabbu??queue?.multi):'')+
-    (game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft):game==='fasterFinger'?quizSetupFields('quiz-category',quizDraft):'')+'</div><div class="actions">'+
+    (game==='fillFifteen'?fillFifteenField('fill-range',fillFifteenRangeDraft):game==='fasterFinger'?quizSetupFields('quiz-category',quizDraft):'')+'</div><div class="actions craft-setup-actions">'+
     (active.timedBots?button('Create quiz room','createQuiz','primary')+button('Play with bots','solo'):
     (game==='fillFifteen'&&size===1?'':botLevelField('solo-bot-level'))+
     button(game==='fillFifteen'?fillBotLabel(size):'Play with bots','solo','primary')+
@@ -540,7 +523,7 @@ function home(){
     (game==='fillFifteen'?'<p class="subtle ff-setup-hint">'+t('Choose 2–10 seats to play against bots.')+'</p>':'')+
     (active.privateOnly||game==='fillFifteen'&&size===1?'':'<label class="inline-check"><input type="checkbox" id="allow-bots" '+(allowBots?'checked':'')+'> '+ui('Allow bots to fill empty seats in public matches')+'</label>')+
     (queue?'<div class="queue" role="status"><p>'+t('Waiting for a table')+' · '+queue.count+'/'+queue.size+' '+t('players')+(queue.allowBots?' · '+t('bots can fill spare seats'):'')+'</p>'+button('Cancel search','cancel')+'</div>':'')+
-    '</section><section id="social-deduction" class="panel selection cabinet-selection"><div><h2>Social Deduction</h2><p>Mayasabha · Palace of Illusions · 4–25 seats</p></div><a class="button primary" href="/mayasabha">Open Mayasabha</a></section>'+rulebook();
+    '</section><section id="social-deduction" class="club-mayasabha"><div><h2>Mayasabha</h2><p>Palace of Illusions · Social deduction · 4–25 seats</p><a class="button gold" href="/mayasabha">Open Mayasabha <span aria-hidden="true">↗</span></a></div><picture><img src="/mayasabha-palace-v2.37.3.webp" alt="" loading="lazy" decoding="async"></picture></section>'+rulebook();
 }
 function playerLobby(active,invited){
   const accessible=Object.entries(catalog).filter(([,entry])=>entry.available!==false);
@@ -559,9 +542,9 @@ function playerLobby(active,invited){
     '<a class="button player-gold" href="/?ranked='+signedPlayer.dataset.ranked+'">'+ui('Resume ranked match')+'</a>':'';
   const nameField=publicName?'':'<label class="field">'+ui('Your nickname')+
     '<input id="nickname" maxlength="24" autocomplete="nickname" value="'+h(name)+'"></label>';
-  return '<section class="player-lobby" aria-labelledby="player-lobby-title"><header class="player-welcome"><div>'+
+  return '<section class="player-lobby club-player-lobby" aria-labelledby="player-lobby-title"><header class="player-welcome"><div>'+
     '<h1 id="player-lobby-title">'+(publicName?h(say('Welcome back'))+', '+h(publicName):ui('Play lobby'))+'</h1>'+
-    '<p>'+ui('Choose a game and how you want to play.')+'</p></div></header>'+
+    '</div><a class="button craft-lobby-browse" href="#games">'+ui('Browse games')+' <span aria-hidden="true">↓</span></a></header>'+
     '<div class="player-lanes"><section class="player-lane player-ranked"><h2>'+ui('Ranked play')+'</h2>'+
     '<p>'+ui('Find an opponent and play for rating.')+'</p><label class="field">'+ui('Game')+
     '<select id="ranked-choice"'+(rankedChoice?'':' disabled')+'>'+optionsFor(rankedChoice,rankedGames)+'</select></label>'+
@@ -805,7 +788,8 @@ function lobby(){
     tr('Waiting for {0} to choose a game',room.hostName);
   const seatList='<div class="lobby-seats">'+slots+'</div>';
   app.innerHTML=roomHead()+'<section class="panel private-lobby'+(club?' club-lobby':'')+'">'+
-    '<h2>'+t('Room lobby')+'</h2><p class="subtle">'+t(instruction)+'</p>'+
+    '<div class="craft-lobby-heading"><div><h2>'+t('Room lobby')+'</h2><p class="subtle">'+t(instruction)+'</p></div>'+
+    (club&&room.game?'<div class="craft-capacity"><strong>'+room.seats.length+' / '+room.size+'</strong><progress aria-label="'+h(tr('{0} of {1} seats filled',room.seats.length,room.size))+'" max="'+room.size+'" value="'+room.seats.length+'"></progress></div>':'')+'</div>'+
     (club?lobbyTable(ready):'')+roomRoster()+(room.spectatorState?spectatorPanel(room.spectatorState):'')+
     nextGamePanel()+nextSeatsPanel()+(host&&!room.group?gamePicker(club):'')+
     (room.roomLobby?(club?(host&&room.game&&!room.seatingLocked?'<details id="lobby-seating" class="club-seating"><summary>'+ui('Manage seats')+'</summary>'+seatList+'</details>':''):seatList):'')+
@@ -2037,6 +2021,8 @@ function render(){
   }
   const context=room?room.code+':'+(room.game||'')+(room.lobby?':lobby':':table'):'home';
   const sameContext=context===renderedContext;
+  const wasLoading=Boolean(app.querySelector?.('.club-loading'));
+  document.body?.classList?.toggle('club-discovery-page',Boolean(!room&&!groupsView&&(!verandaPrototype||signedPlayer)));
   const opened=[...document.querySelectorAll('details[open][id]')].map(el=>el.id);
   const focused=sameContext?document.activeElement?.id:null;
   const drafts=Object.fromEntries([...document.querySelectorAll('#poker-form input, #bet-amount, #join-code, #chat-input, #quiz-answer')].map(el=>[el.id,el.value]));
@@ -2055,6 +2041,7 @@ function render(){
   if(drafts['bet-amount']!==undefined)syncBet(drafts['bet-amount']);
   syncChat();
   if(focused&&document.activeElement?.id!==focused)document.getElementById(focused)?.focus({preventScroll:true});
+  if(wasLoading&&!room&&!groupsView&&!verandaPrototype)clubAnimate(app.firstElementChild,[{opacity:.8},{opacity:1}],{duration:170});
 }
 function winnerTransfers(previous, current){
   if(!previous||!current||previous.key!==current.key)return [];
@@ -2191,11 +2178,15 @@ async function signGuest(){
   id=guest.id;name=guest.name;
   localStorage.setItem('patteId',id);localStorage.setItem('patteName',name);
 }
-async function operate(fn){
+async function operate(fn,source,entryAction){
   if(locked) return;
   locked=true;version++;
-  try{await fn();}catch(error){toast(error.message);}
-  finally{locked=false;}
+  let finish=()=>{};
+  try{
+    if(source)try{finish=room?.lobby&&['start','settings','addBot','removeBot','swap','openNext'].includes(entryAction)?(globalThis.PatteCraft?.pending(source)??(()=>{})):beginClubPending(source,entryAction);}catch{/* decorative feedback only */}
+    await fn();
+  }catch(error){toast(error.message);}
+  finally{locked=false;try{finish();}catch{/* never leave a request locked */}}
 }
 function roomDialog(title,html){
   const dialog=document.createElement('dialog');
@@ -2600,7 +2591,7 @@ app.addEventListener('submit',event=>{
     void groupOperate(async()=>{
       const out=await handleGroupForm(event.target);
       if(out.rejoinCode)showGroupCode(out.rejoinCode);
-    });
+    },null,event.submitter);
     return;
   }
   if(event.target.id==='chat-form'){void sendChat();return;}
@@ -2616,9 +2607,8 @@ app.addEventListener('submit',event=>{
     }else if(event.target.id==='join-form'){
       const code=document.querySelector('#join-code').value.trim().toUpperCase();
       await signGuest();await joinPrivate(code);
-
     }
-  });
+  },event.target.id==='join-form'?event.submitter??event.target.querySelector('button[type="submit"],button'):null,'join');
 });
 async function sendChat(reaction){
   if(chatSending||!room)return;
@@ -2843,7 +2833,7 @@ app.addEventListener('click',event=>{
       out=await api(action,{game,size,index,other:index+1});
     }
     update(out,{newSolo:action==='solo'});
-  });
+  },(!room&&['create','createQuiz','solo','quickSolo','queue','invite','resume'].includes(action)||room?.lobby&&['start','settings','addBot','removeBot','swap','openNext'].includes(action))?el:null,action);
 });
 let checking=false;
 setInterval(async()=>{
@@ -2887,6 +2877,10 @@ async function boot(){
     void fetch('/api/stats').then(response=>response.json()).then(data=>{
       if(Number.isSafeInteger(data?.hits)&&Number.isSafeInteger(data?.games)){totals=data;showTotals();}
     }).catch(()=>{});
-  }catch(error){toast(error.message);}
+  }catch(error){
+    if(app.querySelector?.('.club-loading'))app.innerHTML='<p class="club-load-error" role="alert">'+ui('Could not load Patte.')+' <a href="">'+ui('Try again')+'</a></p>';
+    toast(error.message);
+  }
 }
+if(typeof initClubExperience==='function')initClubExperience();
 boot();
